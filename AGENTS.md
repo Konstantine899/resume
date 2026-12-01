@@ -33,4 +33,5 @@ React + Vite + TypeScript + Storybook + Vitest + Playwright. FSD structure.
 - Keep the shared UI public API stable; run `npm run check:public-api` after moving or exporting components.
 - Respect FSD import boundaries; `npm run lint` enforces them.
 - Do not push or rewrite Git history. Local commits only with user approval.
-- The OpenCode project config lives in `opencode.json`; edit it only when asked.
+- OpenCode configuration is split: the root `opencode.json` owns infrastructure (`$schema`, `instructions`, `default_agent`, `lsp`, `formatter`, `mcp`), agent roles live in `.opencode/agents/*.md`, and slash-command templates in `.opencode/commands/*.md`. Edit the file that owns the change; never create `.opencode/opencode.json` or `.opencode/opencode.jsonc` (they override the root config). Keep role IDs, fields and prompt text in sync with `config/opencode-contract.json` in the same commit.
+- Project configuration loads only through the trusted wrapper `shared/scripts/opencode-project.sh` / `.ps1` (see `README.md` in the `opencode-config` repository). A plain `opencode` run in this directory does not load the project layer.

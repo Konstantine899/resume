@@ -16,6 +16,7 @@
     "check:spec": "node scripts/check-spec.mjs",
     "snapshot:openapi": "node scripts/snapshot-openapi.mjs",
     "check:contract": "node scripts/check-contract.mjs",
+    "check:opencode-contract": "node scripts/check-opencode-contract.mjs",
     "spec:status": "node scripts/spec-status.mjs",
     "generate:slice": "node scripts/createSlices/index.mjs",
     "refactor:imports": "node scripts/refactoring/update-imports.mjs",
