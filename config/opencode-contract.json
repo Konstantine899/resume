@@ -346,31 +346,38 @@
   "commands": [
     {
       "id": "typecheck",
-      "prompt_sha256": "0354abe95f76cd3f7869067194375e757905dcaf4a55b61fbea55e9f6adb309a"
+      "prompt_sha256": "0354abe95f76cd3f7869067194375e757905dcaf4a55b61fbea55e9f6adb309a",
+      "agent": "frontend-dev"
     },
     {
       "id": "test",
-      "prompt_sha256": "9b6f8e9bfb2fd0d3df1484b2bb5be7c7d930f9a6bb22b8311be71ffbc194c7b6"
+      "prompt_sha256": "9b6f8e9bfb2fd0d3df1484b2bb5be7c7d930f9a6bb22b8311be71ffbc194c7b6",
+      "agent": "frontend-dev"
     },
     {
       "id": "lint",
-      "prompt_sha256": "201ce3d7c5247a66074021a9bc39c668217f720fc277b0fbc3f8a918d2ca72b2"
+      "prompt_sha256": "201ce3d7c5247a66074021a9bc39c668217f720fc277b0fbc3f8a918d2ca72b2",
+      "agent": "frontend-dev"
     },
     {
       "id": "styles",
-      "prompt_sha256": "717ef9b97fdb0a275fa650ce08c12ec9c8709d08c0f166bd9e591e976b88d2bd"
+      "prompt_sha256": "717ef9b97fdb0a275fa650ce08c12ec9c8709d08c0f166bd9e591e976b88d2bd",
+      "agent": "frontend-dev"
     },
     {
       "id": "validate",
-      "prompt_sha256": "368f4078471adc972f6128bcb4b6ad832ee5a7e0e7b45350bc30f6d1e646fef1"
+      "prompt_sha256": "368f4078471adc972f6128bcb4b6ad832ee5a7e0e7b45350bc30f6d1e646fef1",
+      "agent": "frontend-dev"
     },
     {
       "id": "storybook",
-      "prompt_sha256": "700187f4ef73cd674d15a0b841425b799d9a43e066a41f237cedf6c7c1a0c886"
+      "prompt_sha256": "700187f4ef73cd674d15a0b841425b799d9a43e066a41f237cedf6c7c1a0c886",
+      "agent": "frontend-dev"
     },
     {
       "id": "playwright",
-      "prompt_sha256": "566512fc67cb2e4303a985cd712453869e45da2825b4da3893c47216ff56c7a7"
+      "prompt_sha256": "566512fc67cb2e4303a985cd712453869e45da2825b4da3893c47216ff56c7a7",
+      "agent": "frontend-dev"
     },
     {
       "id": "checks",
