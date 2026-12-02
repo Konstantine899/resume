@@ -52,12 +52,12 @@
           "effect": "deny"
         }
       ],
-      "prompt_sha256": "82a4e89b7fa62e560d4118d28fcd3615d7572d01eca976d8dc1e926fcfa88082"
+      "prompt_sha256": "4c7296da8545b46867bbcd786c370ec26fdec905f7b5aa2cdfc8c9ef04823c77"
     },
     {
       "id": "frontend-dev",
       "mode": "subagent",
-      "prompt_sha256": "46877f3dc317e64b050a30460645079a023f5169cc4f655bcf039bed5f8ddb6d",
+      "prompt_sha256": "7fbf6236f29ee7264c0996267d714cf0334511c636cd11173ca48e633c1cf824",
       "permissions": [
         {
           "action": "subagent",
@@ -247,7 +247,7 @@
           "effect": "deny"
         }
       ],
-      "prompt_sha256": "3e33abdf32c4bbc82d9c4e7e763e99ca6f80efc354cc788b90202bf3b6065bfe"
+      "prompt_sha256": "ae650bdacdcd25ab0ad0520490a0cd718f24251fb3983ab85e6bfcda58fa3992"
     },
     {
       "id": "tester",
@@ -330,7 +330,7 @@
           "effect": "deny"
         }
       ],
-      "prompt_sha256": "cc01263594654e1cdf2fc4369769c4fefe5550df674e0d5689d23366d2973f03"
+      "prompt_sha256": "494ecdce6c0f5bb4508ef6824c4b0c24c4519b3fef38c33d1c45df7781187aed"
     }
   ],
   "commands": [
