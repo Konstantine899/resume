@@ -35,20 +35,146 @@
           "action": "edit",
           "resource": "~/.opencode/plan/*",
           "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "webfetch",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "websearch",
+          "resource": "*",
+          "effect": "deny"
         }
       ],
-      "prompt_sha256": "03caeaac7e7856ad6874d25f6006dd171f86f7bf38d3dbf28816bfbc47de9906"
+      "prompt_sha256": "82a4e89b7fa62e560d4118d28fcd3615d7572d01eca976d8dc1e926fcfa88082"
     },
     {
       "id": "frontend-dev",
       "mode": "subagent",
-      "prompt_sha256": "6e9415b903f3f405ffd43321da23e1b81cd71c580da1f5b23c6d3d0241697a93"
+      "prompt_sha256": "46877f3dc317e64b050a30460645079a023f5169cc4f655bcf039bed5f8ddb6d",
+      "permissions": [
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": ".git/**",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": ".env",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": ".env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "**/secrets/**",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "**/*.key",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "**/*.pem",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run type-check",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run lint",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run lint:styles",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run lint:all",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check:public-api",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check:spec",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check:contract",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check:opencode-contract",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npx vitest run *",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run build",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run test:app",
+          "effect": "allow"
+        },
+        {
+          "action": "webfetch",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "websearch",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ]
     },
     {
       "id": "reviewer",
       "mode": "subagent",
       "model": "opencode/reviewer#high",
-      "steps": 8,
       "permissions": [
         {
           "action": "edit",
@@ -104,15 +230,29 @@
           "action": "shell",
           "resource": "wc -l *",
           "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "webfetch",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "websearch",
+          "resource": "*",
+          "effect": "deny"
         }
       ],
-      "prompt_sha256": "cfe78551ff045a709fe488d90e9fbd7196f26aab967c9a5b4e05c1dbed08d66a"
+      "prompt_sha256": "3e33abdf32c4bbc82d9c4e7e763e99ca6f80efc354cc788b90202bf3b6065bfe"
     },
     {
       "id": "tester",
       "mode": "subagent",
       "model": "opencode/tester#low",
-      "steps": 8,
       "permissions": [
         {
           "action": "edit",
@@ -153,9 +293,44 @@
           "action": "shell",
           "resource": "pwd",
           "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check:public-api",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check:spec",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check:contract",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check:opencode-contract",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "webfetch",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "websearch",
+          "resource": "*",
+          "effect": "deny"
         }
       ],
-      "prompt_sha256": "957572296e793fa07860e4a205bc355896b52491fd1a481fd6de4b9ed6fdd0bf"
+      "prompt_sha256": "cc01263594654e1cdf2fc4369769c4fefe5550df674e0d5689d23366d2973f03"
     }
   ],
   "commands": [
@@ -189,7 +364,8 @@
     },
     {
       "id": "checks",
-      "prompt_sha256": "283979d92ea6a2f44c212d53ba4810757dc54ce7edf6d83e88a02f38d5494565"
+      "prompt_sha256": "283979d92ea6a2f44c212d53ba4810757dc54ce7edf6d83e88a02f38d5494565",
+      "agent": "tester"
     },
     {
       "id": "review",
