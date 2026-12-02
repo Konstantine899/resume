@@ -100,6 +100,16 @@
           "effect": "deny"
         },
         {
+          "action": "edit",
+          "resource": ".opencode/**",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "config/opencode-contract.json",
+          "effect": "deny"
+        },
+        {
           "action": "shell",
           "resource": "*",
           "effect": "deny"
@@ -330,7 +340,7 @@
           "effect": "deny"
         }
       ],
-      "prompt_sha256": "494ecdce6c0f5bb4508ef6824c4b0c24c4519b3fef38c33d1c45df7781187aed"
+      "prompt_sha256": "f84ce064b9063d573f548e466c07cdcca09fd1fd46769e0156a59f04baa76604"
     }
   ],
   "commands": [

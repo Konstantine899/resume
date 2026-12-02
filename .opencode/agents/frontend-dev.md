@@ -26,6 +26,12 @@ permissions:
   - action: edit
     resource: '**/*.pem'
     effect: deny
+  - action: edit
+    resource: '.opencode/**'
+    effect: deny
+  - action: edit
+    resource: 'config/opencode-contract.json'
+    effect: deny
   - action: shell
     resource: '*'
     effect: deny
