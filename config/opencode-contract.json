@@ -4,7 +4,9 @@
   "agents": [
     {
       "id": "plan",
+      "description": "Coordinates the task, delegates implementation to frontend-dev, then asks reviewer and tester to verify",
       "mode": "primary",
+      "steps": 24,
       "permissions": [
         {
           "action": "subagent",
@@ -37,6 +39,16 @@
           "effect": "allow"
         },
         {
+          "action": "external_directory",
+          "resource": "*",
+          "effect": "ask"
+        },
+        {
+          "action": "external_directory",
+          "resource": "~/.opencode/plan/*",
+          "effect": "allow"
+        },
+        {
           "action": "shell",
           "resource": "*",
           "effect": "deny"
@@ -50,14 +62,21 @@
           "action": "websearch",
           "resource": "*",
           "effect": "deny"
+        },
+        {
+          "action": "context7_*",
+          "resource": "*",
+          "effect": "deny"
         }
       ],
       "prompt_sha256": "4c7296da8545b46867bbcd786c370ec26fdec905f7b5aa2cdfc8c9ef04823c77"
     },
     {
       "id": "frontend-dev",
+      "description": "React/Vite frontend specialist: FSD structure, Storybook, Vitest, Playwright",
       "mode": "subagent",
-      "prompt_sha256": "7fbf6236f29ee7264c0996267d714cf0334511c636cd11173ca48e633c1cf824",
+      "steps": 60,
+      "prompt_sha256": "1d7f50ffe10438198d3335387837636cb4f69c89760a53a8c45ab7a05b61c126",
       "permissions": [
         {
           "action": "subagent",
@@ -136,6 +155,11 @@
         },
         {
           "action": "shell",
+          "resource": "npm run validate",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
           "resource": "npm run check:public-api",
           "effect": "allow"
         },
@@ -165,11 +189,6 @@
           "effect": "allow"
         },
         {
-          "action": "shell",
-          "resource": "npm run test:app",
-          "effect": "allow"
-        },
-        {
           "action": "webfetch",
           "resource": "*",
           "effect": "deny"
@@ -183,6 +202,7 @@
     },
     {
       "id": "reviewer",
+      "description": "Read-only review of the current diff",
       "mode": "subagent",
       "model": "opencode/reviewer#high",
       "permissions": [
@@ -255,12 +275,18 @@
           "action": "websearch",
           "resource": "*",
           "effect": "deny"
+        },
+        {
+          "action": "context7_*",
+          "resource": "*",
+          "effect": "deny"
         }
       ],
       "prompt_sha256": "ae650bdacdcd25ab0ad0520490a0cd718f24251fb3983ab85e6bfcda58fa3992"
     },
     {
       "id": "tester",
+      "description": "Runs the read-only project checks",
       "mode": "subagent",
       "model": "opencode/tester#low",
       "permissions": [
@@ -338,6 +364,11 @@
           "action": "websearch",
           "resource": "*",
           "effect": "deny"
+        },
+        {
+          "action": "context7_*",
+          "resource": "*",
+          "effect": "deny"
         }
       ],
       "prompt_sha256": "f84ce064b9063d573f548e466c07cdcca09fd1fd46769e0156a59f04baa76604"
@@ -346,52 +377,62 @@
   "commands": [
     {
       "id": "typecheck",
+      "description": "Run the frontend TypeScript type-check",
       "prompt_sha256": "0354abe95f76cd3f7869067194375e757905dcaf4a55b61fbea55e9f6adb309a",
       "agent": "frontend-dev"
     },
     {
       "id": "test",
+      "description": "Run frontend unit tests",
       "prompt_sha256": "9b6f8e9bfb2fd0d3df1484b2bb5be7c7d930f9a6bb22b8311be71ffbc194c7b6",
       "agent": "frontend-dev"
     },
     {
       "id": "lint",
+      "description": "Run ESLint and Stylelint",
       "prompt_sha256": "201ce3d7c5247a66074021a9bc39c668217f720fc277b0fbc3f8a918d2ca72b2",
       "agent": "frontend-dev"
     },
     {
       "id": "styles",
-      "prompt_sha256": "717ef9b97fdb0a275fa650ce08c12ec9c8709d08c0f166bd9e591e976b88d2bd",
+      "description": "Check SCSS with Stylelint",
+      "prompt_sha256": "5204b3e67ee0e9bf475bbcde33d199b512a62336e7bca06b17fec0fb180df04e",
       "agent": "frontend-dev"
     },
     {
       "id": "validate",
-      "prompt_sha256": "368f4078471adc972f6128bcb4b6ad832ee5a7e0e7b45350bc30f6d1e646fef1",
+      "description": "Run the full frontend validation pipeline",
+      "prompt_sha256": "95cecf45a58c0c9eadbb062154318cec7db9c28603ef2c52a7c14c90461e1b7a",
       "agent": "frontend-dev"
     },
     {
       "id": "storybook",
-      "prompt_sha256": "700187f4ef73cd674d15a0b841425b799d9a43e066a41f237cedf6c7c1a0c886",
+      "description": "Run Storybook tests",
+      "prompt_sha256": "6a0d51930c7e02ac28aabe2c1e78f384e6abd5df0ed678163030aeaf15436c57",
       "agent": "frontend-dev"
     },
     {
       "id": "playwright",
+      "description": "Build and run Playwright app tests",
       "prompt_sha256": "566512fc67cb2e4303a985cd712453869e45da2825b4da3893c47216ff56c7a7",
       "agent": "frontend-dev"
     },
     {
       "id": "checks",
-      "prompt_sha256": "283979d92ea6a2f44c212d53ba4810757dc54ce7edf6d83e88a02f38d5494565",
+      "description": "Run read-only verification checks without modifying files",
+      "prompt_sha256": "68d35e3716c3aef503a8c521736bdd27df5bc29d487b7dbd85e1c8d8f71d12fd",
       "agent": "tester"
     },
     {
       "id": "review",
+      "description": "Read-only diff review in the reviewer subagent",
       "agent": "reviewer",
       "subagent": true,
       "prompt_sha256": "a3f0384ececaacf2614edc15045c7655d1cf384022b613bf4d691caa828c2a21"
     },
     {
       "id": "verify",
+      "description": "Read-only checks in the tester subagent",
       "agent": "tester",
       "subagent": true,
       "prompt_sha256": "d490d4348bd33ab474c8237e7277551f2263c750b1aea74387869cc94a9a887c"

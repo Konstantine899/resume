@@ -1,6 +1,7 @@
 ---
 description: 'Coordinates the task, delegates implementation to frontend-dev, then asks reviewer and tester to verify'
 mode: primary
+steps: 24
 permissions:
   - action: subagent
     resource: '*'
@@ -20,6 +21,12 @@ permissions:
   - action: edit
     resource: '~/.opencode/plan/*'
     effect: allow
+  - action: external_directory
+    resource: '*'
+    effect: ask
+  - action: external_directory
+    resource: '~/.opencode/plan/*'
+    effect: allow
   - action: shell
     resource: '*'
     effect: deny
@@ -27,6 +34,9 @@ permissions:
     resource: '*'
     effect: deny
   - action: websearch
+    resource: '*'
+    effect: deny
+  - action: context7_*
     resource: '*'
     effect: deny
 ---

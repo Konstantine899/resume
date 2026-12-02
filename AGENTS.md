@@ -5,18 +5,17 @@ React + Vite + TypeScript + Storybook + Vitest + Playwright. FSD structure.
 ## Commands
 
 - `npm run type-check` — TypeScript.
-- `npm run lint` / `npm run lint:fix` — ESLint.
-- `npm run lint:styles` / `npm run lint:styles:fix` — Stylelint for SCSS.
-- `npm run lint:all` / `npm run lint:all:fix` — ESLint + Stylelint (fix variant only by explicit request).
-- `npm run format` / `npm run format:check` — Prettier.
+- `npm run lint` — ESLint; `npm run lint:fix` is human-only.
+- `npm run lint:styles` — Stylelint for SCSS; `npm run lint:styles:fix` is human-only.
+- `npm run lint:all` — ESLint + Stylelint; `npm run lint:all:fix` is human-only.
+- `npm run format:check` — Prettier check; `npm run format` is human-only.
 - `npx vitest run --project=unit` — unit tests.
-- `npm run test:storybook` — Storybook tests.
-- `npm run test:app` — build + Playwright.
+- `npx vitest run --project=storybook` — Storybook tests.
 - `npm run build` — production build.
-- `npm run validate` / `npm run validate:fix` — type-check + lint:all + unit coverage + public API (fix variant only by explicit request).
-- `npm run check:public-api`, `check:spec`, `check:contract` — architecture/contract checks.
-- `npm run snapshot:openapi` — refresh the OpenAPI snapshot (only by explicit request).
-- `npm run storybook` — Storybook dev server.
+- Agent validation is the allowlisted sequence `npm run type-check`, `npm run lint:all`, `npx vitest run --project=unit --coverage`, `npm run check:public-api`; `npm run validate` and `npm run validate:fix` are human-only.
+- `npm run check:public-api`, `check:spec`, `check:contract`, `check:opencode-contract` — architecture/contract checks.
+- `npm run snapshot:openapi` — refresh the OpenAPI snapshot; human-only.
+- `npm run storybook` — Storybook dev server (not a check). `npm run test:app` builds and runs Playwright; human-only, never run by an agent without an explicit user request.
 
 ## Agent roles
 
@@ -33,6 +32,6 @@ React + Vite + TypeScript + Storybook + Vitest + Playwright. FSD structure.
 - Keep the shared UI public API stable; run `npm run check:public-api` after moving or exporting components.
 - Respect FSD import boundaries; `npm run lint` enforces them.
 - Do not push or rewrite Git history. Local commits only with user approval.
-- OpenCode configuration is split: the root `opencode.json` owns infrastructure (`$schema`, `instructions`, `default_agent`, `lsp`, `formatter`, `mcp`), agent roles live in `.opencode/agents/*.md`, and slash-command templates in `.opencode/commands/*.md`. Edit the file that owns the change; never create `.opencode/opencode.json` or `.opencode/opencode.jsonc` (they override the root config). Keep role IDs, fields and prompt text in sync with `config/opencode-contract.json` in the same commit.
+- OpenCode configuration is split: the root `opencode.json` owns infrastructure (`$schema`, `default_agent`, `lsp`, `formatter`, `mcp`), agent roles live in `.opencode/agents/*.md`, and slash-command templates in `.opencode/commands/*.md`. `AGENTS.md` is discovered automatically and must not be declared in `instructions`. Edit the file that owns the change; never create `.opencode/opencode.json` or `.opencode/opencode.jsonc` (they override the root config). Keep role IDs, descriptions, fields and prompt text in sync with `config/opencode-contract.json` in the same commit.
 - Worker slash commands (`/typecheck`, `/lint`, `/styles`, `/test`, `/storybook`, `/playwright`, `/validate`) run under `frontend-dev`; verifier commands (`/review`, `/verify`, `/checks`) run under `reviewer`/`tester` and stay read-only.
-- Project configuration loads only through the trusted wrapper `shared/scripts/opencode-project.sh` / `.ps1` (see `README.md` in the `opencode-config` repository). A plain `opencode` run in this directory does not load the project layer.
+- Project configuration loads only through the trusted wrapper `shared/scripts/opencode-project.sh` / `.ps1` in the `opencode-config` repository. The wrapper unsets `OPENCODE_DISABLE_PROJECT_CONFIG` and exports `OPENCODE_CONFIG` for this trusted project. Do not run a plain `opencode` in this directory: use the wrapper as the only supported way to load the project layer. Prerequisites and wrapper usage are also documented in the local `README.md`.

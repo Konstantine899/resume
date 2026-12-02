@@ -92,7 +92,7 @@ function parseFrontmatter(file) {
   //     resource: '*'
   //     effect: deny
   const permissionPattern =
-    /^[ \t]*-[ \t]+action:[ \t]*([A-Za-z_]+)[ \t]*\r?\n[ \t]+resource:[ \t]*("[^"]*"|'[^']*')[ \t]*\r?\n[ \t]+effect:[ \t]*(allow|ask|deny)[ \t]*$/gm;
+    /^[ \t]*-[ \t]+action:[ \t]*([A-Za-z0-9_*]+)[ \t]*\r?\n[ \t]+resource:[ \t]*("[^"]*"|'[^']*')[ \t]*\r?\n[ \t]+effect:[ \t]*(allow|ask|deny)[ \t]*$/gm;
   const permissions = [];
   let permission;
   while ((permission = permissionPattern.exec(frontmatter)) !== null) {
@@ -128,6 +128,7 @@ function buildFileView() {
   for (const [id, path] of listMarkdown(AGENTS_DIR)) {
     const frontmatter = parseFrontmatter(path);
     agents.set(id, {
+      description: frontmatter.description,
       mode: frontmatter.mode,
       model: frontmatter.model,
       steps: frontmatter.steps,
@@ -139,6 +140,7 @@ function buildFileView() {
   for (const [id, path] of listMarkdown(COMMANDS_DIR)) {
     const frontmatter = parseFrontmatter(path);
     commands.set(id, {
+      description: frontmatter.description,
       agent: frontmatter.agent,
       subagent: frontmatter.subagent,
       prompt_sha256: promptHash(markdownBody(readFileSync(path, 'utf8'))),
@@ -205,7 +207,7 @@ function compareFiles(view, contract) {
   for (const [id, expected] of expectedAgents) {
     const actual = view.agents.get(id);
     if (!actual) continue;
-    for (const key of ['mode', 'model', 'steps']) {
+    for (const key of ['description', 'mode', 'model', 'steps']) {
       if (norm(expected[key]) !== norm(actual[key])) {
         problems.push(
           `files: agent ${id}.${key}: expected ${fmt(expected[key])}, got ${fmt(actual[key])}`
@@ -231,7 +233,7 @@ function compareFiles(view, contract) {
   for (const [id, expected] of expectedCommands) {
     const actual = view.commands.get(id);
     if (!actual) continue;
-    for (const key of ['agent', 'subagent']) {
+    for (const key of ['description', 'agent', 'subagent']) {
       if (norm(expected[key]) !== norm(actual[key])) {
         problems.push(
           `files: command ${id}.${key}: expected ${fmt(expected[key])}, got ${fmt(actual[key])}`

@@ -1,13 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "instructions": ["AGENTS.md"],
   "default_agent": "plan",
-  "lsp": {
-    "typescript": {
-      "command": ["npx", "--no-install", "typescript-language-server", "--stdio"],
-      "extensions": [".ts", ".tsx"]
-    }
-  },
   "formatter": {
     "prettier": {
       "command": ["npx", "--no-install", "prettier", "--write", "$FILE"],
