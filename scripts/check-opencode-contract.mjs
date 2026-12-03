@@ -31,6 +31,7 @@ const CONTRACT_FILE = join(ROOT, 'config', 'opencode-contract.json');
 const ROOT_CONFIG = join(ROOT, 'opencode.json');
 const AGENTS_DIR = join(ROOT, '.opencode', 'agents');
 const COMMANDS_DIR = join(ROOT, '.opencode', 'commands');
+const SKILLS_DIR = join(ROOT, '.opencode', 'skills');
 const FORBIDDEN = ['permissions', 'policies', 'plugins', 'providers'];
 const ROOT_DEFINITIONS = ['agents', 'commands'];
 const CONTRACT_VERSION = 2;
@@ -146,9 +147,25 @@ function buildFileView() {
       prompt_sha256: promptHash(markdownBody(readFileSync(path, 'utf8'))),
     });
   }
+  const skills = new Map();
+  if (existsSync(SKILLS_DIR)) {
+    for (const dir of readdirSync(SKILLS_DIR, { withFileTypes: true })) {
+      if (!dir.isDirectory()) continue;
+      const path = join(SKILLS_DIR, dir.name, 'SKILL.md');
+      if (!existsSync(path)) continue;
+      const text = readFileSync(path, 'utf8');
+      const frontmatter = parseFrontmatter(path);
+      skills.set(dir.name, {
+        id: dir.name,
+        description: frontmatter.description,
+        prompt_sha256: promptHash(markdownBody(text)),
+      });
+    }
+  }
   return {
     agents,
     commands,
+    skills,
     default_agent: rootConfig.default_agent,
     forbidden: FORBIDDEN.filter((key) => Object.hasOwn(rootConfig, key) && rootConfig[key] != null),
     rootDefinitions: ROOT_DEFINITIONS.filter(
@@ -202,6 +219,25 @@ function compareFiles(view, contract) {
   }
   for (const id of view.commands.keys()) {
     if (!expectedCommands.has(id)) problems.push(`files: + command ${id} (unexpected)`);
+  }
+
+  const expectedSkills = new Map((contract.skills ?? []).map((skill) => [skill.id, skill]));
+  for (const id of expectedSkills.keys()) {
+    if (!view.skills.has(id)) problems.push(`files: - skill ${id} (missing)`);
+  }
+  for (const id of view.skills.keys()) {
+    if (!expectedSkills.has(id)) problems.push(`files: + skill ${id} (unexpected)`);
+  }
+  for (const [id, expected] of expectedSkills) {
+    const actual = view.skills.get(id);
+    if (!actual) continue;
+    for (const key of ['description', 'prompt_sha256']) {
+      if (norm(expected[key]) !== norm(actual[key])) {
+        problems.push(
+          `files: skill ${id}.${key}: expected ${fmt(expected[key])}, got ${fmt(actual[key])}`
+        );
+      }
+    }
   }
 
   for (const [id, expected] of expectedAgents) {
@@ -363,7 +399,7 @@ function main() {
     process.exit(1);
   }
   console.log(
-    `contract OK: ${contract.agents.length} agents, ${contract.commands.length} commands`
+    `contract OK: ${contract.agents.length} agents, ${contract.commands.length} commands, ${contract.skills.length} skills`
   );
 }
 

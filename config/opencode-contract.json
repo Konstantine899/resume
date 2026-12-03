@@ -67,16 +67,41 @@
           "action": "context7_*",
           "resource": "*",
           "effect": "deny"
+        },
+        {
+          "action": "external_directory",
+          "resource": "/mnt/c/Users/Konstantine/opencode-config/**",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "opencode-config-closeout",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "frontend-validation",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "read-only-review",
+          "effect": "allow"
+        },
+        {
+          "action": "read",
+          "resource": ".env.example",
+          "effect": "allow"
         }
       ],
-      "prompt_sha256": "4c7296da8545b46867bbcd786c370ec26fdec905f7b5aa2cdfc8c9ef04823c77"
+      "prompt_sha256": "453fc3526ae323040ff8313288d6fe5ee646ecfb36c1ec17f37ac1cf69846004"
     },
     {
       "id": "frontend-dev",
       "description": "React/Vite frontend specialist: FSD structure, Storybook, Vitest, Playwright",
       "mode": "subagent",
       "steps": 60,
-      "prompt_sha256": "1d7f50ffe10438198d3335387837636cb4f69c89760a53a8c45ab7a05b61c126",
+      "prompt_sha256": "d3a781098b8a9848f865509ae3ceac5e1f9d8d9a069a7e0e73d9864108406686",
       "permissions": [
         {
           "action": "subagent",
@@ -155,11 +180,6 @@
         },
         {
           "action": "shell",
-          "resource": "npm run validate",
-          "effect": "allow"
-        },
-        {
-          "action": "shell",
           "resource": "npm run check:public-api",
           "effect": "allow"
         },
@@ -197,6 +217,56 @@
           "action": "websearch",
           "resource": "*",
           "effect": "deny"
+        },
+        {
+          "action": "skill",
+          "resource": "opencode-config-closeout",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "frontend-validation",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "read-only-review",
+          "effect": "allow"
+        },
+        {
+          "action": "read",
+          "resource": ".env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "src/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "config/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "scripts/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "src/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "config/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "scripts/**",
+          "effect": "allow"
         }
       ]
     },
@@ -280,9 +350,70 @@
           "action": "context7_*",
           "resource": "*",
           "effect": "deny"
+        },
+        {
+          "action": "skill",
+          "resource": "read-only-review",
+          "effect": "allow"
+        },
+        {
+          "action": "read",
+          "resource": ".env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "src/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": ".opencode/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "config/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": ".github/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "scripts/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "src/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": ".opencode/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "config/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": ".github/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "scripts/**",
+          "effect": "allow"
         }
       ],
-      "prompt_sha256": "ae650bdacdcd25ab0ad0520490a0cd718f24251fb3983ab85e6bfcda58fa3992"
+      "prompt_sha256": "ae650bdacdcd25ab0ad0520490a0cd718f24251fb3983ab85e6bfcda58fa3992",
+      "steps": 12
     },
     {
       "id": "tester",
@@ -369,9 +500,70 @@
           "action": "context7_*",
           "resource": "*",
           "effect": "deny"
+        },
+        {
+          "action": "skill",
+          "resource": "frontend-validation",
+          "effect": "allow"
+        },
+        {
+          "action": "read",
+          "resource": ".env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "src/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "src/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": ".opencode/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": ".opencode/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "config/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "config/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": ".github/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": ".github/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "scripts/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "scripts/**",
+          "effect": "allow"
         }
       ],
-      "prompt_sha256": "f84ce064b9063d573f548e466c07cdcca09fd1fd46769e0156a59f04baa76604"
+      "prompt_sha256": "f84ce064b9063d573f548e466c07cdcca09fd1fd46769e0156a59f04baa76604",
+      "steps": 16
     }
   ],
   "commands": [
@@ -413,8 +605,8 @@
     },
     {
       "id": "playwright",
-      "description": "Build and run Playwright app tests",
-      "prompt_sha256": "566512fc67cb2e4303a985cd712453869e45da2825b4da3893c47216ff56c7a7",
+      "description": "Human-only handoff for Playwright app tests",
+      "prompt_sha256": "0bf3102076e218c51de4a0b72645d18591116e36a4223ab422258612624695de",
       "agent": "frontend-dev"
     },
     {
@@ -442,6 +634,24 @@
   "expected_sources": {
     "agents": ".opencode/agents/*.md",
     "commands": ".opencode/commands/*.md",
-    "config": "opencode.json"
-  }
+    "config": "opencode.json",
+    "skills": ".opencode/skills/*/SKILL.md"
+  },
+  "skills": [
+    {
+      "id": "frontend-validation",
+      "description": "Run the allowlisted resume-frontend checks (type-check, lint, lint:styles, unit and Storybook Vitest, public API, specs, contract, build) without mutating files.",
+      "prompt_sha256": "02bc5b77ea3d7ffa3ac3061f2274179d392fc48f81a5c2ca5e571fa856bd463e"
+    },
+    {
+      "id": "opencode-config-closeout",
+      "description": "Close an OpenCode V2 config gap in resume-frontend — edit agents/commands, recompute prompt_sha256, update the contract, run contract and global checkers.",
+      "prompt_sha256": "b430d28e90e70711c76e9d421c90ce83214b6f1378f3f797aa650050c51bfc0b"
+    },
+    {
+      "id": "read-only-review",
+      "description": "Read-only review of the current resume-frontend diff with severity-tagged findings and file:line evidence.",
+      "prompt_sha256": "488fe351543c8d29da25807a94259feac3fa76c37ad7e349a787ca35eb49a3c1"
+    }
+  ]
 }
