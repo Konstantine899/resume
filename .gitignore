@@ -233,9 +233,8 @@ pnpm-lock.yaml
 .opencode/rules/
 .opencode/agents/
 .opencode/skills/
-!.opencode/skills/fsd-design/
-!.opencode/skills/reuse-first/
-!.opencode/skills/i18n-first/
+!.opencode/skills/
+!.opencode/skills/**/SKILL.md
 !.opencode/commands/
 # V2 migration: agent/command definitions live in Markdown. The directory-level
 # entry above is not enough — `*.md` (line 193) and `.opencode/agents/` (line 234)
