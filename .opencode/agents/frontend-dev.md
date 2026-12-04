@@ -1,6 +1,7 @@
 ---
 description: 'React/Vite frontend specialist: FSD structure, Storybook, Vitest, Playwright'
 mode: subagent
+model: 'opencode/implementer#low'
 steps: 60
 permissions:
   - action: subagent

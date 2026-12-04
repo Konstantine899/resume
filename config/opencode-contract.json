@@ -94,7 +94,8 @@
           "effect": "allow"
         }
       ],
-      "prompt_sha256": "453fc3526ae323040ff8313288d6fe5ee646ecfb36c1ec17f37ac1cf69846004"
+      "prompt_sha256": "f18d75da07bb04c8ce509dee20df7b0ed244f99b5f05c5f4815af1123ab977df",
+      "model": "opencode/planner#high"
     },
     {
       "id": "frontend-dev",
@@ -268,7 +269,8 @@
           "resource": "scripts/**",
           "effect": "allow"
         }
-      ]
+      ],
+      "model": "opencode/implementer#low"
     },
     {
       "id": "reviewer",
@@ -443,6 +445,11 @@
         },
         {
           "action": "shell",
+          "resource": "npm run lint:styles",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
           "resource": "npm run format:check",
           "effect": "allow"
         },
@@ -562,7 +569,7 @@
           "effect": "allow"
         }
       ],
-      "prompt_sha256": "f84ce064b9063d573f548e466c07cdcca09fd1fd46769e0156a59f04baa76604",
+      "prompt_sha256": "cfc9229b73d0836caf2b6f9e9de11b2a0957c7f105c153745058d224883617e9",
       "steps": 16
     }
   ],
@@ -612,7 +619,7 @@
     {
       "id": "checks",
       "description": "Run read-only verification checks without modifying files",
-      "prompt_sha256": "68d35e3716c3aef503a8c521736bdd27df5bc29d487b7dbd85e1c8d8f71d12fd",
+      "prompt_sha256": "47d07c3647743ee5e6b3ecc8afb0fb8d2f245a6a0a3e802e9f20f202030c8c9e",
       "agent": "tester"
     },
     {
