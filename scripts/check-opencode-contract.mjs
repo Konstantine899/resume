@@ -4,8 +4,9 @@
  *
  * Two views are compared against config/opencode-contract.json:
  *   1. files   — `.opencode/*.md` frontmatter + prompt hashes + root opencode.json
- *                (exact sets, ordered permissions, fields, forbidden keys, and
- *                the absence of agents/commands in the root config).
+ *                (exact sets, ordered permissions, fields, forbidden keys,
+ *                V2 config/frontmatter shape, and the absence of agents/commands
+ *                in the root config).
  *   2. dynamic — `opencode debug agents` = the effective config as OpenCode
  *                sees it (presence, mode/model/steps, ordered permission rules).
  *                Global/built-in rules are merged in by OpenCode, so the
@@ -16,6 +17,9 @@
  * `/api/config` is not used as the primary source: in this version it returns
  * only `{ type, path }` (config sources), not the merged config. `debug agents`
  * is the fallback documented in §12.3 and does expose permissions.
+ *
+ * `--self-test` runs fixtures for the V2 shape rules and exits without
+ * spawning OpenCode; the normal run executes the same fixtures first.
  *
  * No new dependencies. Run with `npm run check:opencode-contract`.
  */
@@ -35,6 +39,9 @@ const SKILLS_DIR = join(ROOT, '.opencode', 'skills');
 const FORBIDDEN = ['permissions', 'policies', 'plugins', 'providers'];
 const ROOT_DEFINITIONS = ['agents', 'commands'];
 const CONTRACT_VERSION = 2;
+const SCHEMA_URL = 'https://opencode.ai/config.json';
+const DEPRECATED_AGENT_KEYS = ['tools', 'temperature', 'permission'];
+const DEAD_ACTIONS = new Set(['lsp', 'doom_loop']);
 
 // Prompt hashes are computed over the Markdown body after frontmatter (or the
 // whole command file), with CRLF normalized and trailing whitespace removed.
@@ -66,12 +73,11 @@ const unquote = (value) => {
   return trimmed;
 };
 
-function parseFrontmatter(file) {
-  const text = readFileSync(file, 'utf8');
+function parseFrontmatterText(text, label) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
-  if (!match) throw new Error(`${relative(ROOT, file)}: missing YAML frontmatter`);
+  if (!match) throw new Error(`${label}: missing YAML frontmatter`);
   const frontmatter = match[1];
-  const out = { body: text.slice(match[0].length).trim() };
+  const out = { body: text.slice(match[0].length).trim(), raw: frontmatter };
 
   const scalar = (key) => {
     const found = new RegExp(`^[ \\t]*${key}:[ \\t]*(.+?)[ \\t]*$`, 'm').exec(frontmatter);
@@ -107,6 +113,67 @@ function parseFrontmatter(file) {
   return out;
 }
 
+function parseFrontmatter(file) {
+  return parseFrontmatterText(readFileSync(file, 'utf8'), relative(ROOT, file));
+}
+
+// V2 shape rules that were previously silent: an array `references` is dropped
+// by OpenCode 2.2.6, and deprecated frontmatter keys / dead permission actions
+// are accepted but no longer mean what older configs intended.
+function validateRootShape(cfg, label = 'opencode.json') {
+  const problems = [];
+  if (cfg.$schema !== SCHEMA_URL) {
+    problems.push(`${label}: $schema must be ${SCHEMA_URL}`);
+  }
+  if (Object.hasOwn(cfg, 'reference')) {
+    problems.push(`${label}: legacy singular "reference" is invalid in V2; use "references"`);
+  }
+  if (Object.hasOwn(cfg, 'references')) {
+    const refs = cfg.references;
+    if (refs === null || typeof refs !== 'object' || Array.isArray(refs)) {
+      problems.push(
+        `${label}: references must be an object map alias -> { path, description }; array form is silently ignored by V2`
+      );
+    } else {
+      for (const [alias, value] of Object.entries(refs)) {
+        if (alias.trim() === '') problems.push(`${label}: references has an empty alias`);
+        if (typeof value === 'string') {
+          if (value.trim() === '') problems.push(`${label}: references.${alias} is an empty path`);
+          continue;
+        }
+        if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+          problems.push(`${label}: references.${alias} must be a path string or an object`);
+          continue;
+        }
+        if (typeof value.path !== 'string' || value.path.trim() === '') {
+          problems.push(`${label}: references.${alias}.path must be a non-empty string`);
+        }
+        if (value.description !== undefined && typeof value.description !== 'string') {
+          problems.push(`${label}: references.${alias}.description must be a string`);
+        }
+      }
+    }
+  }
+  return problems;
+}
+
+function validateFrontmatterText(text, label) {
+  const parsed = parseFrontmatterText(text, label);
+  const problems = [];
+  const lines = parsed.raw.split(/\r?\n/);
+  for (const key of DEPRECATED_AGENT_KEYS) {
+    if (lines.some((line) => line.trim().startsWith(`${key}:`))) {
+      problems.push(`${label}: deprecated frontmatter key "${key}" (V2 uses permissions/disabled)`);
+    }
+  }
+  for (const rule of parsed.permissions ?? []) {
+    if (DEAD_ACTIONS.has(rule.action)) {
+      problems.push(`${label}: action "${rule.action}" is not a V2 permission action`);
+    }
+  }
+  return problems;
+}
+
 function listMarkdown(directory) {
   const found = new Map();
   const walk = (current) => {
@@ -125,8 +192,10 @@ function listMarkdown(directory) {
 
 function buildFileView() {
   const rootConfig = readJson(ROOT_CONFIG);
+  const shape = validateRootShape(rootConfig);
   const agents = new Map();
   for (const [id, path] of listMarkdown(AGENTS_DIR)) {
+    shape.push(...validateFrontmatterText(readFileSync(path, 'utf8'), relative(ROOT, path)));
     const frontmatter = parseFrontmatter(path);
     agents.set(id, {
       description: frontmatter.description,
@@ -139,6 +208,7 @@ function buildFileView() {
   }
   const commands = new Map();
   for (const [id, path] of listMarkdown(COMMANDS_DIR)) {
+    shape.push(...validateFrontmatterText(readFileSync(path, 'utf8'), relative(ROOT, path)));
     const frontmatter = parseFrontmatter(path);
     commands.set(id, {
       description: frontmatter.description,
@@ -166,6 +236,7 @@ function buildFileView() {
     agents,
     commands,
     skills,
+    shape,
     default_agent: rootConfig.default_agent,
     forbidden: FORBIDDEN.filter((key) => Object.hasOwn(rootConfig, key) && rootConfig[key] != null),
     rootDefinitions: ROOT_DEFINITIONS.filter(
@@ -360,7 +431,67 @@ function compareDynamic(dynamic, contract) {
   return problems;
 }
 
+function shapeSelfTest() {
+  const withSchema = (cfg) => ({ $schema: SCHEMA_URL, ...cfg });
+  const fm = (body) => `---\n${body}\n---\nbody\n`;
+  const cases = [
+    {
+      name: 'references-object-map',
+      expect: 0,
+      cfg: withSchema({ references: { a: { path: '/a', description: 'A' }, b: '/b' } }),
+    },
+    {
+      name: 'references-array',
+      expect: 1,
+      cfg: withSchema({ references: [{ name: 'a', path: '/a' }] }),
+    },
+    {
+      name: 'legacy-singular-reference',
+      expect: 1,
+      cfg: withSchema({ reference: { path: '/a' } }),
+    },
+    {
+      name: 'references-empty-path',
+      expect: 1,
+      cfg: withSchema({ references: { a: { path: '', description: 'A' } } }),
+    },
+    { name: 'references-bad-value', expect: 1, cfg: withSchema({ references: { a: 42 } }) },
+    {
+      name: 'frontmatter-v2',
+      expect: 0,
+      text: fm('description: x\npermissions:\n  - action: edit\n    resource: "*"\n    effect: deny'),
+    },
+    { name: 'frontmatter-deprecated-key', expect: 1, text: fm('description: x\ntools: read') },
+    {
+      name: 'frontmatter-dead-action',
+      expect: 1,
+      text: fm('permissions:\n  - action: lsp\n    resource: "*"\n    effect: allow'),
+    },
+  ];
+  const problems = [];
+  for (const testCase of cases) {
+    const found = testCase.cfg
+      ? validateRootShape(testCase.cfg, testCase.name)
+      : validateFrontmatterText(testCase.text, testCase.name);
+    if (found.length !== testCase.expect) {
+      problems.push(
+        `self-test ${testCase.name}: expected ${testCase.expect} problem(s), got ${JSON.stringify(found)}`
+      );
+    }
+  }
+  return { count: cases.length, problems };
+}
+
 function main() {
+  const selfTest = shapeSelfTest();
+  if (selfTest.problems.length) {
+    console.error(`shape self-test FAIL: ${selfTest.problems.length} mismatch(es)`);
+    for (const problem of selfTest.problems) console.error(`  - ${problem}`);
+    process.exit(1);
+  }
+  console.log(`shape self-test: ${selfTest.count} fixtures passed`);
+  if (process.argv.includes('--self-test')) return;
+
   let contract;
   try {
     contract = readJson(CONTRACT_FILE);
@@ -384,6 +515,7 @@ function main() {
     process.exit(1);
   }
   problems.push(...compareFiles(fileView, contract));
+  problems.push(...fileView.shape);
 
   const dynamic = fetchDynamicView();
   if (dynamic) {
