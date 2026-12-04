@@ -1,0 +1,49 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "default_agent": "plan",
+  "formatter": {
+    "prettier": {
+      "command": ["npx", "--no-install", "prettier", "--write", "$FILE"],
+      "extensions": [
+        ".ts",
+        ".tsx",
+        ".js",
+        ".jsx",
+        ".mjs",
+        ".cjs",
+        ".json",
+        ".jsonc",
+        ".md",
+        ".mdx",
+        ".css",
+        ".scss",
+        ".html",
+        ".yml",
+        ".yaml"
+      ]
+    }
+  },
+  "mcp": {
+    "timeout": { "startup": 45000, "catalog": 30000 },
+    "servers": {
+      "context7": {
+        "type": "remote",
+        "url": "https://mcp.context7.com/mcp",
+        "protocol": "auto",
+        "pool": true
+      }
+    }
+  },
+  "references": [
+    {
+      "name": "opencode-config",
+      "path": "/mnt/c/Users/Konstantine/opencode-config",
+      "description": "Global OpenCode profiles, policies, wrapper scripts and checkers"
+    },
+    {
+      "name": "resume-app-wiki",
+      "path": "/mnt/d/Dev/tools/DBObsidian/resume-app/wiki",
+      "description": "Human-owned plans and journals for resume-app and resume-frontend"
+    }
+  ]
+}
