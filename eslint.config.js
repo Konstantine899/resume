@@ -16,9 +16,9 @@ import prettierConfig from 'eslint-config-prettier';
 // React-specific lint rules (JSX semantics, a11y, key propping)
 import reactPlugin from 'eslint-plugin-react';
 
-// Local FSD imports plugin
+// Local FSD imports plugin relocated out of .opencode into config/eslint.
 const require = createRequire(import.meta.url);
-const fsdImports = require('./.opencode/eslint/eslint-plugin-fsd-imports.cjs');
+const fsdImports = require('./config/eslint/fsd-imports.cjs');
 
 // Strict mode rules for P0 security enforcement
 const strictRules = {
@@ -33,6 +33,18 @@ const strictRules = {
   'react-hooks/exhaustive-deps': 'error',
   'react-hooks/rules-of-hooks': 'error',
   'react-refresh/only-export-components': ['error', { allowConstantExport: true }],
+
+  // FSD Architecture rules (moved under config/eslint after .opencode removal)
+  'fsd-imports/layer-dependency': 'error',
+  'fsd-imports/no-circular': 'error',
+  'fsd-imports/tests-public-api-only': 'error',
+  'fsd-imports/public-api-only': [
+    'error',
+    {
+      allowInternal: ['lib', 'constants', 'types', 'model'],
+      disallowPatterns: ['**/ui/**', '**/api/**'],
+    },
+  ],
   
   // No direct state mutations (caught by no-param-reassign + immutability checks)
   'no-param-reassign': ['error', { props: true }],
@@ -98,17 +110,7 @@ export default tseslint.config(
       'no-implicit-coercion': 'error',
       'no-new-func': 'error',
       'no-script-url': 'error',
-      // FSD Architecture rules
-      'fsd-imports/layer-dependency': 'error',
-      'fsd-imports/no-circular': 'error',
-      'fsd-imports/tests-public-api-only': 'error',
-      'fsd-imports/public-api-only': [
-        'error',
-        {
-          allowInternal: ['lib', 'constants', 'types', 'model'],
-          disallowPatterns: ['**/ui/**', '**/api/**'],
-        },
-      ],
+
     },
   },
   // Redux Toolkit reducer convention: createSlice reducers mutate the immer

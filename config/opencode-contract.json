@@ -1,0 +1,664 @@
+{
+  "version": 2,
+  "default_agent": "plan",
+  "agents": [
+    {
+      "id": "plan",
+      "description": "Coordinates the task, delegates implementation to frontend-dev, then asks reviewer and tester to verify",
+      "mode": "primary",
+      "steps": 24,
+      "permissions": [
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "subagent",
+          "resource": "frontend-dev",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "reviewer",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "tester",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "~/.opencode/plan/*",
+          "effect": "allow"
+        },
+        {
+          "action": "external_directory",
+          "resource": "*",
+          "effect": "ask"
+        },
+        {
+          "action": "external_directory",
+          "resource": "~/.opencode/plan/*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "webfetch",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "websearch",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "context7_*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "external_directory",
+          "resource": "/mnt/c/Users/Konstantine/opencode-config/**",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "opencode-config-closeout",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "frontend-validation",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "read-only-review",
+          "effect": "allow"
+        },
+        {
+          "action": "read",
+          "resource": ".env.example",
+          "effect": "allow"
+        }
+      ],
+      "prompt_sha256": "f18d75da07bb04c8ce509dee20df7b0ed244f99b5f05c5f4815af1123ab977df",
+      "model": "opencode/planner#high"
+    },
+    {
+      "id": "frontend-dev",
+      "description": "React/Vite frontend specialist: FSD structure, Storybook, Vitest, Playwright",
+      "mode": "subagent",
+      "steps": 60,
+      "prompt_sha256": "d3a781098b8a9848f865509ae3ceac5e1f9d8d9a069a7e0e73d9864108406686",
+      "permissions": [
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": ".git/**",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": ".env",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": ".env.*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "**/secrets/**",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "**/*.key",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "**/*.pem",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": ".opencode/**",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "config/opencode-contract.json",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run type-check",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run lint",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run lint:styles",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run lint:all",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check:public-api",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check:spec",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check:contract",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check:opencode-contract",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npx vitest run *",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run build",
+          "effect": "allow"
+        },
+        {
+          "action": "webfetch",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "websearch",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "skill",
+          "resource": "opencode-config-closeout",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "frontend-validation",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "read-only-review",
+          "effect": "allow"
+        },
+        {
+          "action": "read",
+          "resource": ".env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "src/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "config/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "scripts/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "src/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "config/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "scripts/**",
+          "effect": "allow"
+        }
+      ],
+      "model": "opencode/implementer#low"
+    },
+    {
+      "id": "reviewer",
+      "description": "Read-only review of the current diff",
+      "mode": "subagent",
+      "model": "opencode/reviewer#high",
+      "permissions": [
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "git status *",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "git diff *",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "git log *",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "git show *",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "git rev-parse *",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "git ls-files *",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "ls *",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "pwd",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "wc -l *",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "webfetch",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "websearch",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "context7_*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "skill",
+          "resource": "read-only-review",
+          "effect": "allow"
+        },
+        {
+          "action": "read",
+          "resource": ".env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "src/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": ".opencode/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "config/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": ".github/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "scripts/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "src/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": ".opencode/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "config/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": ".github/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "scripts/**",
+          "effect": "allow"
+        }
+      ],
+      "prompt_sha256": "ae650bdacdcd25ab0ad0520490a0cd718f24251fb3983ab85e6bfcda58fa3992",
+      "steps": 12
+    },
+    {
+      "id": "tester",
+      "description": "Runs the read-only project checks",
+      "mode": "subagent",
+      "model": "opencode/tester#low",
+      "permissions": [
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run type-check",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run lint:all",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run lint:styles",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run format:check",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npx vitest run *",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "git status *",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "pwd",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check:public-api",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check:spec",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check:contract",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "npm run check:opencode-contract",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "webfetch",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "websearch",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "context7_*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "skill",
+          "resource": "frontend-validation",
+          "effect": "allow"
+        },
+        {
+          "action": "read",
+          "resource": ".env.example",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "src/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "src/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": ".opencode/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": ".opencode/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "config/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "config/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": ".github/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": ".github/**",
+          "effect": "allow"
+        },
+        {
+          "action": "glob",
+          "resource": "scripts/**",
+          "effect": "allow"
+        },
+        {
+          "action": "grep",
+          "resource": "scripts/**",
+          "effect": "allow"
+        }
+      ],
+      "prompt_sha256": "cfc9229b73d0836caf2b6f9e9de11b2a0957c7f105c153745058d224883617e9",
+      "steps": 16
+    }
+  ],
+  "commands": [
+    {
+      "id": "typecheck",
+      "description": "Run the frontend TypeScript type-check",
+      "prompt_sha256": "0354abe95f76cd3f7869067194375e757905dcaf4a55b61fbea55e9f6adb309a",
+      "agent": "frontend-dev"
+    },
+    {
+      "id": "test",
+      "description": "Run frontend unit tests",
+      "prompt_sha256": "9b6f8e9bfb2fd0d3df1484b2bb5be7c7d930f9a6bb22b8311be71ffbc194c7b6",
+      "agent": "frontend-dev"
+    },
+    {
+      "id": "lint",
+      "description": "Run ESLint and Stylelint",
+      "prompt_sha256": "201ce3d7c5247a66074021a9bc39c668217f720fc277b0fbc3f8a918d2ca72b2",
+      "agent": "frontend-dev"
+    },
+    {
+      "id": "styles",
+      "description": "Check SCSS with Stylelint",
+      "prompt_sha256": "5204b3e67ee0e9bf475bbcde33d199b512a62336e7bca06b17fec0fb180df04e",
+      "agent": "frontend-dev"
+    },
+    {
+      "id": "validate",
+      "description": "Run the full frontend validation pipeline",
+      "prompt_sha256": "95cecf45a58c0c9eadbb062154318cec7db9c28603ef2c52a7c14c90461e1b7a",
+      "agent": "frontend-dev"
+    },
+    {
+      "id": "storybook",
+      "description": "Run Storybook tests",
+      "prompt_sha256": "6a0d51930c7e02ac28aabe2c1e78f384e6abd5df0ed678163030aeaf15436c57",
+      "agent": "frontend-dev"
+    },
+    {
+      "id": "playwright",
+      "description": "Human-only handoff for Playwright app tests",
+      "prompt_sha256": "0bf3102076e218c51de4a0b72645d18591116e36a4223ab422258612624695de",
+      "agent": "frontend-dev"
+    },
+    {
+      "id": "checks",
+      "description": "Run read-only verification checks without modifying files",
+      "prompt_sha256": "47d07c3647743ee5e6b3ecc8afb0fb8d2f245a6a0a3e802e9f20f202030c8c9e",
+      "agent": "tester"
+    },
+    {
+      "id": "review",
+      "description": "Read-only diff review in the reviewer subagent",
+      "agent": "reviewer",
+      "subagent": true,
+      "prompt_sha256": "a3f0384ececaacf2614edc15045c7655d1cf384022b613bf4d691caa828c2a21"
+    },
+    {
+      "id": "verify",
+      "description": "Read-only checks in the tester subagent",
+      "agent": "tester",
+      "subagent": true,
+      "prompt_sha256": "d490d4348bd33ab474c8237e7277551f2263c750b1aea74387869cc94a9a887c"
+    }
+  ],
+  "forbidden_top_level_keys": ["permissions", "policies", "plugins", "providers"],
+  "expected_sources": {
+    "agents": ".opencode/agents/*.md",
+    "commands": ".opencode/commands/*.md",
+    "config": "opencode.json",
+    "skills": ".opencode/skills/*/SKILL.md"
+  },
+  "skills": [
+    {
+      "id": "frontend-validation",
+      "description": "Run the allowlisted resume-frontend checks (type-check, lint, lint:styles, unit and Storybook Vitest, public API, specs, contract, build) without mutating files.",
+      "prompt_sha256": "02bc5b77ea3d7ffa3ac3061f2274179d392fc48f81a5c2ca5e571fa856bd463e"
+    },
+    {
+      "id": "opencode-config-closeout",
+      "description": "Close an OpenCode V2 config gap in resume-frontend — edit agents/commands, recompute prompt_sha256, update the contract, run contract and global checkers.",
+      "prompt_sha256": "b430d28e90e70711c76e9d421c90ce83214b6f1378f3f797aa650050c51bfc0b"
+    },
+    {
+      "id": "read-only-review",
+      "description": "Read-only review of the current resume-frontend diff with severity-tagged findings and file:line evidence.",
+      "prompt_sha256": "488fe351543c8d29da25807a94259feac3fa76c37ad7e349a787ca35eb49a3c1"
+    }
+  ]
+}
