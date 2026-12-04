@@ -36,6 +36,10 @@ jobs:
         run: npm run type-check:strict
         continue-on-error: false
 
+      - name: Stylelint (SCSS)
+        run: npm run lint:styles
+        continue-on-error: false
+
       - name: Lint (Strict)
         run: npm run lint -- --format json --output-file eslint-report.json
         continue-on-error: false

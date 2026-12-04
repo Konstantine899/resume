@@ -12,10 +12,20 @@ React + Vite + TypeScript + Storybook + Vitest + Playwright. FSD structure.
 - `npx vitest run --project=unit` — unit tests.
 - `npx vitest run --project=storybook` — Storybook tests.
 - `npm run build` — production build.
-- Agent validation is the allowlisted sequence `npm run type-check`, `npm run lint:all`, `npx vitest run --project=unit --coverage`, `npm run check:public-api`; `npm run validate` and `npm run validate:fix` are human-only.
+- Agent validation is the allowlisted sequence `npm run type-check`, `npm run lint:all` (which already includes Stylelint via `npm run lint:styles`), `npx vitest run --project=unit --coverage`, `npm run check:public-api`; `npm run validate` and `npm run validate:fix` are human-only. For a style-only change run `npm run lint:styles` first and report each finding as `file:line — rule name`; never add a fifth command to the chain.
 - `npm run check:public-api`, `check:spec`, `check:contract`, `check:opencode-contract` — architecture/contract checks.
 - `npm run snapshot:openapi` — refresh the OpenAPI snapshot; human-only.
 - `npm run storybook` — Storybook dev server (not a check). `npm run test:app` builds and runs Playwright; human-only, never run by an agent without an explicit user request.
+
+## Style contract (SCSS / CSS Modules)
+
+- Use the modern Sass module system only: `@use` and `@forward`; never `@import`.
+- Define colors, spacing, radius and typography as design-system tokens in `src/app/styles/globals/_theme.scss` (with `@use '@/shared/styles/variables/colors' as *` in `src/shared/styles/variables/_colors.scss`). In components use `var(--token)`, never a literal hex/rgb color or a hardcoded spacing value. Private SCSS variables are `_`-prefixed.
+- CSS Modules class names are local and camelCase (`aboutSection`) or kebab-case (`align-center`); BEM separators are allowed (`block__element`, `block--modifier`). Never use global class names or IDs; `selector-max-id: 0` and `max-nesting-depth: 4` are enforced by Stylelint.
+- Do not use `!important`; fix specificity with source order or a more specific local class. Report style findings as `file:line — rule name`; agents never run `--fix`, never disable a rule, and leave corrections to the human. `npm run lint:styles:fix` and `npm run lint:all:fix` are human-only; the pre-commit hook (`lint-staged`) runs `stylelint --fix` on `*.scss` and `prettier --write` on `*.scss`/`*.ts(x)`/`*.json`/`*.md`.
+- Prettier formats; Stylelint enforces semantics. Prettier is configured in `opencode.json` for `.css`/`.scss` via `npx --no-install prettier --write $FILE`; if a formatting rule and a Stylelint rule ever disagree, stop and report instead of weakening either check.
+- For changes to foreground/background tokens run `node scripts/a11y-contrast.mjs` (WCAG AA: 4.5:1 normal text, 3:1 large text) and report the ratios. It is a standalone diagnostic; `npm run check:tokens` (`node scripts/audit-tokens.mjs`) is also a diagnostic only (currently reports pre-existing hardcoded colors/units in legacy component SCSS) — do not treat its output as an agent validation gate or auto-fix findings.
+- `css-tree`, `scripts/analyze-scss.mjs`, the Vite `scssUnusedAnalyzer` and production PurgeCSS are build/CI analysis tools, not part of the agent validation chain; treat their output as a hint, not an authorization to edit outside the task scope.
 
 ## Agent roles
 

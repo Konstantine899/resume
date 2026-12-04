@@ -17,6 +17,8 @@
     "snapshot:openapi": "node scripts/snapshot-openapi.mjs",
     "check:contract": "node scripts/check-contract.mjs",
     "check:opencode-contract": "node scripts/check-opencode-contract.mjs",
+    "check:tokens": "node scripts/audit-tokens.mjs",
+    "check:a11y-contrast": "node scripts/a11y-contrast.mjs",
     "spec:status": "node scripts/spec-status.mjs",
     "generate:slice": "node scripts/createSlices/index.mjs",
     "refactor:imports": "node scripts/refactoring/update-imports.mjs",
