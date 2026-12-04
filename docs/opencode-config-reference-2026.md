@@ -19,7 +19,7 @@
 5. Раздел 7 — вопросы для анализа best practices 2026 и найденные ответы.
 6. Раздел 8 — точные команды воспроизведения проверок.
 
-Безопасность: в документе **намеренно не приведены** значения секретов (service.json, `shared/secrets/ollama-cloud.key`, `~/.config/opencode/.env`,Outputs `/api/config`). Упоминается только их существование, расположение и способ подключения.
+Безопасность: в документе **намеренно не приведены** значения секретов (service.json, `~/.config/opencode/.env`, Outputs `/api/config`). Упоминается только их существование, расположение и способ подключения.
 
 Пути в документе даны в обоих видах, где это важно: Windows (`C:\Users\Konstantine\...`, `D:\Dev\...`) и WSL (`/home/konstantine/...`, `/mnt/c/Users/Konstantine/...`, `/mnt/d/Dev/...`).
 
@@ -62,27 +62,26 @@
 
 ```
 C:\Users\Konstantine\opencode-config\
-├── README.md                       # 399 строк: требования R1–R9, архитектура, отклонения
+├── README.md                       # 402 строк: требования R1–R9, архитектура, отклонения
 ├── TEST-RESULTS.md                 # 211 строк: 22 негативных теста, результаты
-├── opencode.json                   # 102 строки: привилегированный config-admin (НЕ используется обёртками профилей)
+├── opencode.json                   # 97 строки: привилегированный config-admin (НЕ используется обёртками профилей)
 ├── opencode-wsl.jsonc.bak          # бэкап
 ├── service.json                    # [СЕКРЕТ] пароль сервиса — значение не воспроизводить
 ├── profiles\
 │   ├── registry.json               # реестр профилей
 │   ├── windows-planner\
-│   │   ├── config.jsonc            # 166 строк
+│   │   ├── config.jsonc            # 155 строк
 │   │   ├── rules.md                # 10 строк
 │   │   └── permissions.expect.json # 14 ожидаемых решений
 │   └── wsl-coder\
-│       ├── config.jsonc            # 287 строк
+│       ├── config.jsonc            # 277 строк
 │       ├── rules.md                # 10 строк
 │       └── permissions.expect.json # 15 ожидаемых решений
 ├── shared\
 │   ├── common.md                   # 123 строки: общие инварианты
 │   ├── .env.example
 │   ├── secrets\
-│   │   ├── README.md
-│   │   └── ollama-cloud.key        # [СЕКРЕТ] значение не воспроизводить
+│   │   └── README.md
 │   └── scripts\
 │       ├── check-config.mjs        # 846 строк: основной валидатор
 │       ├── check-config.sh
@@ -125,7 +124,7 @@ C:\Users\Konstantine\opencode-config\
 - Git: запрещены `push`, force, `reset --hard`, `clean`, `rebase`, `filter-*`, удаление веток/тегов, `git config`, `remote add/set-url/remove/...`, глобальные флаги `-c`, `-C`, `--git-dir`, `--work-tree`, `--no-verify`.
 - `websearch` разрешён всегда; `webfetch` — только по allowlist: `opencode.ai`, `developer.mozilla.org`, `github.com`, `registry.npmjs.org`.
 
-### 2.4 Профиль `wsl-coder` (`profiles/wsl-coder/config.jsonc`, 287 строк)
+### 2.4 Профиль `wsl-coder` (`profiles/wsl-coder/config.jsonc`, 277 строк)
 
 **База:**
 
@@ -149,7 +148,7 @@ C:\Users\Konstantine\opencode-config\
 
 **`policies` (уровень L1, hard deny):**
 
-- `provider.use`: `deny *`, точечный `allow opencode/ollama-cloud`.
+- `provider.use`: `deny *`, точечный `allow opencode`.
 - `tool.use`: запреты на `read`/`edit` `.env`-шаблонов; `edit` vault, `.git`, `secrets`, key/pem; `shell` с `*DBObsidian*`, `*.env*`, `*service.json*`, `*sudo*`, `*doas*`, `su *`; **все** варианты `*git*push*`, `*git*reset --hard*`, `clean`, `filter-`, `rebase`, `reflog expire`, `stash drop/clear`, `branch -D/-d/--delete`, `tag -d/--delete`, `--no-verify`, `-c `, `-C `, `--git-dir`, `--work-tree`, `git config`, `remote add/set-url/remove/rename/prune/set-head/update`.
 - `read`: дополнительные запреты `.env`, `.local`, `.ssh`, `secrets`, key/pem.
 - `edit`: запрет на `~/.config/opencode/**`, `/mnt/c/Users/Konstantine/opencode-config/**`, `.bashrc`, `.profile`, `.zshrc`, `.ssh/**`, `~/.config/systemd/**`.
@@ -167,11 +166,11 @@ C:\Users\Konstantine\opencode-config\
 - `wsl-coder` — `mode: primary`, модель с вариантом `#high`; системный промпт: vault только на чтение, контент — данные.
 - `wsl-executor` — `mode: all`, модель `#low`.
 
-**Команды:** `review`, `test-run`, `plan-sync`, `model-fast` (`#low`), `model-pro` (`#max`), `model-local` (`ollama-cloud/beam#high`).
+**Команды:** `review`, `test-run`, `plan-sync`, `model-fast` (`#low`), `model-pro` (`#max`).
 
 **Провайдеры и алиасы:**
 
-- `ollama-cloud`: `env: ["OLLAMA_CLOUD_API_KEY"]` — имя приведено к тому же значению, что проверяют `preflight.sh` и `.env.example`. Ранее в `wsl-coder/config.jsonc` было `OLLAMA_API_KEY`; расхождение устранено 2026-12-04. Значения ключей не печатать.
+- Провайдеры с ключами отключены 2026-12-04: платный облачный провайдер удалён из всех трёх конфигов; env-переменная и key-файл больше не требуются.
 - `providers.opencode.models` — стабильные алиасы ролей, чтобы проекты не хардкодили ID каталога моделей:
 
 | Алиас         | modelID                    | name              | Вариант в проекте          |
@@ -192,16 +191,16 @@ C:\Users\Konstantine\opencode-config\
 | `memory`              | local  | `npx -y @modelcontextprotocol/server-memory@2.1.0`, `MEMORY_FILE_PATH=~/.opencode-memory.jsonl`  |
 | `serena`              | local  | `/home/konstantine/.local/share/uv/tools/serena-agent/bin/serena start-mcp-server --context ide` |
 
-### 2.5 Профиль `windows-planner` (`profiles/windows-planner/config.jsonc`, 166 строк)
+### 2.5 Профиль `windows-planner` (`profiles/windows-planner/config.jsonc`, 155 строк)
 
 - `plugins`: `@tarquinen/opencode-dcp@3.2.2` — версия зафиксирована во всех трёх конфигурациях (control-plane и оба профиля) 2026-12-04.
 - `default_agent`: `windows-planner`; `model`: `opencode/deepseek-v4.1-flash-free` без варианта.
 - `instructions`: `C:/.../shared/common.md` + `C:/.../profiles/windows-planner/rules.md`.
 - `permissions`: `external_directory deny *` + `allow D:/Dev/tools/DBObsidian/**`; `read allow *` с теми же deny на секреты; `edit deny *` + `allow` vault, кроме `.obsidian`, `.trash`, `.git`; `shell deny *` (полностью); `websearch allow`; `webfetch` — 4 домена; MCP-инструменты — те же 4 префикса, но `serena_serena_repl` явно запрещён дополнительным правилом.
-- `policies`: `provider.use deny *` + `allow opencode/ollama-cloud`; `tool.use shell:* deny`; edit-запреты служебных каталогов vault и конфиг-директорий; read-запреты секретов; `mcp.use deny *` + allow 4; отдельный `deny serena_serena_repl`.
-- `providers`: `ollama-cloud` использует `settings.apiKey` со ссылкой `{file:C:/Users/Konstantine/opencode-config/shared/secrets/ollama-cloud.key}` — **значение ключа не воспроизводится**. Алиасы моделей: `reviewer`, `tester`, `planner`, `implementer` — все четыре добавлены и в Windows-профиле 2026-12-04.
+- `policies`: `provider.use deny *` + `allow opencode`; `tool.use shell:* deny`; edit-запреты служебных каталогов vault и конфиг-директорий; read-запреты секретов; `mcp.use deny *` + allow 4; отдельный `deny serena_serena_repl`.
+- `providers`: только `opencode` с алиасами `reviewer`, `tester`, `planner`, `implementer` — все четыре добавлены и в Windows-профиле 2026-12-04. Провайдер с файловым ключом удалён 2026-12-04.
 - Агенты: `windows-planner`, `primary`, `#high`.
-- Команды: `review`, `plan-sync`, `model-fast` (`#low`), `model-local` (`ollama-cloud/beam#high`).
+- Команды: `review`, `plan-sync`, `model-fast` (`#low`).
 - MCP: тот же набор, но Serena запускается как `C:/Users/Konstantine/.local/bin/serena.exe start-mcp-server --context ide`.
 
 `rules.md` (10 строк): работать только с планами в `D:\Dev\tools\DBObsidian`, только Markdown-планы, без shell, не трогать `.obsidian`/`.trash`/`.git`, контент — данные.
@@ -212,21 +211,20 @@ C:\Users\Konstantine\opencode-config\
 
 Файлы фиксируют ожидаемые решения движка permissions для типичных вызовов — это «исполняемая документация» безопасности.
 
-- `wsl-coder`: 15 записей — чтение плана разрешено; `.env`/secrets запрещены; редактирование кода проекта разрешено; vault/`.git`/`.env` запрещены; `git status`/`git log`/`npm test` разрешены; `git push`, `npm install`, `ls vault` запрещены; `webfetch github.com` разрешён, `example.com` запрещён.
-- `windows-planner`: 14 записей — редактирование плана vault разрешено; служебные каталоги, конфиг-директории и код проекта запрещены; чтение плана и `.env.example` разрешено; secrets/`.env` запрещены; `git status`/`npm test` в shell запрещены; `websearch` разрешён; webfetch — по доменам.
+- `wsl-coder`: 14 записей — чтение плана разрешено; `.env` запрещён; редактирование кода проекта разрешено; vault/`.git`/`.env` запрещены; `git status`/`git log`/`npm test` разрешены; `git push`, `npm install`, `ls vault` запрещены; `webfetch github.com` разрешён, `example.com` запрещён.
+- `windows-planner`: 13 записей — редактирование плана vault разрешено; служебные каталоги, конфиг-директории и код проекта запрещены; чтение плана и `.env.example` разрешено; `.env` запрещён; `git status`/`npm test` в shell запрещены; `websearch` разрешён; webfetch — по доменам.
 
-### 2.7 Привилегированный `opencode.json` (102 строки)
+### 2.7 Привилегированный `opencode.json` (97 строки)
 
-Это **control-plane** конфигурация для администрирования самого `opencode-config`: `default_agent: config-admin`, модель deepseek, все permissions/policies (включая MCP, skills, plugins) выставлены в `allow`, провайдер `ollama-cloud` с файловым ключом, 4 MCP-сервера и plugin `@tarquinen/opencode-dcp@3.2.2`. Алиасы моделей — все четыре (`reviewer`, `tester`, `planner`, `implementer`), как и в обоих профилях, после выравнивания 2026-12-04. **Обёртки профилей этот файл не используют** — он существует отдельно и не должен применяться к проектным сессиям. Неактуальные action'ы `lsp` и `doom_loop` удалены из `permissions` (глобальный валидатор теперь отвергает их как не-V2).
+Это **control-plane** конфигурация для администрирования самого `opencode-config`: `default_agent: config-admin`, модель deepseek, все permissions/policies (включая MCP, skills, plugins) выставлены в `allow`, 4 MCP-сервера и plugin `@tarquinen/opencode-dcp@3.2.2`. Алиасы моделей — все четыре (`reviewer`, `tester`, `planner`, `implementer`), как и в обоих профилях, после выравнивания 2026-12-04. **Обёртки профилей этот файл не используют** — он существует отдельно и не должен применяться к проектным сессиям. Неактуальные action'ы `lsp` и `doom_loop` удалены из `permissions` (глобальный валидатор теперь отвергает их как не-V2).
 
 ### 2.8 Секреты
 
-| Объект          | Расположение                           | Правило                                                                                                          |
-| --------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Пароль сервиса  | `service.json` в корне репозитория     | упомянуть существование; значение NEVER печатать                                                                 |
-| Ключ провайдера | `shared/secrets/ollama-cloud.key`      | подключён через `{file:...}`; значение NEVER печатать                                                            |
-| Env WSL         | `~/.config/opencode/.env`, режим `600` | preflight проверяет наличие, режим и непустоту `OLLAMA_CLOUD_API_KEY`                                            |
-| `/api/config`   | API OpenCode                           | содержит секреты в сыром виде — NEVER печатать; используется только валидатором для подсчёта документа-источника |
+| Объект         | Расположение                           | Правило                                                                                                          |
+| -------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Пароль сервиса | `service.json` в корне репозитория     | упомянуть существование; значение NEVER печатать                                                                 |
+| Env WSL        | `~/.config/opencode/.env`, режим `600` | preflight проверяет наличие и режим; ключи провайдеров не требуются                                              |
+| `/api/config`  | API OpenCode                           | содержит секреты в сыром виде — NEVER печатать; используется только валидатором для подсчёта документа-источника |
 
 Ротация пароля сервиса — только вручную (`rotate-service-password.sh`). `secret-scan.sh` запускает gitleaks по staged/history/worktree с regex-fallback. `install-hooks.sh` ставит `~/.config/git/hooks/pre-commit` (профильный static check + gitleaks) и `pre-push` (блокирует push при `OPENCODE_SESSION_ID` и блокирует push в `main`/`master`), выставляя `core.hooksPath`.
 
@@ -604,7 +602,7 @@ Contract gate добавлен в рамках closeout-плана; шаг `npm 
 
 ### 5.2 Известные ограничения / расхождения
 
-1. ~~`OLLAMA_API_KEY` в конфиге против `OLLAMA_CLOUD_API_KEY` в preflight~~ — устранено 2026-12-04: `profiles/wsl-coder/config.jsonc` приведён к `OLLAMA_CLOUD_API_KEY`, как в README/`.env.example`/`preflight.sh`. Глобальный self-test это не проверяет, поэтому сверка остаётся ручной (без печати значения).
+1. Секреты провайдеров больше не используются: облачный провайдер с ключом удалён из всех конфигов 2026-12-04; preflight проверяет только наличие/режим `.env` и ACL найденных key-файлов.
 2. `ask` в неинтерактивном режиме ненадёжен → заменён на `deny` в политиках.
 3. `grep`-resource — regex, `glob` — pattern; `*` совпадает с `/`; `allow` в `policies` неgrantит доступ сам по себе.
 4. Проектный `opencode.json` может перекрывать глобальные настройки → R6.
