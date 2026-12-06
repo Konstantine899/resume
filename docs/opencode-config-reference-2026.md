@@ -319,15 +319,18 @@ C:\Users\Konstantine\opencode-config\
 | `.opencode/commands/*.md`                 | 6–7 каждый | 10 slash-команд                                                       |
 | `.opencode/skills/*/SKILL.md`             | 11/14/12   | 3 процедуры                                                           |
 | `config/opencode-contract.json`           | 664        | машиночитаемый контракт V2                                            |
-| `scripts/check-opencode-contract.mjs`     | 697        | контракт + V2-shape и cross-file инварианты, self-test 13 фикстур     |
-| `scripts/hash-opencode-prompts.mjs`       | 27         | хеши агентов и команд                                                 |
-| `scripts/hash-opencode-skills.mjs`        | 25         | хеши скиллов (в репозитории, отслеживается git)                       |
-| `scripts/opencode-doctor.mjs`             | 54         | единая read-only проверка: `npm run opencode:doctor`                  |
-| `scripts/check-diagnostics-baseline.mjs`  | 120        | CI-gate на НОВЫЕ token/SCSS-нарушения (`--write-baseline` — вручную)  |
+| `scripts/check-opencode-contract.mts`     | 738        | контракт + V2-shape и cross-file инварианты, self-test 13 фикстур     |
+| `scripts/hash-opencode-prompts.mts`       | 27         | хеши агентов и команд                                                 |
+| `scripts/hash-opencode-skills.mts`        | 25         | хеши скиллов (в репозитории, отслеживается git)                       |
+| `scripts/opencode-doctor.mts`             | 62         | единая read-only проверка: `npm run opencode:doctor`                  |
+| `scripts/check-diagnostics-baseline.mts`  | 115        | CI-gate на НОВЫЕ token/SCSS-нарушения (`--write-baseline` — вручную)  |
+| `tsconfig.scripts.json`                   | 23         | отдельный NodeNext-профиль типизации для `scripts/**/*.mts`           |
 | `config/diagnostics-baseline.json`        | —          | grandfathered-нарушения: 111 token-ключей, 56 scss-ключей             |
-| `scripts/a11y-contrast.mjs`               | —          | WCAG-диагностика реальных токенов темы (standalone)                   |
-| `scripts/audit-tokens.mjs`                | 79         | `check:tokens`, диагностика; экспортирует коллектор для baseline-gate |
+| `scripts/a11y-contrast.mts`               | —          | WCAG-диагностика реальных токенов темы (standalone)                   |
+| `scripts/audit-tokens.mts`                | 79         | `check:tokens`, диагностика; экспортирует коллектор для baseline-gate |
 | `.github/workflows/strict-validation.yml` | 257        | CI, включая contract gate и diagnostics baseline                      |
+
+**Все 47 скриптов переведены с `.mjs` на `.mts` (2026-12-06).** Это не косметическое переименование: Node 26 исполняет `.mts` напрямую (type stripping включён по умолчанию), `.mts` всегда ESM, импорты сохраняют расширение (`./file.mts`), а `tsconfig.json` Node игнорирует. Поэтому добавлен отдельный профиль `tsconfig.scripts.json` (NodeNext, `allowImportingTsExtensions`), `type-check`/`type-check:strict` теперь вызывают `type-check:scripts`, ESLint проверяет `.mts` с отдельным override для CLI-скриптов (`no-console`/`no-explicit-any`/FSD-правила выключены), а Vitest ищет тесты по `scripts/**/*.{test,spec}.{ts,tsx,mts}`. Внутри `.mts` нельзя использовать enums, parameter properties, decorators, runtime namespaces и `.tsx`. Внешний глобальный `shared/scripts/check-config.mjs` в другом репозитории намеренно остался `.mjs`; зависимые bin-пути в `package-lock.json` тоже не менялись.
 
 ### 3.2 `opencode.json` (49 строк)
 
@@ -343,7 +346,7 @@ C:\Users\Konstantine\opencode-config\
         ".tsx",
         ".js",
         ".jsx",
-        ".mjs",
+        ".mts",
         ".cjs",
         ".json",
         ".jsonc",
@@ -494,7 +497,7 @@ C:\Users\Konstantine\opencode-config\
 | ID                         | Описание                         | Суть процедуры                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | -------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `frontend-validation`      | allowlisted проверки без мутаций | prefer `type-check`, `lint`, `lint:styles`, `lint:all`, unit/storybook Vitest, `check:public-api/spec/contract/opencode-contract`, `build`; `validate`/`validate:fix` human-only; `test:app` human-only; отчёт с точным выводом; не ослаблять/не пропускать                                                                                                                                                                      |
-| `opencode-config-closeout` | закрытие config-gap              | 1) прочитать `AGENTS.md` и контракт; 2) менять только владеющий файл; 3) `node scripts/hash-opencode-prompts.mjs . /tmp/opencode/prompt-hashes.json`; 4) положить все description/steps/permissions/agent/subagent/хеши в контракт; 5) `npm run check:opencode-contract`, обязателен source `files (exact) + opencode debug agents (effective config)`; 6) global checker через обёртку; 7) отчёт без коммита/push без одобрения |
+| `opencode-config-closeout` | закрытие config-gap              | 1) прочитать `AGENTS.md` и контракт; 2) менять только владеющий файл; 3) `node scripts/hash-opencode-prompts.mts . /tmp/opencode/prompt-hashes.json`; 4) положить все description/steps/permissions/agent/subagent/хеши в контракт; 5) `npm run check:opencode-contract`, обязателен source `files (exact) + opencode debug agents (effective config)`; 6) global checker через обёртку; 7) отчёт без коммита/push без одобрения |
 | `read-only-review`         | ревью diff                       | только `git status/diff/log/show/rev-parse/ls-files`, `ls`, `pwd`, `wc -l`; не редактировать/коммитить/пушить; не печатать `.env*`; проверять корректность, FSD, public API, тесты, prompt injection; формат `- [blocking                                                                                                                                                                                                        | major | minor | nit] file:line — justification`; недоступный файл — явно сообщить |
 
 ### 3.7 Контракт `config/opencode-contract.json` (664 строки)
@@ -525,7 +528,7 @@ C:\Users\Konstantine\opencode-config\
 
 **Метод хеширования:** SHA-256 от текста **body** после YAML frontmatter; нормализация `\r\n? → \n` и `trimEnd()`. Frontmatter в хеш не входит — поэтому смена `model` не меняет `prompt_sha256`, но меняет поле `model` в контракте.
 
-### 3.8 `scripts/check-opencode-contract.mjs` (697 строк)
+### 3.8 `scripts/check-opencode-contract.mts` (738 строк)
 
 Две модели сравниваются с контрактом:
 
@@ -542,12 +545,12 @@ Dynamic view обязателен: результат «только файлы�
 - `validateFrontmatterText()`: отвергает устаревшие ключи агентов `tools`/`temperature`/`permission` (в V2 — `permissions`/`disabled`) и мёртвые действия `lsp`/`doom_loop` в `permissions`;
 - `buildFileView()` собирает форму-ошибки в секцию `shape`, а `validateInvariants()` проверяет смысловые связи: `default_agent` описан, все `description` непустые, `command.agent` указывает на существующего агента, правила `permissions` — объекты с непустыми `action`/`resource` и эффектом из `allow`/`deny`/`ask`, ресурс `skill` существует в `.opencode/skills` (или `*`). Отдельно фиксируется топология: `frontend-dev`, `reviewer`, `tester` запрещают `subagent *`; `reviewer` и `tester` запрещают `edit *`; `plan` запрещает `subagent`/`edit`/`shell` `*` и разрешает ровно трёх воркеров;
 - `main()` добавляет и `shape`, и инварианты к общим `problems`;
-- `shapeSelfTest()` (8 фикстур) + `invariantSelfTest()` (5 фикстур: корректный граф, битый `command.agent`, неизвестный skill, делегирование воркером, неверный эффект) → `node scripts/check-opencode-contract.mjs --self-test` печатает `self-test: 13 fixtures passed`.
+- `shapeSelfTest()` (8 фикстур) + `invariantSelfTest()` (5 фикстур: корректный граф, битый `command.agent`, неизвестный skill, делегирование воркером, неверный эффект) → `node scripts/check-opencode-contract.mts --self-test` печатает `self-test: 13 fixtures passed`.
 
 ### 3.9 Хелперы хешей
 
-- `scripts/hash-opencode-prompts.mjs` (27 строк): argc-проверка,normalize + sha256, обход `.opencode/agents` и `.opencode/commands` по отсортированным именам `.md`, запись `{agents:{},commands:{}}` JSON.
-- `scripts/hash-opencode-skills.mjs` (25 строк, новый): тот же normalize + sha256, обход `.opencode/skills/*/SKILL.md`, извлечение `description` из frontmatter с unquote-регексом, запись `{dir:{description, prompt_sha256}}` JSON. Ранее хелпер лежал во временной папке `%TEMP%\opencode\hash-skills.mjs`; перенесён в репозиторий 2026-12-03, временный `run-hashes-and-patch.sh` теперь вызывает репозиторный путь.
+- `scripts/hash-opencode-prompts.mts` (27 строк): argc-проверка,normalize + sha256, обход `.opencode/agents` и `.opencode/commands` по отсортированным именам `.md`, запись `{agents:{},commands:{}}` JSON.
+- `scripts/hash-opencode-skills.mts` (25 строк, новый): тот же normalize + sha256, обход `.opencode/skills/*/SKILL.md`, извлечение `description` из frontmatter с unquote-регексом, запись `{dir:{description, prompt_sha256}}` JSON. Ранее хелпер лежал во временной папке `%TEMP%\opencode\hash-skills.mts`; перенесён в репозиторий 2026-12-03, временный `run-hashes-and-patch.sh` теперь вызывает репозиторный путь.
 
 ### 3.10 CI `.github/workflows/strict-validation.yml` (257 строк)
 
@@ -589,7 +592,7 @@ Contract gate добавлен в рамках closeout-плана; шаги `np
 | Агенты/команды     | `wsl-coder`, `wsl-executor`, `windows-planner`, 6 команд                                      | `plan`, `frontend-dev`, `reviewer`, `tester`, 10 команд                                                            | две независимые команды, проверяются контрактом                   |
 | Инструкции         | `instructions`: common.md + rules.md (абсолютные пути)                                        | `AGENTS.md` auto-discovered, **не** в `instructions`                                                               | оба работают; дублирование запрещено чекером                      |
 | Форматтирование    | `formatter` в профиле                                                                         | `formatter.prettier` в проекте                                                                                     | по R6: для не-trusted проектный слой отключён                     |
-| Валидация          | `check-config.mjs` (self-test 9, expect-файлы, форма `references`), `setup-opencode-portable` | `check-opencode-contract.mjs` (self-test 13: shape + инварианты), `opencode:doctor`, diagnostics baseline + CI job | оба обязательны; `opencode:doctor` — единая read-only сводка      |
+| Валидация          | `check-config.mjs` (self-test 9, expect-файлы, форма `references`), `setup-opencode-portable` | `check-opencode-contract.mts` (self-test 13: shape + инварианты), `opencode:doctor`, diagnostics baseline + CI job | оба обязательны; `opencode:doctor` — единая read-only сводка      |
 
 ---
 
@@ -621,13 +624,13 @@ Contract gate добавлен в рамках closeout-плана; шаги `np
 
 Опубликованные изменения слиты через PR; прямого push в `dev`, force-push и `--no-verify` не было:
 
-- проект `resume-frontend`: PR `resume#376` → `afb83720` (SCSS-контракт и stylelint-gate), `#377` → `3ca7e220` (интеграция семи stale-веток), `#378` → `7e62299c` (форма `references`), `#379` → `cead8447` (V2-shape валидация + канонический документ), `#380` → `9b443631` (удаление Ollama из документа); локальный `dev` мог отстать на неопубликованные правки текущего прохода;
-- глобальный `opencode-config`: PR `#27` → `994a284` (алиасы моделей, контракт, политики), `#28` → `7bb6325` (V2-shape и консистентность профилей), `#29` → `73c939c` (удаление Ollama);
+- проект `resume-frontend`: PR `resume#376` → `afb83720` (SCSS-контракт и stylelint-gate), `#377` → `3ca7e220` (интеграция семи stale-веток), `#378` → `7e62299c` (форма `references`), `#379` → `cead8447` (V2-shape валидация + канонический документ), `#380` → `9b443631` (удаление Ollama из документа), `#381` → `f4696003` (doctor, инварианты, diagnostics baseline, портативная установка); локальный `dev` находится на `f4696003`;
+- глобальный `opencode-config`: PR `#27` → `994a284` (алиасы моделей, контракт, политики), `#28` → `7bb6325` (V2-shape и консистентность профилей), `#29` → `73c939c` (удаление Ollama), `#30` → `5c16400` (портативная установка и обёртки);
 - в remote — только `main`/`dev`; локально сохранены бэкап-ветки `backup/dev-before-reset-2026-11-04`, `backup/windows-sysadmin-before-rollback` и `config/opencode-model-switch`.
 
-Текущий проход (2026-12-06) добавляет три вещи и будет опубликован новыми PR: **doctor** (`npm run opencode:doctor`, 7 read-only шагов), **cross-file инварианты** в проектном чекере (`self-test: 13 fixtures passed` = 8 shape + 5 invariant) и **baseline-gate** для token/SCSS-диагностик (111/56 ключей в `config/diagnostics-baseline.json`, в CI блокируются только новые нарушения). Плюс портативная установка: `references` уже не хардкодят `/mnt/c`/`/mnt/d`, а используют `~/.local/share/opencode-references/*`; симлинки создаёт `shared/scripts/setup-opencode-portable.sh` / `.ps1`, обёртки читают `OPENCODE_BACKEND`/`OPENCODE_FRONTEND`/`OPENCODE_REFERENCES_HOME`. Форма `references` по-прежнему проверяется обоими чекерами, `opencode debug config` остаётся визуальной проверкой. Документ каноничен в репозитории, в wiki — указатель.
+Проход 2026-12-06 (PR `#381`/`#30`) добавил **doctor** (`npm run opencode:doctor`, 7 read-only шагов), **cross-file инварианты** в проектном чекере (`self-test: 13 fixtures passed` = 8 shape + 5 invariant), **baseline-gate** для token/SCSS-диагностик (111/56 ключей в `config/diagnostics-baseline.json`, в CI блокируются только новые нарушения) и портативную установку: `references` уже не хардкодят `/mnt/c`/`/mnt/d`, а используют `~/.local/share/opencode-references/*`; симлинки создаёт `shared/scripts/setup-opencode-portable.sh` / `.ps1`, обёртки читают `OPENCODE_BACKEND`/`OPENCODE_FRONTEND`/`OPENCODE_REFERENCES_HOME`. Текущий проход переводит все 47 проектных скриптов с `.mjs` на `.mts` и подключает их к `tsc`/ESLint/Vitest; он публикуется отдельным PR. Форма `references` по-прежнему проверяется обоими чекерами, `opencode debug config` остаётся визуальной проверкой. Документ каноничен в репозитории, в wiki — указатель.
 
-Последняя верификация до публикации: Node `v26.13.0`, opencode `v2.2.6`, `contract OK: 4 agents, 10 commands, 3 skills`, проектный `self-test: 13 fixtures passed`, глобальный self-test `9 fixtures passed`, static OK для обоих профилей, `opencode:doctor OK: 7/7 steps passed`, diagnostics baseline OK (без новых нарушений), wrapper preflight OK, `lint:styles` / `type-check` / unit / `git diff --check` — exit 0.
+Последняя верификация до публикации: Node `v26.13.0`, opencode `v2.2.6`, `contract OK: 4 agents, 10 commands, 3 skills`, проектный `self-test: 13 fixtures passed`, глобальный self-test `9 fixtures passed`, static OK для обоих профилей, `opencode:doctor OK: 7/7 steps passed`, diagnostics baseline OK (без новых нарушений), wrapper preflight OK, `tsc --noEmit -p tsconfig.scripts.json`, `eslint scripts --ext .mts`, `lint:styles`, `lint:all`, unit (`38/38` public API), `git diff --check` — exit 0. `format:check` сообщает только о двух файлах, которые не менялись в этом проходе (`index.html`, `src/features/Skills/ui/SkillsInner.tsx`); все перенесённые `.mts` — Prettier-clean.
 
 ---
 
@@ -677,7 +680,7 @@ npm run opencode:doctor
 npm run check:opencode-contract
 # ожидаем: source: files (exact) + opencode debug agents (effective config)
 #          contract OK: 4 agents, 10 commands, 3 skills
-node scripts/check-opencode-contract.mjs --self-test
+node scripts/check-opencode-contract.mts --self-test
 # ожидаем: self-test: 13 fixtures passed
 
 # Диагностики: только новые нарушения блокируются
@@ -692,8 +695,8 @@ node "$G/shared/scripts/check-config.mjs" --self-test
 "$G/shared/scripts/check.sh" wsl-coder --self-test
 
 # Пересборка хешей (хелперы лежат в репозитории)
-node scripts/hash-opencode-prompts.mjs . /tmp/opencode/prompt-hashes.json
-node scripts/hash-opencode-skills.mjs . /tmp/opencode/skill-hashes.json
+node scripts/hash-opencode-prompts.mts . /tmp/opencode/prompt-hashes.json
+node scripts/hash-opencode-skills.mts . /tmp/opencode/skill-hashes.json
 # значения переносятся в config/opencode-contract.json в том же коммите
 
 # Эффективный конфиг (проверка формы references)
@@ -713,5 +716,5 @@ git diff --check
 ### Источники внутри репозиториев
 
 - `C:\Users\Konstantine\opencode-config\README.md`, `TEST-RESULTS.md`, `profiles\*\config.jsonc`, `shared\common.md`, `shared\scripts\check-config.mjs`.
-- `/home/konstantine/projects/resume-frontend/opencode.json`, `AGENTS.md`, `.opencode/**`, `config/opencode-contract.json`, `scripts/check-opencode-contract.mjs`, `.github/workflows/strict-validation.yml`, `docs/opencode-config-reference-2026.md` (этот документ, каноническая копия).
+- `/home/konstantine/projects/resume-frontend/opencode.json`, `AGENTS.md`, `.opencode/**`, `config/opencode-contract.json`, `scripts/check-opencode-contract.mts`, `.github/workflows/strict-validation.yml`, `docs/opencode-config-reference-2026.md` (этот документ, каноническая копия).
 - Wiki-планы `00-project-config-plan.md` … `07-orchestration-2026-gap-closeout-todo.md` в этой же папке; `08-opencode-config-reference-2026.md` в wiki — только указатель на этот файл.

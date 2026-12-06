@@ -58,7 +58,7 @@ export default tseslint.config(
   { ignores: ['dist', 'node_modules', 'coverage', 'config', 'storybook-static'] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
-    files: ['**/*.{ts,tsx}'],
+    files: ['**/*.{ts,tsx,mts}'],
     languageOptions: {
       ecmaVersion: 2023,
       globals: {
@@ -125,6 +125,21 @@ export default tseslint.config(
         'error',
         { props: true, ignorePropertyModificationsFor: ['state', 'draft'] },
       ],
+    },
+  },
+  // Build/analysis scripts are CLI tools: console output is their interface,
+  // and they deliberately mutate accumulator objects while scanning the repo.
+  // FSD layer rules apply to application code, not to the tooling itself.
+  {
+    files: ['scripts/**/*.mts'],
+    rules: {
+      'no-console': 'off',
+      '@typescript-eslint/no-explicit-any': 'off',
+      'no-param-reassign': 'off',
+      'fsd-imports/layer-dependency': 'off',
+      'fsd-imports/no-circular': 'off',
+      'fsd-imports/tests-public-api-only': 'off',
+      'fsd-imports/public-api-only': 'off',
     },
   },
   storybook.configs["flat/recommended"],

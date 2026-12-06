@@ -653,7 +653,7 @@
     {
       "id": "opencode-config-closeout",
       "description": "Close an OpenCode V2 config gap in resume-frontend — edit agents/commands, recompute prompt_sha256, update the contract, run contract and global checkers.",
-      "prompt_sha256": "b430d28e90e70711c76e9d421c90ce83214b6f1378f3f797aa650050c51bfc0b"
+      "prompt_sha256": "9c8896570535264dc5aef14e6c8749f96f40bce9473d16700c082671a4e0ca15"
     },
     {
       "id": "read-only-review",

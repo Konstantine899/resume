@@ -27,7 +27,7 @@ export default defineConfig({
             'src/**/*.{test,spec}.{ts,tsx}',
             'config/**/*.{test,spec}.{ts,tsx}',
             // SSOT-инвариант и тесты генератора срезов (scripts/, Этапы 0–1).
-            'scripts/**/*.{test,spec}.{ts,tsx,mjs}',
+            'scripts/**/*.{test,spec}.{ts,tsx,mts}',
             // FSD ESLint-плагин tests moved under config/eslint (see scripts spec).
           ],
           // Playwright-спеки (src/__tests__/*.spec.ts) гоняются через `npx playwright test`,

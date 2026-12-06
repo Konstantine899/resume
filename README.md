@@ -45,7 +45,7 @@ configuration files.
   A files-only pass is **not** a pass.
 - `npm run validate` — full frontend validation (human-only script; agents run
   the decomposed allowlisted commands instead).
-- `node scripts/hash-opencode-prompts.mjs <root> <out.json>` — regenerate prompt
+- `node scripts/hash-opencode-prompts.mts <root> <out.json>` — regenerate prompt
   hashes after any agent or command body change, then update the contract.
 
 See `AGENTS.md` for the command ownership rules and the list of commands that

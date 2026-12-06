@@ -20,7 +20,7 @@ const THEME_PATH = join(SRC_ROOT, 'app/styles/globals/_theme.scss');
 const STORYBOOK_PREVIEW_PATH = join(REPO_ROOT, '.storybook/preview.tsx');
 
 /** Source extensions that can carry a token reference at runtime. */
-const REF_EXTENSIONS = new Set(['.scss', '.css', '.ts', '.tsx', '.js', '.jsx', '.html', '.mjs']);
+const REF_EXTENSIONS = new Set(['.scss', '.css', '.ts', '.tsx', '.js', '.jsx', '.html', '.mts']);
 
 /** Build artifacts and dependencies are derived — never ref sources. */
 const SKIP_DIRS = new Set(['node_modules', '.git', 'storybook-static', 'dist', 'coverage']);
