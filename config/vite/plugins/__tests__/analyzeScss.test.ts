@@ -12,7 +12,7 @@
 // consumed via `var(--name)` or a quoted `'--name'` key (FR-d).
 import { describe, expect, it } from 'vitest';
 
-import { analyzeScss } from '../../../../scripts/analyze-scss.mjs';
+import { analyzeScss } from '../../../../scripts/analyze-scss.mts';
 
 const A = 'src/shared/styles/_a.scss';
 const B = 'src/shared/styles/_b.scss';

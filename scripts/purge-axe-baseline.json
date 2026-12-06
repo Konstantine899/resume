@@ -1,5 +1,5 @@
 {
-  "generatedBy": "scripts/purge-axe-check.mjs",
+  "generatedBy": "scripts/purge-axe-check.mts",
   "minClassRules": 500,
   "violations": [
     {
