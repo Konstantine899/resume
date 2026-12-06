@@ -18,8 +18,8 @@
  * only `{ type, path }` (config sources), not the merged config. `debug agents`
  * is the fallback documented in §12.3 and does expose permissions.
  *
- * `--self-test` runs fixtures for the V2 shape rules and exits without
- * spawning OpenCode; the normal run executes the same fixtures first.
+ * `--self-test` runs fixtures for the V2 shape rules and cross-file invariants
+ * and exits without spawning OpenCode; the normal run executes them first.
  *
  * No new dependencies. Run with `npm run check:opencode-contract`.
  */
@@ -42,6 +42,7 @@ const CONTRACT_VERSION = 2;
 const SCHEMA_URL = 'https://opencode.ai/config.json';
 const DEPRECATED_AGENT_KEYS = ['tools', 'temperature', 'permission'];
 const DEAD_ACTIONS = new Set(['lsp', 'doom_loop']);
+const VALID_EFFECTS = new Set(['allow', 'deny', 'ask']);
 
 // Prompt hashes are computed over the Markdown body after frontmatter (or the
 // whole command file), with CRLF normalized and trailing whitespace removed.
@@ -171,6 +172,112 @@ function validateFrontmatterText(text, label) {
       problems.push(`${label}: action "${rule.action}" is not a V2 permission action`);
     }
   }
+  return problems;
+}
+
+// Cross-file invariants that cannot be expressed by comparing a single file
+// with the contract: every reference must resolve, every permission rule must
+// be well-formed, and the orchestration topology must stay explicit.
+function validateInvariants(view, contract) {
+  const problems = [];
+  const agents = view.agents ?? new Map();
+  const commands = view.commands ?? new Map();
+  const skills = view.skills ?? new Map();
+  const skillIds = new Set(skills.keys());
+  const hasRule = (perms, action, resource, effect) =>
+    perms.some(
+      (rule) =>
+        rule && rule.action === action && rule.resource === resource && rule.effect === effect
+    );
+
+  if (!agents.has(contract.default_agent)) {
+    problems.push(`invariants: default_agent "${contract.default_agent}" is not a defined agent`);
+  }
+
+  for (const [kind, map] of [
+    ['agent', agents],
+    ['command', commands],
+    ['skill', skills],
+  ]) {
+    for (const [id, entry] of map) {
+      if (!norm(entry?.description).trim()) {
+        problems.push(`invariants: ${kind} ${id} has an empty description`);
+      }
+    }
+  }
+
+  for (const [id, command] of commands) {
+    if (!norm(command?.agent).trim()) {
+      problems.push(`invariants: command ${id} has no agent binding`);
+    } else if (!agents.has(command.agent)) {
+      problems.push(
+        `invariants: command ${id}.agent "${command.agent}" is not a defined agent`
+      );
+    }
+  }
+
+  for (const [id, agent] of agents) {
+    const perms = Array.isArray(agent?.permissions) ? agent.permissions : [];
+    for (const rule of perms) {
+      if (!rule || typeof rule !== 'object') {
+        problems.push(`invariants: agent ${id} has a non-object permission rule`);
+        continue;
+      }
+      if (typeof rule.action !== 'string' || !rule.action.trim()) {
+        problems.push(`invariants: agent ${id} has a permission rule with no action`);
+      }
+      if (typeof rule.resource !== 'string' || !rule.resource.trim()) {
+        problems.push(`invariants: agent ${id} has a permission rule with no resource`);
+      }
+      if (!VALID_EFFECTS.has(rule.effect)) {
+        problems.push(
+          `invariants: agent ${id} has invalid effect ${fmt(rule.effect)} (expected allow/deny/ask)`
+        );
+      }
+      if (rule.action === 'skill' && rule.resource !== '*' && !skillIds.has(rule.resource)) {
+        problems.push(
+          `invariants: agent ${id} allows skill "${rule.resource}" which is not defined`
+        );
+      }
+    }
+    if (['frontend-dev', 'reviewer', 'tester'].includes(id) && !hasRule(perms, 'subagent', '*', 'deny')) {
+      problems.push(`invariants: worker ${id} must deny all subagent delegation`);
+    }
+    if (['reviewer', 'tester'].includes(id) && !hasRule(perms, 'edit', '*', 'deny')) {
+      problems.push(`invariants: read-only agent ${id} must deny all edits`);
+    }
+  }
+
+  const plan = agents.get('plan');
+  if (plan) {
+    const perms = Array.isArray(plan.permissions) ? plan.permissions : [];
+    if (!hasRule(perms, 'subagent', '*', 'deny')) {
+      problems.push('invariants: plan must deny subagent delegation by default');
+    }
+    const expectedDelegates = new Set(['frontend-dev', 'reviewer', 'tester']);
+    const allowed = new Set(
+      perms
+        .filter((rule) => rule && rule.action === 'subagent' && rule.effect === 'allow')
+        .map((rule) => rule.resource)
+    );
+    for (const target of expectedDelegates) {
+      if (!allowed.has(target)) {
+        problems.push(`invariants: plan must allow subagent "${target}"`);
+      }
+    }
+    for (const target of allowed) {
+      if (!expectedDelegates.has(target)) {
+        problems.push(`invariants: plan must not allow subagent "${target}"`);
+      }
+    }
+    if (!hasRule(perms, 'edit', '*', 'deny')) {
+      problems.push('invariants: plan must deny all edits');
+    }
+    if (!hasRule(perms, 'shell', '*', 'deny')) {
+      problems.push('invariants: plan must deny all shell commands');
+    }
+  }
+
   return problems;
 }
 
@@ -482,14 +589,65 @@ function shapeSelfTest() {
   return { count: cases.length, problems };
 }
 
+function invariantSelfTest() {
+  const rule = (action, resource, effect) => ({ action, resource, effect });
+  const basePlan = () => [
+    rule('subagent', '*', 'deny'),
+    rule('subagent', 'frontend-dev', 'allow'),
+    rule('subagent', 'reviewer', 'allow'),
+    rule('subagent', 'tester', 'allow'),
+    rule('edit', '*', 'deny'),
+    rule('shell', '*', 'deny'),
+  ];
+  const makeView = ({ plan, workers = true, commandAgent = 'tester', unknownSkill = false, badEffect = false } = {}) => {
+    const planPerms = plan ?? basePlan();
+    const agents = new Map([
+      ['plan', { description: 'p', permissions: planPerms }],
+      ['frontend-dev', { description: 'w', permissions: workers ? [rule('subagent', '*', 'deny')] : [] }],
+      ['reviewer', { description: 'r', permissions: workers ? [rule('subagent', '*', 'deny'), rule('edit', '*', 'deny')] : [] }],
+      ['tester', { description: 't', permissions: workers ? [rule('subagent', '*', 'deny'), rule('edit', '*', 'deny')] : [] }],
+    ]);
+    if (unknownSkill) planPerms.push(rule('skill', 'missing-skill', 'allow'));
+    if (badEffect) planPerms.push(rule('read', '*', 'maybe'));
+    return {
+      agents,
+      commands: new Map([['checks', { description: 'c', agent: commandAgent }]]),
+      skills: new Map([['frontend-validation', { description: 's' }]]),
+    };
+  };
+  const contract = { default_agent: 'plan' };
+  const cases = [
+    { name: 'invariants-valid', expect: 0, view: makeView() },
+    { name: 'invariants-bad-command-agent', expect: 1, view: makeView({ commandAgent: 'missing-agent' }) },
+    { name: 'invariants-unknown-skill', expect: 1, view: makeView({ unknownSkill: true }) },
+    { name: 'invariants-worker-delegation', expect: 5, view: makeView({ workers: false }) },
+    { name: 'invariants-bad-effect', expect: 1, view: makeView({ badEffect: true }) },
+  ];
+  const problems = [];
+  for (const testCase of cases) {
+    const found = validateInvariants(testCase.view, contract);
+    if (found.length !== testCase.expect) {
+      problems.push(
+        `self-test ${testCase.name}: expected ${testCase.expect} problem(s), got ${JSON.stringify(found)}`
+      );
+    }
+  }
+  return { count: cases.length, problems };
+}
+
 function main() {
-  const selfTest = shapeSelfTest();
+  const shape = shapeSelfTest();
+  const invariants = invariantSelfTest();
+  const selfTest = {
+    count: shape.count + invariants.count,
+    problems: [...shape.problems, ...invariants.problems],
+  };
   if (selfTest.problems.length) {
-    console.error(`shape self-test FAIL: ${selfTest.problems.length} mismatch(es)`);
+    console.error(`self-test FAIL: ${selfTest.problems.length} mismatch(es)`);
     for (const problem of selfTest.problems) console.error(`  - ${problem}`);
     process.exit(1);
   }
-  console.log(`shape self-test: ${selfTest.count} fixtures passed`);
+  console.log(`self-test: ${selfTest.count} fixtures passed`);
   if (process.argv.includes('--self-test')) return;
 
   let contract;
@@ -515,6 +673,7 @@ function main() {
     process.exit(1);
   }
   problems.push(...compareFiles(fileView, contract));
+  problems.push(...validateInvariants(fileView, contract));
   problems.push(...fileView.shape);
 
   const dynamic = fetchDynamicView();
