@@ -36,12 +36,12 @@
   },
   "references": {
     "opencode-config": {
-      "path": "/mnt/c/Users/Konstantine/opencode-config",
-      "description": "Global OpenCode profiles, policies, wrapper scripts and checkers"
+      "path": "~/.local/share/opencode-references/opencode-config",
+      "description": "Global OpenCode profiles, policies, wrapper scripts and checkers (linked by setup-opencode-portable)"
     },
     "resume-app-wiki": {
-      "path": "/mnt/d/Dev/tools/DBObsidian/resume-app/wiki",
-      "description": "Human-owned plans and journals for resume-app and resume-frontend"
+      "path": "~/.local/share/opencode-references/resume-app-wiki",
+      "description": "Human-owned plans and journals for resume-app and resume-frontend (linked by setup-opencode-portable)"
     }
   }
 }
