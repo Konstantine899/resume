@@ -268,7 +268,13 @@ function validateInvariants(view, contract) {
     if (!hasRule(perms, 'subagent', '*', 'deny')) {
       problems.push('invariants: frontend-orchestrator must deny subagent delegation by default');
     }
-    const expectedDelegates = new Set(['frontend-plan', 'frontend-dev', 'reviewer', 'tester']);
+    const expectedDelegates = new Set([
+      'frontend-plan',
+      'frontend-dev',
+      'reviewer',
+      'tester',
+      'git-closeout',
+    ]);
     const allowed = new Set(
       perms
         .filter((rule) => rule && rule.action === 'subagent' && rule.effect === 'allow')
@@ -315,6 +321,55 @@ function validateInvariants(view, contract) {
     }
   }
 
+  // @invariant:git-closeout-no-delegation
+  const closeout = agents.get('git-closeout');
+  if (closeout) {
+    const perms = Array.isArray(closeout.permissions) ? closeout.permissions : [];
+    if (!hasRule(perms, 'subagent', '*', 'deny')) {
+      problems.push('invariants: git-closeout must deny subagent delegation by default');
+    }
+    const delegated = perms.filter(
+      (rule) => rule && rule.action === 'subagent' && rule.effect === 'allow'
+    );
+    for (const rule of delegated) {
+      problems.push(`invariants: git-closeout must not allow subagent "${rule.resource}"`);
+    }
+  }
+
+  // @invariant:git-closeout-readonly
+  if (closeout) {
+    const perms = Array.isArray(closeout.permissions) ? closeout.permissions : [];
+    if (!hasRule(perms, 'edit', '*', 'deny')) {
+      problems.push('invariants: git-closeout must deny all edits');
+    }
+  }
+
+  // @invariant:git-closeout-shell
+  if (closeout) {
+    const perms = Array.isArray(closeout.permissions) ? closeout.permissions : [];
+    if (!hasRule(perms, 'shell', '*', 'deny')) {
+      problems.push('invariants: git-closeout must deny all shell commands');
+    }
+    const allowedShells = new Set(
+      perms
+        .filter((rule) => rule && rule.action === 'shell' && rule.effect === 'allow')
+        .map((rule) => rule.resource)
+    );
+    const expectedShells = new Set([
+      'node scripts/git-closeout-report.mts --mode start',
+      'node scripts/git-closeout-report.mts --mode closeout',
+    ]);
+    for (const cmd of expectedShells) {
+      if (!allowedShells.has(cmd)) {
+        problems.push(`invariants: git-closeout must allow shell "${cmd}"`);
+      }
+    }
+    for (const cmd of allowedShells) {
+      if (!expectedShells.has(cmd as string)) {
+        problems.push(`invariants: git-closeout must not allow shell "${cmd}"`);
+      }
+    }
+  }
   return problems;
 }
 
@@ -640,6 +695,7 @@ function invariantSelfTest() {
     rule('subagent', 'frontend-dev', 'allow'),
     rule('subagent', 'reviewer', 'allow'),
     rule('subagent', 'tester', 'allow'),
+    rule('subagent', 'git-closeout', 'allow'),
     rule('edit', '*', 'deny'),
     rule('shell', '*', 'deny'),
   ];
@@ -651,6 +707,7 @@ function invariantSelfTest() {
   const makeView = ({
     orchestrator,
     planner,
+    closeout,
     workers = true,
     commandAgent = 'tester',
     unknownSkill = false,
@@ -658,6 +715,7 @@ function invariantSelfTest() {
   }: {
     orchestrator?: any;
     planner?: any;
+    closeout?: any;
     workers?: boolean;
     commandAgent?: string;
     unknownSkill?: boolean;
@@ -665,8 +723,16 @@ function invariantSelfTest() {
   } = {}) => {
     const orchestratorPerms = orchestrator ?? baseOrchestrator();
     const plannerPerms = planner ?? basePlanner();
+    const closeoutPerms = closeout ?? [
+      rule('subagent', '*', 'deny'),
+      rule('edit', '*', 'deny'),
+      rule('shell', '*', 'deny'),
+      rule('shell', 'node scripts/git-closeout-report.mts --mode start', 'allow'),
+      rule('shell', 'node scripts/git-closeout-report.mts --mode closeout', 'allow'),
+    ];
     const agents = new Map([
       ['frontend-orchestrator', { description: 'o', permissions: orchestratorPerms }],
+      ['git-closeout', { description: 'g', permissions: closeoutPerms }],
       ['frontend-plan', { description: 'p', permissions: plannerPerms }],
       [
         'frontend-dev',
@@ -715,6 +781,7 @@ function invariantSelfTest() {
           rule('subagent', 'frontend-plan', 'allow'),
           rule('subagent', 'frontend-dev', 'allow'),
           rule('subagent', 'tester', 'allow'),
+          rule('subagent', 'git-closeout', 'allow'),
           rule('edit', '*', 'deny'),
           rule('shell', '*', 'deny'),
         ],
@@ -732,6 +799,49 @@ function invariantSelfTest() {
       expect: 1,
       view: makeView({
         planner: [...basePlanner(), rule('subagent', 'frontend-dev', 'allow')],
+      }),
+    },
+    {
+      name: 'invariants-git-closeout-missing-delegate',
+      expect: 1,
+      view: makeView({
+        orchestrator: [
+          rule('subagent', '*', 'deny'),
+          rule('subagent', 'frontend-plan', 'allow'),
+          rule('subagent', 'frontend-dev', 'allow'),
+          rule('subagent', 'reviewer', 'allow'),
+          rule('subagent', 'tester', 'allow'),
+          rule('edit', '*', 'deny'),
+          rule('shell', '*', 'deny'),
+        ],
+      }),
+    },
+    {
+      name: 'invariants-git-closeout-delegates',
+      expect: 1,
+      view: makeView({
+        closeout: [
+          rule('subagent', '*', 'deny'),
+          rule('subagent', 'frontend-dev', 'allow'),
+          rule('edit', '*', 'deny'),
+          rule('shell', '*', 'deny'),
+          rule('shell', 'node scripts/git-closeout-report.mts --mode start', 'allow'),
+          rule('shell', 'node scripts/git-closeout-report.mts --mode closeout', 'allow'),
+        ],
+      }),
+    },
+    {
+      name: 'invariants-git-closeout-shell-escape',
+      expect: 1,
+      view: makeView({
+        closeout: [
+          rule('subagent', '*', 'deny'),
+          rule('edit', '*', 'deny'),
+          rule('shell', '*', 'deny'),
+          rule('shell', 'node scripts/git-closeout-report.mts --mode start', 'allow'),
+          rule('shell', 'node scripts/git-closeout-report.mts --mode closeout', 'allow'),
+          rule('shell', 'git push', 'allow'),
+        ],
       }),
     },
   ];

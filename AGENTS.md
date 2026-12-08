@@ -33,10 +33,11 @@ React + Vite + TypeScript + Storybook + Vitest + Playwright. FSD structure.
 
 - `frontend-orchestrator` (default) — owns phase order, delegates to `frontend-plan`, `frontend-dev`, `reviewer` and `tester`; it does not edit project files or run shell commands.
 - `frontend-plan` — analysis-only subagent that returns a plan packet to `frontend-orchestrator`; it does not delegate, edit files or run shell commands.
+- `git-closeout` — read-only subagent; reports git/PR state and exact commands for the human; never commits, pushes or merges.
 - `frontend-dev` — subagent that implements changes and runs `npm run type-check` and `npm run lint:all`.
 - `reviewer` — read-only subagent for diff review; findings by severity with `file:line`.
 - `tester` — read-only subagent that runs the checks (`type-check`, `lint:all`, `format:check`, Vitest unit) and fixes nothing.
-- Workflow: intake → notes → `frontend-plan` → human gate → `frontend-dev` → `reviewer` + `tester` in parallel → human merge/commit gate → retry ≤2 → handoff.
+- Workflow: branch advisory → notes → plan → human gate → build → reviewer + tester in parallel → synthesize findings → human merge/commit gate → retry ≤2 → closeout gate → handoff.
 - The human reviews `git diff`; agents never push, and commits happen only with approval.
 
 ## Rules
@@ -49,3 +50,11 @@ React + Vite + TypeScript + Storybook + Vitest + Playwright. FSD structure.
 - OpenCode configuration is split: the root `opencode.json` owns infrastructure (`$schema`, `default_agent`, `formatter`, `mcp`, `references`), agent roles live in `.opencode/agents/*.md`, slash-command templates in `.opencode/commands/*.md`, and reusable procedures in `.opencode/skills/*/SKILL.md`. `AGENTS.md` is discovered automatically and must not be declared in `instructions`. OpenCode V2 preserves but does not run `lsp`; use `npm run type-check` and `npm run lint` instead. Edit the file that owns the change; never create `.opencode/opencode.json` or `.opencode/opencode.jsonc` (they override the root config). `references` use home-relative symlinks under `~/.local/share/opencode-references`, created by `shared/scripts/setup-opencode-portable.sh` in the global config repo; do not hardcode `/mnt/c` or `/mnt/d` paths back into `opencode.json`. Keep role IDs, descriptions, steps, permissions and prompt hashes in sync with `config/opencode-contract.json` in the same commit.
 - Worker slash commands (`/typecheck`, `/lint`, `/styles`, `/test`, `/storybook`, `/playwright`, `/validate`) run under `frontend-dev`; verifier commands (`/review`, `/verify`, `/checks`) run under `reviewer`/`tester` and stay read-only.
 - Project configuration loads only through the trusted wrapper `shared/scripts/opencode-project.sh` / `.ps1` in the `opencode-config` repository. The wrapper unsets `OPENCODE_DISABLE_PROJECT_CONFIG` and exports `OPENCODE_CONFIG` for this trusted project. Do not run a plain `opencode` in this directory: use the wrapper as the only supported way to load the project layer. Prerequisites and wrapper usage are also documented in the local `README.md`.
+
+## Git closeout rules
+
+- Start every feature from an up-to-date `dev`: `git fetch origin` then `git switch -c feature/<slug> origin/dev`. The human runs this; agents only recommend (advisory, non-blocking).
+- Finish through one or several small PRs into `dev`: commit → push → `gh pr create` → review + green CI → `gh pr merge`. No direct push to `dev`, no force-push, no reset/rebase/clean.
+- If a feature branch lives more than 3 working days without a PR, split the work or use a feature flag.
+- `/closeout` is human-invoked and read-only; it prints current state and exact commands and works after the session ends.
+- Branch protection and human approval are the final authority; an agent recommendation is never an approval.

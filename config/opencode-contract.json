@@ -3,186 +3,6 @@
   "default_agent": "frontend-orchestrator",
   "agents": [
     {
-      "id": "frontend-orchestrator",
-      "description": "Frontend orchestrator: owns phase order, delegation, human gates and handoff; never edits source or runs shell",
-      "mode": "primary",
-      "steps": 32,
-      "permissions": [
-        {
-          "action": "subagent",
-          "resource": "*",
-          "effect": "deny"
-        },
-        {
-          "action": "subagent",
-          "resource": "frontend-plan",
-          "effect": "allow"
-        },
-        {
-          "action": "subagent",
-          "resource": "frontend-dev",
-          "effect": "allow"
-        },
-        {
-          "action": "subagent",
-          "resource": "reviewer",
-          "effect": "allow"
-        },
-        {
-          "action": "subagent",
-          "resource": "tester",
-          "effect": "allow"
-        },
-        {
-          "action": "edit",
-          "resource": "*",
-          "effect": "deny"
-        },
-        {
-          "action": "edit",
-          "resource": "~/.opencode/orchestration/*",
-          "effect": "allow"
-        },
-        {
-          "action": "external_directory",
-          "resource": "*",
-          "effect": "ask"
-        },
-        {
-          "action": "external_directory",
-          "resource": "~/.opencode/orchestration/*",
-          "effect": "allow"
-        },
-        {
-          "action": "shell",
-          "resource": "*",
-          "effect": "deny"
-        },
-        {
-          "action": "webfetch",
-          "resource": "*",
-          "effect": "deny"
-        },
-        {
-          "action": "websearch",
-          "resource": "*",
-          "effect": "deny"
-        },
-        {
-          "action": "context7_*",
-          "resource": "*",
-          "effect": "deny"
-        },
-        {
-          "action": "external_directory",
-          "resource": "/mnt/c/Users/Konstantine/opencode-config/**",
-          "effect": "allow"
-        },
-        {
-          "action": "skill",
-          "resource": "opencode-config-closeout",
-          "effect": "allow"
-        },
-        {
-          "action": "skill",
-          "resource": "frontend-validation",
-          "effect": "allow"
-        },
-        {
-          "action": "skill",
-          "resource": "read-only-review",
-          "effect": "allow"
-        },
-        {
-          "action": "read",
-          "resource": ".env.example",
-          "effect": "allow"
-        }
-      ],
-      "prompt_sha256": "94071b71b789aa67db36fde19bd687493fae2f5ee6134554e7becff75d25055b",
-      "model": "opencode/planner#high"
-    },
-    {
-      "id": "frontend-plan",
-      "description": "Frontend analysis worker: prepares implementation plans, risks and checks; does not delegate, edit source or run shell",
-      "mode": "subagent",
-      "steps": 20,
-      "permissions": [
-        {
-          "action": "subagent",
-          "resource": "*",
-          "effect": "deny"
-        },
-        {
-          "action": "edit",
-          "resource": "*",
-          "effect": "deny"
-        },
-        {
-          "action": "edit",
-          "resource": "~/.opencode/orchestration/*",
-          "effect": "allow"
-        },
-        {
-          "action": "external_directory",
-          "resource": "*",
-          "effect": "ask"
-        },
-        {
-          "action": "external_directory",
-          "resource": "~/.opencode/orchestration/*",
-          "effect": "allow"
-        },
-        {
-          "action": "shell",
-          "resource": "*",
-          "effect": "deny"
-        },
-        {
-          "action": "webfetch",
-          "resource": "*",
-          "effect": "deny"
-        },
-        {
-          "action": "websearch",
-          "resource": "*",
-          "effect": "deny"
-        },
-        {
-          "action": "context7_*",
-          "resource": "*",
-          "effect": "deny"
-        },
-        {
-          "action": "external_directory",
-          "resource": "/mnt/c/Users/Konstantine/opencode-config/**",
-          "effect": "allow"
-        },
-        {
-          "action": "skill",
-          "resource": "opencode-config-closeout",
-          "effect": "allow"
-        },
-        {
-          "action": "skill",
-          "resource": "frontend-validation",
-          "effect": "allow"
-        },
-        {
-          "action": "skill",
-          "resource": "read-only-review",
-          "effect": "allow"
-        },
-        {
-          "action": "read",
-          "resource": ".env.example",
-          "effect": "allow"
-        }
-      ],
-      "prompt_sha256": "be7681ac2fb09de74ad3a4e83a39de126741a8115058adb711a605598163e268",
-      "model": "opencode/planner#high"
-    },
-    {
       "id": "frontend-dev",
       "description": "React/Vite frontend specialist: FSD structure, Storybook, Vitest, Playwright",
       "mode": "subagent",
@@ -356,6 +176,241 @@
       ],
       "prompt_sha256": "2fa42f42287d9ddec357de901495926f75856928f35ed54867d0bbd4fe6961cc",
       "model": "opencode/implementer#low"
+    },
+    {
+      "id": "frontend-orchestrator",
+      "description": "Frontend orchestrator: owns phase order, delegation, human gates and handoff; never edits source or runs shell",
+      "mode": "primary",
+      "steps": 32,
+      "permissions": [
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "subagent",
+          "resource": "frontend-plan",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "git-closeout",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "frontend-dev",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "reviewer",
+          "effect": "allow"
+        },
+        {
+          "action": "subagent",
+          "resource": "tester",
+          "effect": "allow"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "~/.opencode/orchestration/*",
+          "effect": "allow"
+        },
+        {
+          "action": "external_directory",
+          "resource": "*",
+          "effect": "ask"
+        },
+        {
+          "action": "external_directory",
+          "resource": "~/.opencode/orchestration/*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "webfetch",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "websearch",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "context7_*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "external_directory",
+          "resource": "/mnt/c/Users/Konstantine/opencode-config/**",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "opencode-config-closeout",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "frontend-validation",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "read-only-review",
+          "effect": "allow"
+        },
+        {
+          "action": "read",
+          "resource": ".env.example",
+          "effect": "allow"
+        }
+      ],
+      "prompt_sha256": "bef60b9d2daada9fbc556a367fc6da6b19549532d46f6846f76506b6a81a46b3",
+      "model": "opencode/planner#high"
+    },
+    {
+      "id": "frontend-plan",
+      "description": "Frontend analysis worker: prepares implementation plans, risks and checks; does not delegate, edit source or run shell",
+      "mode": "subagent",
+      "steps": 20,
+      "permissions": [
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "~/.opencode/orchestration/*",
+          "effect": "allow"
+        },
+        {
+          "action": "external_directory",
+          "resource": "*",
+          "effect": "ask"
+        },
+        {
+          "action": "external_directory",
+          "resource": "~/.opencode/orchestration/*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "webfetch",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "websearch",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "context7_*",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "external_directory",
+          "resource": "/mnt/c/Users/Konstantine/opencode-config/**",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "opencode-config-closeout",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "frontend-validation",
+          "effect": "allow"
+        },
+        {
+          "action": "skill",
+          "resource": "read-only-review",
+          "effect": "allow"
+        },
+        {
+          "action": "read",
+          "resource": ".env.example",
+          "effect": "allow"
+        }
+      ],
+      "prompt_sha256": "be7681ac2fb09de74ad3a4e83a39de126741a8115058adb711a605598163e268",
+      "model": "opencode/planner#high"
+    },
+    {
+      "id": "git-closeout",
+      "description": "Read-only git closeout worker: reports branch, commit, PR state and exact human commands; never commits, pushes or merges",
+      "mode": "subagent",
+      "steps": 16,
+      "permissions": [
+        {
+          "action": "subagent",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "edit",
+          "resource": "~/.opencode/orchestration/*",
+          "effect": "allow"
+        },
+        {
+          "action": "external_directory",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "external_directory",
+          "resource": "~/.opencode/orchestration/*",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "*",
+          "effect": "deny"
+        },
+        {
+          "action": "shell",
+          "resource": "node scripts/git-closeout-report.mts --mode start",
+          "effect": "allow"
+        },
+        {
+          "action": "shell",
+          "resource": "node scripts/git-closeout-report.mts --mode closeout",
+          "effect": "allow"
+        }
+      ],
+      "prompt_sha256": "9792bff1b8bfc26e2ae51a3685ecd3afa9872369a0b6f24911b371dec25b9a66",
+      "model": "opencode/tester#low"
     },
     {
       "id": "reviewer",
@@ -664,6 +719,13 @@
       "description": "Run read-only verification checks without modifying files",
       "agent": "tester",
       "prompt_sha256": "47d07c3647743ee5e6b3ecc8afb0fb8d2f245a6a0a3e802e9f20f202030c8c9e"
+    },
+    {
+      "id": "closeout",
+      "description": "Read-only git closeout report: prints branch/PR state and exact human commands",
+      "agent": "git-closeout",
+      "prompt_sha256": "9a5a6bcde40f616fea806f0d45c841d658e408fd7b1d693d9bf08f017e4fc3f6",
+      "subagent": true
     },
     {
       "id": "lint",
