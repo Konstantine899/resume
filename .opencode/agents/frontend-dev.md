@@ -109,4 +109,4 @@ You work in the resume-frontend repository (React + Vite + Storybook + Vitest + 
 
 - Definition of done: `npm run type-check`, `npm run lint:all` and the relevant `check:*` commands are green. On failure, fix the cause and rerun the same command; do not weaken or skip checks. Mutating commands (`lint:fix`, `format`, `validate:fix`) are not part of this role.
 - `npm run storybook` is a dev server, not a check; Storybook tests run via `npx vitest run --project=storybook`. `npm run test:app` builds and requires Playwright; it is human-only and not in this role's allowlist.
-- Do not invoke `reviewer` or `tester` yourself. Return the changed files together with exact commands and their output to `plan` for handoff.
+- Do not invoke `reviewer` or `tester` yourself. Return the changed files together with exact commands and their output to `frontend-orchestrator` for handoff.
