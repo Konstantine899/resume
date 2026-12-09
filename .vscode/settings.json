@@ -1,17 +1,46 @@
 {
+  // TypeScript 6.0.3 из node_modules.
+  // В multi-root эти два ключа игнорируются: путь задан в resume.code-workspace.
+  // Блок актуален, когда папка открыта отдельным окном.
+  "js/ts.tsdk.path": "node_modules/typescript/lib",
+  "js/ts.tsdk.promptToUseWorkspaceVersion": true,
+
+  // ESLint 10 flat: строку eslint.useFlatConfig удалить
   "eslint.enable": true,
-  "eslint.validate": ["javascript", "javascriptreact", "typescript", "typescriptreact"],
-  "eslint.useFlatConfig": true,
+  "eslint.run": "onSave",
+  "eslint.validate": [
+    "javascript",
+    "javascriptreact",
+    "typescript",
+    "typescriptreact"
+  ],
+  "eslint.format.enable": false,
+
+  // Stylelint вместо встроенной CSS/SCSS-валидации
+  "stylelint.enable": true,
+  "stylelint.validate": ["css", "scss", "postcss"],
+  "stylelint.configFile": "./.stylelintrc.json",
+  "css.validate": false,
+  "scss.validate": false,
+  "less.validate": false,
+
+  // Prettier + fixAll
+  "prettier.enable": true,
+  "editor.defaultFormatter": "esbenp.prettier-vscode",
+  "editor.formatOnSave": true,
   "editor.codeActionsOnSave": {
     "source.fixAll.eslint": "explicit",
     "source.fixAll.stylelint": "explicit"
   },
-  "stylelint.enable": true,
-  "stylelint.validate": ["css", "scss", "postcss"],
-  "stylelint.configFile": "./.stylelintrc.json",
-  "prettier.enable": true,
-  "editor.formatOnSave": true,
-  "editor.defaultFormatter": "esbenp.prettier-vscode",
+  "[typescript]": { "editor.defaultFormatter": "esbenp.prettier-vscode" },
+  "[typescriptreact]": { "editor.defaultFormatter": "esbenp.prettier-vscode" },
+  "[javascript]": { "editor.defaultFormatter": "esbenp.prettier-vscode" },
+  "[javascriptreact]": { "editor.defaultFormatter": "esbenp.prettier-vscode" },
+  "[json]": { "editor.defaultFormatter": "esbenp.prettier-vscode" },
+  "[jsonc]": { "editor.defaultFormatter": "esbenp.prettier-vscode" },
+  "[markdown]": { "editor.defaultFormatter": "esbenp.prettier-vscode" },
+  "[scss]": { "editor.defaultFormatter": "esbenp.prettier-vscode" },
+  "prettier.requireConfig": true,
   "files.associations": {
     "*.module.scss": "scss",
     "*.scss": "scss"
@@ -32,11 +61,70 @@
       }
     ]
   },
+
+  // Орфография: русский + английский; неизвестные слова добавлять через quick fix
+  "cSpell.language": "en,ru",
+  "cSpell.ignorePaths": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/coverage/**",
+    "**/package-lock.json",
+    "**/storybook-static/**",
+    "**/playwright-report/**",
+    "**/test-results/**",
+    "**/public/**",
+    "**/.serena/**"
+  ],
+  "cSpell.words": [
+    "dbobsidian",
+    "editorconfig",
+    "nestjs",
+    "nvmrc",
+    "playwright",
+    "prisma",
+    "storybook",
+    "stylelint",
+    "tsconfig",
+    "vite",
+    "vitest"
+  ],
+
   "testing.automaticallyOpenTestResults": "neverOpen",
 
   // Проектный тест-раннер — vitest. Расширение Orta.vscode-jest находит
   // транзитивный jest (от @storybook/test-runner), гоняет его через babel-jest
   // без конфига и падает на TS-синтаксисе (inline `type` в импортах) —
   // ложные красные метки в тестах.
-  "jest.enable": false
+  "jest.enable": false,
+
+  // Артефакты; public скрыт в explorer, но не в watcher
+  "files.exclude": {
+    "**/node_modules": true,
+    "**/coverage": true,
+    "**/public": true,
+    "**/storybook-static": true,
+    "**/playwright-report": true,
+    "**/test-results": true,
+    "**/.serena": true
+  },
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/coverage": true,
+    "**/public": true,
+    "**/storybook-static": true,
+    "**/playwright-report": true,
+    "**/test-results": true,
+    "**/.serena": true,
+    "**/package-lock.json": true
+  },
+  "files.watcherExclude": {
+    "**/.git/objects/**": true,
+    "**/.git/subtree-cache/**": true,
+    "**/node_modules/**": true,
+    "**/coverage/**": true,
+    "**/storybook-static/**": true,
+    "**/playwright-report/**": true,
+    "**/test-results/**": true,
+    "**/.serena/**": true
+  }
 }
