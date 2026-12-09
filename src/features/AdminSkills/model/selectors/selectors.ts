@@ -1,5 +1,6 @@
 // skills selectors (plan_skills_crud §12 WU-1).
 
+import { createSelector } from '@reduxjs/toolkit';
 import type { SkillCategoryData } from '@/entities/Skill';
 import type { AdminSkillsRootState } from '../types/types';
 
@@ -12,8 +13,9 @@ export const selectAllSkillsData = (state: AdminSkillsRootState): SkillCategoryD
  * an empty category renders as a heading with no items, so the showcase
  * hides it while the admin list keeps it visible.
  */
-export const selectSkillsData = (state: AdminSkillsRootState): SkillCategoryData[] =>
-  selectAllSkillsData(state).filter((category) => category.technologies.length > 0);
+export const selectSkillsData = createSelector([selectAllSkillsData], (categories) =>
+  categories.filter((category) => category.technologies.length > 0)
+);
 
 export const selectSkillCategoryById = (
   state: AdminSkillsRootState,

@@ -26,6 +26,12 @@ describe('selectSkillsData', () => {
     expect(result.some((category) => category.category === 'methodologies')).toBe(false);
   });
 
+  it('returns a stable reference for an unchanged state (memoized)', () => {
+    const input = state(SKILLS_DATA);
+
+    expect(selectSkillsData(input)).toBe(selectSkillsData(input));
+  });
+
   it('keeps categories that still have technologies', () => {
     expect(selectSkillsData(state(SKILLS_DATA)).map((c) => c.category)).toEqual(
       SKILLS_DATA.map((c) => c.category)

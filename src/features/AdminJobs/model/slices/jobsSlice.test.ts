@@ -277,6 +277,13 @@ describe('selectors', () => {
     expect(sorted.map((job: Job) => job.id)).toEqual([newest.id, '1', '2', '3']);
   });
 
+  it('selectSortedJobs returns a stable reference for an unchanged state', () => {
+    const store = makeStore();
+    const state = store.getState();
+
+    expect(selectSortedJobs(state)).toBe(selectSortedJobs(state));
+  });
+
   it('selectJobById finds and misses', () => {
     const store = makeStore();
     expect(selectJobById(store.getState(), '3')?.company).toBe('Digital Agency Pro');

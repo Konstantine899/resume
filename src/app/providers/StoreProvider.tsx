@@ -37,7 +37,22 @@ export const StoreProvider = ({ children, reducers }: StoreProviderProps) => {
       configureStore({
         reducer: reducers,
         middleware: (getDefaultMiddleware) =>
-          getDefaultMiddleware().concat(apiSlice.middleware as Middleware),
+          getDefaultMiddleware({
+            serializableCheck: {
+              // The Job entity contract stores real Date instances and
+              // storage.ts revives them on read; period sort/format call
+              // Date methods directly. Persistence still serializes to ISO,
+              // so only these two state paths are exempt — every other
+              // non-serializable value is still reported.
+              ignoredPaths: [/^adminJobs\.\d+\.(startDate|endDate)$/],
+              ignoredActionPaths: [
+                'meta.arg',
+                'meta.baseQueryMeta',
+                'payload.startDate',
+                'payload.endDate',
+              ],
+            },
+          }).concat(apiSlice.middleware as Middleware),
       }),
     [reducers]
   );
