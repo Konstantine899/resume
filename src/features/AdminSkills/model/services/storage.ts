@@ -65,6 +65,9 @@ const storage = createVersionedStorage<SkillCategoryData[], SkillsEnvelope>({
   // AD-3: no `upgrade` hook — `wrap` has always written `v: 1`, so an
   // envelope without `v` was never produced by this app.
   extract: (envelope) => envelope.data,
+  // Normalize on read too: an envelope written by an older build can still
+  // carry a stale vite URL, and passing it to the resolver would 404.
+  postProcess: normalizeAll,
   wrap: (data) => ({ v: 1, data: normalizeAll(data) }),
 });
 
