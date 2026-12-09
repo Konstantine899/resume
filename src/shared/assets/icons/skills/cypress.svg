@@ -1,1 +1,5 @@
-404: Not Found
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" fill="#04C38E"/>
+  <path d="M15.6 8.4a4.7 4.7 0 1 0 0 7.2" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+  <circle cx="15.6" cy="8.4" r="1.2" fill="#fff"/>
+</svg>
