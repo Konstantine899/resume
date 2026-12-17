@@ -8,10 +8,7 @@ export interface MyWorkRootState {
 }
 
 /**
- * Payload of `updateProject`: form fields (FULL from the ProjectForm via
- * `makeUpdatePatch`, PARTIAL per-field from mywork-field-actions WU-4/5)
- * + the caller-stamped `updatedAt`. The SAME object is persisted FIRST
- * (§3 order), and the reducer merges it verbatim — the slice never
- * generates its own timestamp, so storage and store stay byte-identical.
+ * Update payload: form fields only. `id` travels in the URL and the backend
+ * owns timestamps (E2 §4.2) — no client-stamped `updatedAt` anymore.
  */
-export type ProjectUpdatePatch = Partial<ProjectFormData> & { updatedAt: string };
+export type ProjectUpdatePatch = Partial<ProjectFormData>;

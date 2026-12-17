@@ -53,12 +53,13 @@ describe('fieldEditSchemas — scalar slices delegate to the shared schema', () 
     expect(fieldEditSchemas.featured.safeParse({ featured: 'yes' }).success).toBe(false);
   });
 
-  it('link: DOM adapter — "" becomes null, https and /paths pass, unsafe schemes fail', () => {
+  it('link: DOM adapter — "" becomes null, safe protocols pass, internal/unsafe fail', () => {
     const empty = fieldEditSchemas.link.safeParse({ link: '' });
     expect(empty.success).toBe(true);
     expect(empty.success && empty.data).toEqual({ link: null });
     expect(fieldEditSchemas.link.safeParse({ link: 'https://example.com' }).success).toBe(true);
-    expect(fieldEditSchemas.link.safeParse({ link: '/about' }).success).toBe(true);
+    expect(fieldEditSchemas.link.safeParse({ link: 'mailto:a@b.c' }).success).toBe(true);
+    expect(fieldEditSchemas.link.safeParse({ link: '/about' }).success).toBe(false);
     // Split so the no-script-url lint rule does not flag the fixture —
     // the schema must still REJECT the unsafe scheme at runtime.
     const unsafe = `java${'script:alert(1)'}`;

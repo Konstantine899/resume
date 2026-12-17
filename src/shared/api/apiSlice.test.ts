@@ -1,7 +1,7 @@
 import { configureStore } from '@reduxjs/toolkit';
 import { vi } from 'vitest';
 import { storeReducers } from '@/storeReducers';
-import { apiSlice, baseQueryWithReauth } from './apiSlice';
+import { apiSlice, baseQueryWithReauth, PUBLIC_QUERY_SUBSCRIPTION_OPTIONS } from './apiSlice';
 import * as authToken from './authToken';
 
 const { publishAboutUpdate } = vi.hoisted(() => ({ publishAboutUpdate: vi.fn() }));
@@ -37,9 +37,37 @@ describe('apiSlice (fetch-based)', () => {
     expect(apiSlice.endpoints.me).toBeDefined();
   });
 
-  it('exposes the Contact document endpoints', () => {
-    expect(apiSlice.endpoints.getContactContent).toBeDefined();
-    expect(apiSlice.endpoints.updateContactContent).toBeDefined();
+  it('exposes public content queries and admin mutation endpoints', () => {
+    const endpoints = apiSlice.endpoints as Record<string, unknown>;
+    for (const name of [
+      'getPublicAbout',
+      'getProjects',
+      'getSkills',
+      'getJobs',
+      'getTechnologies',
+      'getContactContent',
+      'getPublicSiteSettings',
+      'updateContactContent',
+      'createProject',
+      'updateProject',
+      'deleteProject',
+      'upsertSkillCategory',
+      'deleteSkillCategory',
+      'createJob',
+      'updateJob',
+      'deleteJob',
+      'upsertTechnology',
+      'deleteTechnology',
+    ]) {
+      expect(endpoints[name]).toBeDefined();
+    }
+  });
+
+  it('exposes subscription options limited to public focus/reconnect refetch', () => {
+    expect(PUBLIC_QUERY_SUBSCRIPTION_OPTIONS).toEqual({
+      refetchOnFocus: true,
+      refetchOnReconnect: true,
+    });
   });
 
   it('uses the conventional reducerPath', () => {
@@ -378,8 +406,13 @@ describe('apiSlice endpoint wiring', () => {
     expect(result).toEqual(message);
   });
 
-  it('GETs the whole contact document', async () => {
-    const document = { v: 1 as const, content: { email: 'a@b.c' } };
+  it('GETs the public contact content from /public/contact', async () => {
+    const document = {
+      email: 'a@b.c',
+      texts: { contactDescription: { en: 'Hi', ru: 'Привет' } },
+      formTexts: {},
+      socialLinks: { github: { name: 'GitHub', href: 'https://github.com/x' } },
+    };
     const { fetchMock, requests } = captureFetch(() => jsonResponse(document));
     global.fetch = fetchMock as unknown as typeof fetch;
     const store = makeStore();
@@ -387,13 +420,18 @@ describe('apiSlice endpoint wiring', () => {
     const result = await store.dispatch(apiSlice.endpoints.getContactContent.initiate()).unwrap();
 
     const request = requests[0] as Request;
-    expect(new URL(request.url).pathname).toBe('/contact');
+    expect(new URL(request.url).pathname).toBe('/public/contact');
     expect(request.method).toBe('GET');
     expect(result).toEqual(document);
   });
 
-  it('PUTs the full contact document', async () => {
-    const document = { v: 1 as const, content: { email: 'a@b.c' } };
+  it('PUTs the flat contact content body to /contact', async () => {
+    const document = {
+      email: 'a@b.c',
+      texts: { contactDescription: { en: 'Hi', ru: 'Привет' } },
+      formTexts: {},
+      socialLinks: {},
+    };
     const { fetchMock, requests, bodies } = captureFetch(() => jsonResponse(document));
     global.fetch = fetchMock as unknown as typeof fetch;
     const store = makeStore();
@@ -404,6 +442,8 @@ describe('apiSlice endpoint wiring', () => {
     expect(new URL(request.url).pathname).toBe('/contact');
     expect(request.method).toBe('PUT');
     expect(JSON.parse(bodies[0] as string)).toEqual(document);
+    expect(JSON.parse(bodies[0] as string)).not.toHaveProperty('v');
+    expect(JSON.parse(bodies[0] as string)).not.toHaveProperty('content');
   });
 
   it('reads the About document and the site settings aliases', async () => {
@@ -573,5 +613,239 @@ describe('apiSlice endpoint wiring', () => {
     expect(alias.method).toBe('PATCH');
     expect(new URL(message.url).pathname).toBe('/contact/messages');
     expect(message.method).toBe('POST');
+  });
+});
+
+// ============================================
+// E2 PR0 endpoints: 204 handling, public URLs, admin mutations
+// ============================================
+describe('apiSlice E2 public content', () => {
+  beforeEach(() => {
+    authToken.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('turns 204 responses into null for about, contact and site settings', async () => {
+    const { fetchMock, requests } = captureFetch(() => new Response(null, { status: 204 }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const store = makeStore();
+
+    const about = await store.dispatch(apiSlice.endpoints.getPublicAbout.initiate()).unwrap();
+    const contact = await store.dispatch(apiSlice.endpoints.getContactContent.initiate()).unwrap();
+    const settings = await store
+      .dispatch(apiSlice.endpoints.getPublicSiteSettings.initiate())
+      .unwrap();
+
+    expect(about).toBeNull();
+    expect(contact).toBeNull();
+    expect(settings).toBeNull();
+    expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
+      '/public/about',
+      '/public/contact',
+      '/public/site-settings',
+    ]);
+  });
+
+  it('keeps a 200 [] response as an empty array', async () => {
+    const { fetchMock } = captureFetch(() => jsonResponse([]));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const store = makeStore();
+
+    const result = await store.dispatch(apiSlice.endpoints.getProjects.initiate()).unwrap();
+    expect(result).toEqual([]);
+  });
+
+  it('hits all seven public endpoints with GET', async () => {
+    const payloads: Record<string, unknown> = {
+      '/public/about': { fullName: 'Ada', descriptions: [], stats: {}, ctaLabel: null },
+      '/public/projects': [],
+      '/public/skills': [],
+      '/public/jobs': [],
+      '/public/technologies': [],
+      '/public/contact': {
+        email: 'a@b.c',
+        texts: {},
+        formTexts: {},
+        socialLinks: {},
+      },
+      '/public/site-settings': { resumeUrl: null },
+    };
+    const { fetchMock, requests } = captureFetch((request) => {
+      const path = new URL(request.url).pathname;
+      return jsonResponse(payloads[path]);
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const store = makeStore();
+
+    await Promise.all([
+      store.dispatch(apiSlice.endpoints.getPublicAbout.initiate()).unwrap(),
+      store.dispatch(apiSlice.endpoints.getProjects.initiate()).unwrap(),
+      store.dispatch(apiSlice.endpoints.getSkills.initiate()).unwrap(),
+      store.dispatch(apiSlice.endpoints.getJobs.initiate()).unwrap(),
+      store.dispatch(apiSlice.endpoints.getTechnologies.initiate()).unwrap(),
+      store.dispatch(apiSlice.endpoints.getContactContent.initiate()).unwrap(),
+      store.dispatch(apiSlice.endpoints.getPublicSiteSettings.initiate()).unwrap(),
+    ]);
+
+    expect(requests.map((request) => new URL(request.url).pathname).sort()).toEqual(
+      [
+        '/public/about',
+        '/public/projects',
+        '/public/skills',
+        '/public/jobs',
+        '/public/technologies',
+        '/public/contact',
+        '/public/site-settings',
+      ].sort()
+    );
+    for (const request of requests) {
+      expect(request.method).toBe('GET');
+    }
+  });
+
+  it('logs the x-request-id header when a response is an error', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { fetchMock } = captureFetch(
+      () =>
+        new Response(JSON.stringify({ title: 'Boom' }), {
+          status: 500,
+          headers: { 'content-type': 'application/json', 'x-request-id': 'req-42' },
+        })
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const store = makeStore();
+
+    await expect(store.dispatch(apiSlice.endpoints.me.initiate()).unwrap()).rejects.toMatchObject({
+      status: 500,
+    });
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      '[api] Request failed',
+      expect.objectContaining({ status: 500, requestId: 'req-42' })
+    );
+    errorSpy.mockRestore();
+  });
+
+  it('sends project mutations to the right URLs/methods and invalidates Project', async () => {
+    const project = {
+      id: 'p1',
+      title: 'Demo',
+      description: { en: 'Demo', ru: 'Демо' },
+      techIcons: [],
+      link: null,
+      image: '/images/projects/demo.webp',
+      featured: false,
+    };
+    const { fetchMock, requests, bodies } = captureFetch((request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === 'DELETE') return new Response(null, { status: 204 });
+      if (request.method === 'GET' && path === '/public/projects') return jsonResponse([]);
+      return jsonResponse(project);
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const store = makeStore();
+
+    const subscription = store.dispatch(apiSlice.endpoints.getProjects.initiate());
+    await subscription;
+    const getCount = () =>
+      requests.filter(
+        (request) =>
+          request.method === 'GET' && new URL(request.url).pathname === '/public/projects'
+      ).length;
+
+    const createBody = {
+      title: 'Demo',
+      description: { en: 'Demo', ru: 'Демо' },
+      techIcons: [],
+      link: null,
+      image: '/images/projects/demo.webp',
+      featured: false,
+    };
+    await store.dispatch(apiSlice.endpoints.createProject.initiate(createBody)).unwrap();
+    await vi.waitFor(() => expect(getCount()).toBeGreaterThanOrEqual(2));
+
+    await store
+      .dispatch(apiSlice.endpoints.updateProject.initiate({ id: 'p1', body: { title: 'New' } }))
+      .unwrap();
+    await store.dispatch(apiSlice.endpoints.deleteProject.initiate('p1')).unwrap();
+    await vi.waitFor(() => expect(getCount()).toBeGreaterThanOrEqual(4));
+
+    const mutations = requests.filter(
+      (request) => new URL(request.url).pathname.startsWith('/projects') && request.method !== 'GET'
+    );
+    expect(
+      mutations.map((request) => `${request.method} ${new URL(request.url).pathname}`)
+    ).toEqual(['POST /projects', 'PUT /projects/p1', 'DELETE /projects/p1']);
+
+    const mutationBodies = bodies.filter((_, index) => {
+      const request = requests[index] as Request;
+      return new URL(request.url).pathname.startsWith('/projects') && request.method !== 'GET';
+    });
+    expect(JSON.parse(mutationBodies[0] as string)).toEqual(createBody);
+    expect(JSON.parse(mutationBodies[1] as string)).toEqual({ title: 'New' });
+    subscription.unsubscribe();
+  });
+
+  it('wires skill/job/technology admin mutations', async () => {
+    const { fetchMock, requests, bodies } = captureFetch((request) => {
+      if (request.method === 'DELETE') return new Response(null, { status: 204 });
+      const path = new URL(request.url).pathname;
+      if (path === '/skills') {
+        return jsonResponse({
+          category: 'frontend',
+          categoryName: 'Frontend',
+          technologies: [],
+        });
+      }
+      if (path === '/technologies') {
+        return jsonResponse({ key: 'react', url: 'https://cdn.example/react.svg' });
+      }
+      return jsonResponse({ id: 'j1', company: 'Co' });
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const store = makeStore();
+
+    await store
+      .dispatch(
+        apiSlice.endpoints.upsertSkillCategory.initiate({
+          category: 'frontend',
+          categoryName: 'Frontend',
+          technologies: [],
+        })
+      )
+      .unwrap();
+    await store.dispatch(apiSlice.endpoints.deleteSkillCategory.initiate('frontend')).unwrap();
+    await store
+      .dispatch(apiSlice.endpoints.createJob.initiate({ company: 'Co' } as never))
+      .unwrap();
+    await store
+      .dispatch(apiSlice.endpoints.updateJob.initiate({ id: 'j1', body: { company: 'New' } }))
+      .unwrap();
+    await store.dispatch(apiSlice.endpoints.deleteJob.initiate('j1')).unwrap();
+    await store
+      .dispatch(
+        apiSlice.endpoints.upsertTechnology.initiate({
+          key: 'react',
+          url: 'https://cdn.example/react.svg',
+        })
+      )
+      .unwrap();
+    await store.dispatch(apiSlice.endpoints.deleteTechnology.initiate('react')).unwrap();
+
+    expect(requests.map((request) => `${request.method} ${new URL(request.url).pathname}`)).toEqual(
+      [
+        'PUT /skills',
+        'DELETE /skills/frontend',
+        'POST /jobs',
+        'PUT /jobs/j1',
+        'DELETE /jobs/j1',
+        'PUT /technologies',
+        'DELETE /technologies/react',
+      ]
+    );
+    expect(JSON.parse(bodies[5] as string)).toEqual({
+      key: 'react',
+      url: 'https://cdn.example/react.svg',
+    });
   });
 });

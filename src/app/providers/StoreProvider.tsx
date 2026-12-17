@@ -10,7 +10,8 @@
 
 import { configureStore } from '@reduxjs/toolkit';
 import type { Middleware, ReducersMapObject } from '@reduxjs/toolkit';
-import { useMemo } from 'react';
+import { setupListeners } from '@reduxjs/toolkit/query';
+import { useEffect, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { Provider } from 'react-redux';
 import { apiSlice } from '@/shared/api';
@@ -56,6 +57,10 @@ export const StoreProvider = ({ children, reducers }: StoreProviderProps) => {
       }),
     [reducers]
   );
+
+  // Enables refetchOnFocus/refetchOnReconnect for RTK Query subscriptions.
+  // setupListeners returns its own cleanup function.
+  useEffect(() => setupListeners(store.dispatch), [store]);
 
   return <Provider store={store}>{children}</Provider>;
 };

@@ -30,7 +30,8 @@ import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { useConfirmAction } from '@/shared/lib/hooks/useConfirmAction';
 import { classNames } from '@/shared/lib/utils/classNames';
-import { Plus, RotateCcw } from 'lucide-react';
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
+import { Plus } from 'lucide-react';
 import { Button, IconButton } from '@/shared/ui/Button';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Heading } from '@/shared/ui/Heading';
@@ -43,9 +44,9 @@ import React, { useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import type { SelectOption } from '@/shared/ui/Select';
 import type { Project } from '@/entities/Project';
+import { apiSlice } from '@/shared/api';
+import { logProjectRequestFailure, projectProblemMessage } from '../../model/lib/projectRequests';
 import { selectAllProjects } from '../../model/selectors/selectors';
-import { persistProjects, removeProjects } from '../../model/services/storage';
-import { deleteProject, resetToDefaults } from '../../model/slices/myWorkSlice';
 import type { EditProjectField } from '../ProjectForm/lib/fieldSchemas';
 import { ProjectCard } from '../ProjectCard/ProjectCard';
 import styles from './MyWorkEditorList.module.scss';
@@ -75,15 +76,16 @@ export const MyWorkEditorList: React.FC<MyWorkEditorListProps> = ({
   onDeleted,
 }) => {
   // Same-feature selector + dispatch — legal inside AdminMyWork (§8).
-  // Render is sorted per mode; the persist snapshot stays insertion-order.
+  // Render is sorted per mode; the source array keeps insertion order.
   const allProjects = useSelector(selectAllProjects);
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { t } = useLanguage();
   const { addToast } = useToast();
   const [sortMode, setSortMode] = useState<SortMode>('storage');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   // Destructive-confirm state machine extracted to the shared hook
-  // (issue #302) — pending/confirming/cancelRef + persist-fail parity:
-  // a failed write keeps the modal OPEN for a retry (R-2).
+  // (issue #302) — pending/confirming/cancelRef + mutation-fail parity:
+  // a failed delete keeps the modal OPEN for a retry (R-2).
   const {
     pending,
     confirming,
@@ -91,29 +93,32 @@ export const MyWorkEditorList: React.FC<MyWorkEditorListProps> = ({
     request: requestConfirm,
     cancel: cancelConfirm,
     confirm: handleConfirm,
-  } = useConfirmAction<{ kind: 'delete'; id: string } | { kind: 'reset' }>({
-    onConfirm: (action) => {
-      if (action.kind === 'reset') {
-        // Reset relocated from the form — remove → dispatch.
-        removeProjects();
-        dispatch(resetToDefaults());
+  } = useConfirmAction<{ kind: 'delete'; id: string }>({
+    onConfirm: async (action) => {
+      try {
+        await dispatch(apiSlice.endpoints.deleteProject.initiate(action.id)).unwrap();
+        addToast({ message: t('projectDeleted'), type: 'success' });
+        onDeleted?.(action.id);
+        setDeleteError(null);
         return true;
-      }
-      // §3 order: persist → dispatch → toast → callback → close.
-      // R-3: rebuild from the INSERTION-ORDER snapshot so storage keeps the
-      // store's byte-for-byte order; the sorted array above is render-only.
-      const next = allProjects.filter((project) => project.id !== action.id);
-      if (!persistProjects(next)) {
-        // R-2 / Skills OPEN-9 parity: keep the modal OPEN for a retry.
+      } catch (error) {
+        logProjectRequestFailure('project delete', error);
+        setDeleteError(projectProblemMessage(error, t('projectSaveError')));
         addToast({ message: t('projectSaveError'), type: 'error' });
         return false;
       }
-      dispatch(deleteProject(action.id));
-      addToast({ message: t('projectDeleted'), type: 'success' });
-      onDeleted?.(action.id);
-      return true;
     },
   });
+
+  const requestDelete = (id: string) => {
+    setDeleteError(null);
+    requestConfirm({ kind: 'delete', id });
+  };
+
+  const cancelDelete = () => {
+    setDeleteError(null);
+    cancelConfirm();
+  };
 
   // R-1: storage keeps the selector order as-is; the other modes sort a
   // COPY so the store array is never mutated. `?? 0`: `year` is optional
@@ -172,18 +177,6 @@ export const MyWorkEditorList: React.FC<MyWorkEditorListProps> = ({
               }
             }}
           />
-          {/* Destructive reset relocated from the form — header button
-              behind the SAME confirm Modal as delete. R-A2 (issue #242):
-              hover tooltip (A14 — kit Tooltip is hover-only). */}
-          <Tooltip content={t('projectReset')} position="top" showDelay={0}>
-            <IconButton
-              variant="outline"
-              size="md"
-              ariaLabel={t('projectReset')}
-              icon={<Icon name={RotateCcw} size={20} color="inherit" decorative />}
-              onClick={() => requestConfirm({ kind: 'reset' })}
-            />
-          </Tooltip>
           <Tooltip content={t('adminMyWorkAdd')} position="top" showDelay={0}>
             <IconButton
               variant="primary"
@@ -203,44 +196,38 @@ export const MyWorkEditorList: React.FC<MyWorkEditorListProps> = ({
           project={project}
           onEdit={(record) => onEdit(record.id)}
           onEditField={onEditField}
-          onDelete={(id) => requestConfirm({ kind: 'delete', id })}
+          onDelete={(id) => requestDelete(id)}
         />
       ))}
 
       <Modal
         isOpen={pending !== null}
-        onClose={cancelConfirm}
+        onClose={cancelDelete}
         // R-2: title ≠ button label for delete (the button stays
         // projectDelete); the subtitle NAMES the project
         // (projectConfirmDeleteName, OPEN-10 parity).
-        // Reset: projectReset title + projectResetConfirm subtitle.
-        title={pending?.kind === 'reset' ? t('projectReset') : t('projectDeleteConfirm')}
+        title={t('projectDeleteConfirm')}
         subtitle={
-          pendingProject
-            ? t('projectConfirmDeleteName', { name: pendingProject.title })
-            : pending?.kind === 'reset'
-              ? t('projectResetConfirm')
-              : undefined
+          pendingProject ? t('projectConfirmDeleteName', { name: pendingProject.title }) : undefined
         }
         size="sm"
         initialFocusRef={cancelRef}
         footer={
           <>
-            <Button ref={cancelRef} type="button" variant="outline" onClick={cancelConfirm}>
+            <Button ref={cancelRef} type="button" variant="outline" onClick={cancelDelete}>
               {t('projectCancel')}
             </Button>
-            <Button
-              type="button"
-              variant={pending?.kind === 'reset' ? 'primary' : 'danger'}
-              loading={confirming}
-              onClick={handleConfirm}
-            >
-              {pending?.kind === 'reset' ? t('projectReset') : t('projectDelete')}
+            <Button type="button" variant="danger" loading={confirming} onClick={handleConfirm}>
+              {t('projectDelete')}
             </Button>
           </>
         }
       >
-        {null}
+        {deleteError ? (
+          <Paragraph asChild theme="error" size="s" data-testid="project-delete-error">
+            <span role="alert">{deleteError}</span>
+          </Paragraph>
+        ) : null}
       </Modal>
     </div>
   );

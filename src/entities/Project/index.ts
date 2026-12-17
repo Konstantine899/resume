@@ -15,6 +15,15 @@ export {
 } from './model/schemes/schema';
 export type { ProjectFormData, ProjectsEnvelope } from './model/schemes/schema';
 
+// Adapters (public DTO ↔ domain / admin write DTOs)
+export {
+  adaptProject,
+  isSafeProjectLink,
+  toProjectCreateDto,
+  toProjectUpdateDto,
+  toSafeProjectLink,
+} from './lib/adapters';
+
 // Utils
 export {
   applyProjectFilters,

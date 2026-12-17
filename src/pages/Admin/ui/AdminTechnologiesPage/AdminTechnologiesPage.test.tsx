@@ -9,14 +9,19 @@
 // first reducer call — and mocks only storage (persist control), i18n
 // (identity) and toasts.
 //
-// D6 note: `usedKeys` is derived here from `selectAllProjects`, so the
-// page suite also proves the wiring — deleting a key a project references
-// is refused, deleting a free key succeeds.
+// D6 note: `usedKeys` is derived here from `selectAllProjects`. The myWork
+// slice is server-backed (E2 §4.2) and starts empty, so this suite seeds it
+// through the same `getProjects` fulfilled action the real query produces —
+// deleting a key a project references is refused, deleting a free key succeeds.
 
+import { configureStore } from '@reduxjs/toolkit';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PROJECTS } from '@/entities/Project';
+import type { PublicProjectDto } from '@/shared/api';
 import { renderAdminPage } from '@/shared/tests';
+import { storeReducers } from '@/storeReducers';
 import { AdminTechnologiesPage } from './AdminTechnologiesPage';
 
 const { persistSpy, addToast, uploadMocks } = vi.hoisted(() => ({
@@ -62,10 +67,35 @@ vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
   useToast: () => ({ addToast, removeToast: vi.fn() }),
 }));
 
-const renderPage = () => renderAdminPage(<AdminTechnologiesPage />);
-
-type Store = ReturnType<typeof renderPage>;
+const createTestStore = () => configureStore({ reducer: storeReducers });
+type Store = ReturnType<typeof createTestStore>;
 type TechState = ReturnType<Store['getState']>['technologies'];
+
+/** Seed the myWork read model through the `getProjects` fulfilled action. */
+const seedProjects = (store: Store, projects: PublicProjectDto[]) => {
+  store.dispatch({
+    type: 'api/executeQuery/fulfilled',
+    payload: projects,
+    meta: {
+      arg: {
+        endpointName: 'getProjects',
+        originalArgs: undefined,
+        queryCacheKey: 'getProjects(undefined)',
+        type: 'query',
+      },
+      requestId: 'admin-technologies-page-test',
+      requestStatus: 'fulfilled',
+      fulfilledTimeStamp: Date.now(),
+    },
+  });
+};
+
+const renderPage = () => {
+  const store = createTestStore();
+  seedProjects(store, PROJECTS);
+  renderAdminPage(<AdminTechnologiesPage />, { store });
+  return store;
+};
 
 const catalogOf = (store: Store): TechState => store.getState().technologies;
 

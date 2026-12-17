@@ -20,6 +20,15 @@ export {
   TechnologySchema,
 } from './model/services/schema';
 export type { SkillsEnvelope } from './model/services/schema';
+export {
+  adaptSkillCategories,
+  adaptSkillCategory,
+  adaptSkillTechnology,
+  DEFAULT_SKILL_ICON,
+  normalizeSkillIconSvg,
+  toSkillCategoryUpsertDto,
+  toSkillTechnologyDto,
+} from './lib/adapters';
 export { keyOf } from './lib/keyOf';
 export { resolveIconSvg } from './lib/resolveIconSvg';
 export { resolveSkillTechnology } from './lib/resolveSkillTechnology';

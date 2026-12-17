@@ -16,6 +16,22 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { StoreProvider } from './StoreProvider';
 
+const listenerMocks = vi.hoisted(() => ({
+  setupListeners: vi.fn(() => vi.fn()),
+  unsubscribe: vi.fn(),
+}));
+
+vi.mock('@reduxjs/toolkit/query', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@reduxjs/toolkit/query')>();
+  return {
+    ...actual,
+    setupListeners: () => {
+      listenerMocks.setupListeners();
+      return listenerMocks.unsubscribe;
+    },
+  };
+});
+
 type ProbeState = { value: number };
 type ProbeRootState = { probe: ProbeState };
 
@@ -97,6 +113,21 @@ const serializableErrors = (spy: { mock: { calls: unknown[][] } }): unknown[][] 
   );
 
 describe('StoreProvider', () => {
+  it('enables RTK Query focus/reconnect listeners and cleans up on unmount', () => {
+    listenerMocks.setupListeners.mockClear();
+    listenerMocks.unsubscribe.mockClear();
+
+    const { unmount } = render(
+      <StoreProvider reducers={PROBE_REDUCERS}>
+        <ReadValue />
+      </StoreProvider>
+    );
+
+    expect(listenerMocks.setupListeners).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(listenerMocks.unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
   it('exposes the initial state of injected reducers to the tree', () => {
     render(
       <StoreProvider reducers={PROBE_REDUCERS}>

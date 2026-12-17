@@ -1,20 +1,144 @@
 // ============================================
-// Contact document DTO — LOCAL mirror (migration plan rev.3, §3.7)
+// Public / admin wire DTOs (E2 PR0)
 // ============================================
 //
-// FSD constraint: `shared` may NOT import `entities`, so the wire shape is
-// declared here structurally instead of reusing `entities/ContactContent`.
-// The mirror intentionally tracks the localStorage envelope `{ v: 1, content }`
-// (plan §3.5 D3-а is the default assumption) — the FINAL wire format is
-// approved when the real NestJS backend arrives (decision D3), and this file
-// is the single swap point for that change.
+// FSD constraint: `shared` may NOT import `entities`, so wire shapes are
+// declared structurally here. They mirror the NestJS backend contracts.
 
-/** Contact document envelope — mirrors the localStorage cache format. */
-export type ContactDocumentDto = {
-  /** Envelope version; `1` matches the localStorage envelope today. */
-  v: 1;
-  /** Full document payload; full-replace semantics (contract C2). */
-  content: Record<string, unknown>;
+export type PublicLocalizedText = {
+  en: string;
+  ru: string;
+};
+
+export type PublicAboutDto = {
+  fullName: string;
+  descriptions: PublicLocalizedText[];
+  stats: Record<string, PublicLocalizedText>;
+  statLabels?: Record<string, PublicLocalizedText>;
+  ctaLabel: PublicLocalizedText | null;
+  portrait?: string;
+  stack?: string[];
+};
+
+export type ContactContentDto = {
+  email: string;
+  texts: Record<string, PublicLocalizedText>;
+  formTexts: Record<string, PublicLocalizedText>;
+  socialLinks: Record<string, { name: string; href: string }>;
+};
+
+export type PublicProjectDto = {
+  id: string;
+  title: string;
+  description: PublicLocalizedText;
+  techIcons: string[];
+  link: string | null;
+  image: string;
+  category?: string;
+  status?: string;
+  featured: boolean;
+  role?: PublicLocalizedText;
+  metrics?: string[];
+  year?: number;
+};
+
+export type PublicSkillTechnologyDto = {
+  name: string;
+  iconSvg: string;
+  invertInDark?: boolean;
+  iconFilter?: string;
+};
+
+export type PublicSkillCategoryDto = {
+  category: string;
+  categoryName: string;
+  technologies: PublicSkillTechnologyDto[];
+};
+
+export type PublicJobDto = {
+  id: string;
+  company: string;
+  position: PublicLocalizedText;
+  period: string;
+  startDate: string;
+  endDate?: string | null;
+  description: {
+    en: string[];
+    ru: string[];
+  };
+  technologies: string[];
+  location: string;
+  current: boolean;
+  employmentType: string;
+  level: string;
+  companyUrl?: string;
+  featured: boolean;
+};
+
+export type PublicTechnologyDto = {
+  key: string;
+  url: string;
+  invertInDark?: boolean;
+};
+
+export type ProblemDetails = {
+  type?: string;
+  title?: string;
+  status?: number;
+  detail?: string;
+  instance?: string;
+  conflicts?: unknown;
+};
+
+// Admin mutation DTOs (§3.1). Flat wire shapes, no id/timestamps.
+
+export type ProjectCreateDto = {
+  title: string;
+  description: PublicLocalizedText;
+  techIcons: string[];
+  link: string | null;
+  image: string;
+  category?: string;
+  status?: string;
+  featured: boolean;
+  role?: PublicLocalizedText;
+  metrics?: string[];
+  year?: number;
+};
+
+export type ProjectUpdateDto = Partial<ProjectCreateDto>;
+
+export type JobCreateDto = {
+  company: string;
+  position: PublicLocalizedText;
+  period: string;
+  startDate: string;
+  endDate?: string | null;
+  description: {
+    en: string[];
+    ru: string[];
+  };
+  technologies: string[];
+  location: string;
+  current: boolean;
+  employmentType: string;
+  level: string;
+  companyUrl?: string;
+  featured: boolean;
+};
+
+export type JobUpdateDto = Partial<JobCreateDto>;
+
+export type SkillCategoryUpsertDto = {
+  category: string;
+  categoryName: string;
+  technologies: PublicSkillTechnologyDto[];
+};
+
+export type TechnologyUpsertDto = {
+  key: string;
+  url: string;
+  invertInDark?: boolean;
 };
 
 // ============================================

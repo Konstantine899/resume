@@ -24,10 +24,17 @@
 //   touches the slice, selectors via react-redux).
 
 import type { Project, ProjectCategory, ProjectStatus } from '@/entities/Project';
-import { PROJECT_CATEGORIES, PROJECT_STATUSES } from '@/entities/Project';
+import {
+  PROJECT_CATEGORIES,
+  PROJECT_STATUSES,
+  toProjectCreateDto,
+  toProjectUpdateDto,
+} from '@/entities/Project';
 import { selectAllTechnologies, selectTechnologyKeys } from '@/entities/Technology';
+import { apiSlice } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
+import { mediaUrl } from '@/shared/lib/media';
 import { classNames } from '@/shared/lib/utils/classNames';
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { Button, IconButton } from '@/shared/ui/Button';
@@ -41,20 +48,18 @@ import { Paragraph } from '@/shared/ui/Paragraph';
 import { Select } from '@/shared/ui/Select';
 import { Textarea } from '@/shared/ui/Textarea';
 import { Tooltip } from '@/shared/ui/Tooltip';
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
 import { zodResolver } from '@hookform/resolvers/zod';
 import React, { useCallback, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useDispatch, useSelector } from 'react-redux';
-import { selectAllProjects } from '../../model/selectors/selectors';
 import { uploadImage } from '@/shared/lib/imageUpload';
 import { ensureRootWithinGesture } from '@/shared/lib/imageDir';
-import { persistProjects } from '../../model/services/storage';
 import {
-  addProject,
-  makeProjectRecord,
-  makeUpdatePatch,
-  updateProject,
-} from '../../model/slices/myWorkSlice';
+  logProjectRequestFailure,
+  projectProblemMessage,
+  sanitizeProjectUpdateDto,
+} from '../../model/lib/projectRequests';
 import {
   emptyProjectFormValues,
   makeProjectFormSchema,
@@ -82,18 +87,18 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
   onExitEdit,
   'data-testid': testId = 'project-form',
 }) => {
-  // Same-feature selector + dispatch — legal inside AdminMyWork (§8).
-  const all = useSelector(selectAllProjects);
   // Live catalog keys (technologies-crud D2/D4): the toggles AND the
   // schema's membership rule both read the store; a missing slice falls
   // back to the seed instead of throwing (bare tests / Storybook).
   const techKeys = useSelector(selectTechnologyKeys);
   const technologies = useSelector(selectAllTechnologies);
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { t } = useLanguage();
   const { addToast } = useToast();
   // rev.4: i18n key of the last save-to-directory failure (null = none).
   const [imageSaveErrorKey, setImageSaveErrorKey] = useState<string | null>(null);
+  // E2 §4.2: server-side RFC 7807 failure surfaced at form level.
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // The schema transforms raw DOM strings into the persisted contract
   // (link null, metrics string[], year number) — three generics keep the
@@ -160,31 +165,31 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
     [setValue]
   );
 
-  /** §3 order: persist → dispatch → toast → pristine form. */
-  const handleSave = handleSubmit((data) => {
-    if (project) {
-      const patch = makeUpdatePatch(data);
-      const next = all.map((item) => (item.id === project.id ? { ...item, ...patch } : item));
-      if (!persistProjects(next)) {
-        addToast({ message: t('projectSaveError'), type: 'error' });
-        return; // form keeps the values; store unchanged (§7)
+  /** E2 §4.2: RTK Query mutation → tag invalidation refetch; surface problems. */
+  const handleSave = handleSubmit(async (data) => {
+    setSaveError(null);
+    try {
+      if (project) {
+        const body = sanitizeProjectUpdateDto(toProjectUpdateDto(data));
+        await dispatch(
+          apiSlice.endpoints.updateProject.initiate({ id: project.id, body })
+        ).unwrap();
+        reset(toProjectFormValues({ ...project, ...data }));
+      } else {
+        const body = toProjectCreateDto(data);
+        await dispatch(apiSlice.endpoints.createProject.initiate(body)).unwrap();
+        reset(emptyProjectFormValues());
       }
-      dispatch(updateProject({ id: project.id, patch }));
-      reset(toProjectFormValues({ ...project, ...data }));
-    } else {
-      const record = makeProjectRecord(data);
-      if (!persistProjects([...all, record])) {
-        addToast({ message: t('projectSaveError'), type: 'error' });
-        return;
-      }
-      dispatch(addProject(record));
-      reset(emptyProjectFormValues());
+      addToast({ message: t('projectSaved'), type: 'success' });
+      // A7 parity (JobForm.tsx): a successful Save closes the page-owned
+      // modal (the page key-remounts us with fresh defaults on the next
+      // open). The standalone form keeps no callback → no-op.
+      onExitEdit?.();
+    } catch (error) {
+      logProjectRequestFailure('project save', error);
+      setSaveError(projectProblemMessage(error, t('projectSaveError')));
+      addToast({ message: t('projectSaveError'), type: 'error' });
     }
-    addToast({ message: t('projectSaved'), type: 'success' });
-    // A7 parity (JobForm.tsx): a successful Save closes the page-owned
-    // modal (the page key-remounts us with fresh defaults on the next
-    // open). The standalone form keeps no callback → no-op.
-    onExitEdit?.();
   });
 
   const handleCancel = () => {
@@ -291,7 +296,7 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
         ) : null}
         {values.image ? (
           <div className={styles.imageCurrent}>
-            <img src={values.image} alt="" className={styles.imageCurrentPreview} />
+            <img src={mediaUrl(values.image)} alt="" className={styles.imageCurrentPreview} />
             <span className={styles.imageCurrentPath}>{values.image}</span>
           </div>
         ) : null}
@@ -434,6 +439,12 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
           {...register('year')}
         />
       </div>
+
+      {saveError ? (
+        <Paragraph asChild theme="error" size="s" data-testid="project-form-error">
+          <span role="alert">{saveError}</span>
+        </Paragraph>
+      ) : null}
 
       <div className={styles.actions}>
         <Button type="submit" variant="primary" loading={isSubmitting} disabled={!isDirty}>

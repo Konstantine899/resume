@@ -4,10 +4,11 @@
 //
 // The PAGE owns the form modal (ESC/overlay close, A12 one open dialog at
 // a time); MyWorkEditorList.test.tsx owns the confirm modal's internals
-// (R-2/R-3). This file wires the REAL storeReducers — the myWork slice
-// hydrates `readProjects() ?? createProjectsSeed()` on its first reducer
-// call — and mocks only storage (persist control), i18n (identity) and
-// toasts. Harness: shared renderAdminPage (src/shared/tests).
+// (R-2/R-3). This file wires the REAL storeReducers — the myWork slice is
+// server-backed (E2 §4.2): it starts empty and is hydrated ONLY by the
+// `getProjects` query fulfilled action — and spies the mutation endpoints
+// at the shared/api boundary. Harness: shared renderAdminPage
+// (src/shared/tests) with a pre-seeded store.
 //
 // No slice-internal imports (fsd-imports/tests-public-api-only): the
 // records are driven through the LIST's own confirm flow, so the stale
@@ -15,21 +16,106 @@
 // the form-modal overlay would block those clicks — jsdom lets them
 // through, which is exactly how the record disappears "elsewhere".
 
+import { configureStore } from '@reduxjs/toolkit';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PROJECTS } from '@/entities/Project';
+import type { PublicProjectDto } from '@/shared/api';
 import { renderAdminPage } from '@/shared/tests';
+import { storeReducers } from '@/storeReducers';
 import { AdminMyWorkPage } from './AdminMyWorkPage';
 
-const { persistSpy, addToast } = vi.hoisted(() => ({
-  persistSpy: vi.fn((_data: unknown[]) => true),
+const apiMocks = vi.hoisted(() => ({
+  createCalls: [] as unknown[],
+  updateCalls: [] as Array<{ id: string; body: Record<string, unknown> }>,
+  deleteCalls: [] as string[],
+  /** Counts the invalidation refetches replayed by the mocked mutations. */
+  refetchCount: 0,
+  /** Latest server-side project DTOs (the read model's refetch payload). */
+  dtos: [] as Array<Record<string, unknown> & { id: string }>,
   addToast: vi.fn(),
 }));
 
-vi.mock('@/features/AdminMyWork/model/services/storage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/AdminMyWork/model/services/storage')>()),
-  persistProjects: persistSpy,
-}));
+// Partial mock of the API slice: keep the real endpoints/selectors for
+// status reads, but spy the three project mutations. Each mutation
+// replays the tag-invalidation refetch (`api/executeQuery/fulfilled`)
+// against the updated DTO list — the same action the real query produces.
+vi.mock('@/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api')>();
+
+  const ok = (value: unknown) => {
+    const promise = Promise.resolve(value);
+    return Object.assign(promise, { unwrap: () => promise });
+  };
+
+  const refetchAction = () => ({
+    type: 'api/executeQuery/fulfilled',
+    payload: apiMocks.dtos,
+    meta: {
+      arg: {
+        endpointName: 'getProjects',
+        originalArgs: undefined,
+        queryCacheKey: 'getProjects(undefined)',
+        type: 'query',
+      },
+      requestId: `admin-mywork-refetch-${apiMocks.refetchCount}`,
+      requestStatus: 'fulfilled',
+      fulfilledTimeStamp: Date.now(),
+    },
+  });
+
+  return {
+    ...actual,
+    apiSlice: {
+      ...actual.apiSlice,
+      endpoints: {
+        ...actual.apiSlice.endpoints,
+        createProject: {
+          ...actual.apiSlice.endpoints.createProject,
+          initiate: ((arg: Record<string, unknown>) => {
+            apiMocks.createCalls.push(arg);
+            return (dispatch: (action: unknown) => unknown) => {
+              apiMocks.dtos = [
+                ...apiMocks.dtos,
+                { ...arg, id: `created-${apiMocks.dtos.length + 1}` },
+              ];
+              apiMocks.refetchCount += 1;
+              dispatch(refetchAction());
+              return ok(arg);
+            };
+          }) as unknown as typeof actual.apiSlice.endpoints.createProject.initiate,
+        },
+        updateProject: {
+          ...actual.apiSlice.endpoints.updateProject,
+          initiate: ((arg: { id: string; body: Record<string, unknown> }) => {
+            apiMocks.updateCalls.push(arg);
+            return (dispatch: (action: unknown) => unknown) => {
+              apiMocks.dtos = apiMocks.dtos.map((dto) =>
+                dto.id === arg.id ? { ...dto, ...arg.body } : dto
+              );
+              apiMocks.refetchCount += 1;
+              dispatch(refetchAction());
+              return ok({});
+            };
+          }) as unknown as typeof actual.apiSlice.endpoints.updateProject.initiate,
+        },
+        deleteProject: {
+          ...actual.apiSlice.endpoints.deleteProject,
+          initiate: ((id: string) => {
+            apiMocks.deleteCalls.push(id);
+            return (dispatch: (action: unknown) => unknown) => {
+              apiMocks.dtos = apiMocks.dtos.filter((dto) => dto.id !== id);
+              apiMocks.refetchCount += 1;
+              dispatch(refetchAction());
+              return ok(undefined);
+            };
+          }) as unknown as typeof actual.apiSlice.endpoints.deleteProject.initiate,
+        },
+      },
+    },
+  };
+});
 
 // Identity t(): raw keys in assertions; known options render as
 // `${key}:${value}` (confirm subtitle `name`, card expand/collapse
@@ -55,12 +141,41 @@ vi.mock('@/shared/lib/i18n/hooks', () => ({
 
 vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/lib/contexts/ToastContext')>()),
-  useToast: () => ({ addToast, removeToast: vi.fn() }),
+  useToast: () => ({ addToast: apiMocks.addToast, removeToast: vi.fn() }),
 }));
 
-const renderPage = () => renderAdminPage(<AdminMyWorkPage />);
+const createTestStore = () => configureStore({ reducer: storeReducers });
+type TestStore = ReturnType<typeof createTestStore>;
 
-const projectsOf = (store: ReturnType<typeof renderPage>) => store.getState().myWork;
+/** Seed the myWork read model through the `getProjects` fulfilled action. */
+const seedProjects = (store: TestStore, projects: PublicProjectDto[]) => {
+  apiMocks.dtos = projects as unknown as typeof apiMocks.dtos;
+  store.dispatch({
+    type: 'api/executeQuery/fulfilled',
+    payload: projects,
+    meta: {
+      arg: {
+        endpointName: 'getProjects',
+        originalArgs: undefined,
+        queryCacheKey: 'getProjects(undefined)',
+        type: 'query',
+      },
+      requestId: 'admin-mywork-page-test',
+      requestStatus: 'fulfilled',
+      fulfilledTimeStamp: Date.now(),
+    },
+  });
+};
+
+/** Build + seed the store, then render the page through the shared harness. */
+const renderPage = (projects: PublicProjectDto[] = PROJECTS) => {
+  const store = createTestStore();
+  seedProjects(store, projects);
+  renderAdminPage(<AdminMyWorkPage />, { store });
+  return store;
+};
+
+const projectsOf = (store: TestStore) => store.getState().myWork;
 
 const openDialog = async () => screen.findByRole('dialog');
 
@@ -129,12 +244,16 @@ const deleteFirstRow = async () => {
 describe('AdminMyWorkPage (modal criteria, R-4)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    persistSpy.mockReturnValue(true);
-    localStorage.clear();
+    apiMocks.createCalls.length = 0;
+    apiMocks.updateCalls.length = 0;
+    apiMocks.deleteCalls.length = 0;
+    apiMocks.refetchCount = 0;
+    apiMocks.dtos = [];
   });
 
   afterEach(() => {
     vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('«Add project» opens ONE create modal with the project form (A12)', async () => {
@@ -159,6 +278,7 @@ describe('AdminMyWorkPage (modal criteria, R-4)', () => {
       await deleteFirstRow();
     }
 
+    expect(projectsOf(store)).toHaveLength(0);
     const modal = await openCreate();
 
     expect(within(modal).getByTestId('project-form')).toBeInTheDocument();
@@ -204,12 +324,20 @@ describe('AdminMyWorkPage (modal criteria, R-4)', () => {
 
     const modal = await editFirstProject();
     expect(within(modal).getByLabelText('projectFieldTitle')).toHaveValue(first.title);
+    const pageRoot = screen.getByTestId('admin-mywork');
 
     // The record disappears "elsewhere" (list delete) while the form is open.
     await deleteFirstRow();
 
+    // Delete went through the mutation endpoint (id in the URL arg) and the
+    // tag invalidation refetched the list — the store now reflects it.
+    expect(apiMocks.deleteCalls).toEqual([first.id]);
+    expect(apiMocks.refetchCount).toBeGreaterThan(0);
     await waitFor(() => expect(projectsOf(store).some((p) => p.id === first.id)).toBe(false));
     expect(screen.queryAllByRole('dialog')).toHaveLength(0);
+    // In-place refetch: the SAME page root/store survive the update — the
+    // delete never triggers a full page reload.
+    expect(screen.getByTestId('admin-mywork')).toBe(pageRoot);
   });
 
   it('ESC closes the modal (A8)', async () => {
@@ -270,6 +398,7 @@ describe('AdminMyWorkPage (modal criteria, R-4)', () => {
     if (!first) throw new Error('seed must contain at least one project');
 
     const modal = await openFieldEdit('title');
+    const pageRoot = screen.getByTestId('admin-mywork');
     fireEvent.change(within(modal).getByLabelText('projectFieldTitle'), {
       target: { value: 'Renamed Shop' },
     });
@@ -281,7 +410,20 @@ describe('AdminMyWorkPage (modal criteria, R-4)', () => {
     // Siblings untouched — the patch touched ONLY the edited field.
     expect(updated?.year).toBe(first.year);
     expect(updated?.link).toBe(first.link);
-    expect(persistSpy).toHaveBeenCalledTimes(1);
+
+    // Wire contract: `{ id, body }` with the ONE-field partial and no
+    // client-stamped identity/timestamps (E2 §4.2).
+    expect(apiMocks.updateCalls).toHaveLength(1);
+    const call = apiMocks.updateCalls[0];
+    expect(call?.id).toBe(first.id);
+    expect(call?.body).toEqual({ title: 'Renamed Shop' });
+    expect(call?.body).not.toHaveProperty('id');
+    expect(call?.body).not.toHaveProperty('createdAt');
+    expect(call?.body).not.toHaveProperty('updatedAt');
+    // Mutation invalidated the tag → refetch updated the SAME store/page in
+    // place (no page reload).
+    expect(apiMocks.refetchCount).toBeGreaterThan(0);
+    expect(screen.getByTestId('admin-mywork')).toBe(pageRoot);
   });
 
   it('stale-guard: deleting the record being field-edited closes the modal', async () => {
@@ -291,11 +433,14 @@ describe('AdminMyWorkPage (modal criteria, R-4)', () => {
 
     await openFieldEdit('title');
     expect(screen.getByTestId('project-field-form')).toBeInTheDocument();
+    const pageRoot = screen.getByTestId('admin-mywork');
 
     // The record disappears "elsewhere" while the field modal is open.
     await deleteFirstRow();
 
+    expect(apiMocks.deleteCalls).toEqual([first.id]);
     await waitFor(() => expect(projectsOf(store).some((p) => p.id === first.id)).toBe(false));
     expect(screen.queryAllByRole('dialog')).toHaveLength(0);
+    expect(screen.getByTestId('admin-mywork')).toBe(pageRoot);
   });
 });

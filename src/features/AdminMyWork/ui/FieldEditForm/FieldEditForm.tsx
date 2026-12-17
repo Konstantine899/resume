@@ -28,6 +28,7 @@ import { Input } from '@/shared/ui/Input';
 import { Paragraph } from '@/shared/ui/Paragraph';
 import { Select } from '@/shared/ui/Select';
 import { Textarea } from '@/shared/ui/Textarea';
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
 import { zodResolver } from '@hookform/resolvers/zod';
 import React, { useCallback, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
@@ -41,10 +42,13 @@ import {
   type ProjectStatus,
 } from '@/entities/Project';
 import { selectAllTechnologies, selectTechnologyKeys } from '@/entities/Technology';
+import { apiSlice } from '@/shared/api';
 import { uploadImage } from '@/shared/lib/imageUpload';
-import { updateProject } from '../../model/slices/myWorkSlice';
-import { selectAllProjects } from '../../model/selectors/selectors';
-import { persistProjects } from '../../model/services/storage';
+import {
+  logProjectRequestFailure,
+  projectProblemMessage,
+  sanitizeProjectUpdateDto,
+} from '../../model/lib/projectRequests';
 import {
   defaultValuesFor,
   metricIndexOf,
@@ -75,17 +79,17 @@ export const FieldEditForm: React.FC<FieldEditFormProps> = ({
   className = '',
   'data-testid': testId = 'project-field-form',
 }) => {
-  const projects = useSelector(selectAllProjects);
   // Live catalog keys (technologies-crud D2/D4): the techIcons toggles and
   // the membership rule in `schemaFor` both read the store — seed fallback
   // when the slice is absent (bare tests / Storybook).
   const techKeys = useSelector(selectTechnologyKeys);
   const technologies = useSelector(selectAllTechnologies);
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { t } = useLanguage();
   const { addToast } = useToast();
   // Issue #273: i18n key of the last save-to-directory failure (null = none).
   const [imageSaveErrorKey, setImageSaveErrorKey] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const {
     register,
@@ -104,20 +108,20 @@ export const FieldEditForm: React.FC<FieldEditFormProps> = ({
 
   const values = useWatch({ control });
 
-  /** §3 order: persist → dispatch → toast → exit. ONE-field partial. */
-  const handleSave = handleSubmit((data) => {
-    const partial = toUpdateDto(field, data, project);
-    const stamped = { ...partial, updatedAt: new Date().toISOString() };
-    const next = projects.map((entry) =>
-      entry.id === project.id ? { ...entry, ...stamped } : entry
-    );
-    if (!persistProjects(next)) {
+  /** E2 §4.2: ONE-field partial through the update mutation (id in URL). */
+  const handleSave = handleSubmit(async (data) => {
+    setSaveError(null);
+    try {
+      const partial = toUpdateDto(field, data, project);
+      const body = sanitizeProjectUpdateDto(partial);
+      await dispatch(apiSlice.endpoints.updateProject.initiate({ id: project.id, body })).unwrap();
+      addToast({ message: t('projectSaved'), type: 'success' });
+      onExitEdit?.();
+    } catch (error) {
+      logProjectRequestFailure('project field update', error);
+      setSaveError(projectProblemMessage(error, t('projectSaveError')));
       addToast({ message: t('projectSaveError'), type: 'error' });
-      return; // form keeps the values; store unchanged
     }
-    dispatch(updateProject({ id: project.id, patch: stamped }));
-    addToast({ message: t('projectSaved'), type: 'success' });
-    onExitEdit?.();
   });
 
   const handleCancel = () => onExitEdit?.();
@@ -347,6 +351,12 @@ export const FieldEditForm: React.FC<FieldEditFormProps> = ({
       onSubmit={handleSave}
     >
       {renderFields()}
+
+      {saveError ? (
+        <Paragraph asChild theme="error" size="s" data-testid="project-field-form-error">
+          <span role="alert">{saveError}</span>
+        </Paragraph>
+      ) : null}
 
       <div className={styles.actions}>
         <Button type="submit" variant="primary" loading={isSubmitting} disabled={!isDirty}>

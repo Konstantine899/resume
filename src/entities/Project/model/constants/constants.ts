@@ -111,7 +111,7 @@ export const PROJECTS: Project[] = [
       ru: 'Веб-приложение для отслеживания количества подтверждённых случаев, смертей и выздоровлений от COVID-19. Данные из Johns Hopkins.',
     },
     techIcons: ['react', 'javascript', 'nodejs', 'css'],
-    link: '/covid19-tracker',
+    link: null,
     image: '/images/projects/covid19-tracker.webp',
     category: 'dashboard',
     status: 'completed',

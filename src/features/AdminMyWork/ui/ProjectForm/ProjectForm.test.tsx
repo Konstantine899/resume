@@ -1,32 +1,35 @@
 // ============================================
-// ProjectForm tests (admin-mywork-refactor WU-6; rev.4 image flow)
+// ProjectForm tests (E2 §4.2: server-backed CRUD)
 // ============================================
 //
 // RED-first contract: render in both modes, §7 validation mapped to i18n
-// keys (i18n-first — zod carries no messages), persist BEFORE dispatch
-// (§3), Toast feedback. WU-6 (SPEC R-6): the form is DATA-ONLY —
-// reset/delete and their confirms live in the vitrina (list rows +
-// header); this file no longer covers them. Storage and action creators
-// are spied at the module boundary; selectors run REAL against a
-// seed-shaped state.
+// keys (i18n-first — zod carries no messages), RFC 7807 problem surfacing
+// with the x-request-id log, Toast feedback, and the WIRE payloads:
+// - create sends a flat ProjectCreateDto (no id/createdAt/updatedAt),
+// - update sends `{ id, body }` and omits an empty image,
+// - metrics round-trip through the bullet-row editor.
 //
-// rev.4 (owner directive 2026-10-10): there is NO URL input — the image
-// value only ever comes from the FileUpload flow, so every test that needs
-// a valid image drives the file input against the mocked BACKEND upload
-// seam (`uploadImage` → `/images/projects/<name>` after the cutover).
+// WU-6 (SPEC R-6): the form is DATA-ONLY — reset/delete and their confirms
+// live in the vitrina (list rows + header); this file no longer covers
+// them. The mutation endpoints are spied at the shared/api boundary;
+// selectors run REAL against a seed-shaped state.
 
 import { PROJECT_CATEGORIES, type Project } from '@/entities/Project';
 import { TECHNOLOGIES_SEED } from '@/entities/Technology';
 import type { ImageUploadOutcome } from '@/shared/lib/imageUpload';
+import { MEDIA_BASE } from '@/shared/lib/media';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createProjectsSeed } from '../../model/services/seed';
 import { ProjectForm } from './ProjectForm';
 
-const { persistSpy, addSpy, updateSpy, addToast, uploadMocks } = vi.hoisted(() => ({
-  persistSpy: vi.fn((_projects: unknown[]) => true),
-  addSpy: vi.fn((project: unknown) => ({ type: 'myWork/addProject', payload: project })),
-  updateSpy: vi.fn((payload: unknown) => ({ type: 'myWork/updateProject', payload })),
+const { requests, addToast, uploadMocks } = vi.hoisted(() => ({
+  requests: {
+    createCalls: [] as unknown[],
+    updateCalls: [] as unknown[],
+    createError: null as unknown,
+    updateError: null as unknown,
+  },
   addToast: vi.fn(),
   uploadMocks: {
     upload: vi.fn(async (params: { blob: Blob; name: string }): Promise<ImageUploadOutcome> => ({
@@ -36,10 +39,46 @@ const { persistSpy, addSpy, updateSpy, addToast, uploadMocks } = vi.hoisted(() =
   },
 }));
 
-vi.mock('../../model/services/storage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/services/storage')>()),
-  persistProjects: persistSpy,
-}));
+const okResult = (value: unknown) => {
+  const promise = Promise.resolve(value);
+  return Object.assign(promise, { unwrap: () => promise });
+};
+
+const errorResult = (error: unknown) => {
+  const promise = Promise.reject(error);
+  return Object.assign(promise, { unwrap: () => promise });
+};
+
+vi.mock('@/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api')>();
+  return {
+    ...actual,
+    apiSlice: {
+      ...actual.apiSlice,
+      endpoints: {
+        ...actual.apiSlice.endpoints,
+        createProject: {
+          ...actual.apiSlice.endpoints.createProject,
+          initiate: ((arg: unknown) => {
+            requests.createCalls.push(arg);
+            const result =
+              requests.createError !== null ? errorResult(requests.createError) : okResult({});
+            return () => result;
+          }) as unknown as typeof actual.apiSlice.endpoints.createProject.initiate,
+        },
+        updateProject: {
+          ...actual.apiSlice.endpoints.updateProject,
+          initiate: ((arg: unknown) => {
+            requests.updateCalls.push(arg);
+            const result =
+              requests.updateError !== null ? errorResult(requests.updateError) : okResult({});
+            return () => result;
+          }) as unknown as typeof actual.apiSlice.endpoints.updateProject.initiate,
+        },
+      },
+    },
+  };
+});
 
 // The backend upload seam replaced the File-System-Access write.
 vi.mock('@/shared/lib/imageUpload', async (importOriginal) => ({
@@ -47,15 +86,7 @@ vi.mock('@/shared/lib/imageUpload', async (importOriginal) => ({
   uploadImage: uploadMocks.upload,
 }));
 
-vi.mock('../../model/slices/myWorkSlice', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/slices/myWorkSlice')>()),
-  addProject: addSpy,
-  updateProject: updateSpy,
-}));
-
 // Deterministic labels: t(key) => key — assertions target raw i18n keys.
-// Interpolation is rendered as `key:value` so the delete-confirm subtitle
-// can prove it NAMES the project (adminJobConfirmDeleteName pattern).
 vi.mock('@/shared/lib/i18n/hooks', () => ({
   useLanguage: () => ({
     t: (key: string, options?: { name?: string }) =>
@@ -73,7 +104,7 @@ vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
 }));
 
 // react-redux mocked instead of StoreProvider: `features → app` is a banned
-// FSD hop; the REAL selectors run against a seed-shaped state (About pattern).
+// FSD hop; the REAL selectors run against a seed-shaped state.
 vi.mock('react-redux', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-redux')>();
   const { createProjectsSeed: seed } = await import('../../model/services/seed');
@@ -81,7 +112,8 @@ vi.mock('react-redux', async (importOriginal) => {
   return {
     ...actual,
     useSelector: (selector: (s: typeof state) => unknown) => selector(state),
-    useDispatch: () => (_action: unknown) => undefined,
+    useDispatch: () => (action: unknown) =>
+      typeof action === 'function' ? (action as () => unknown)() : action,
   };
 });
 
@@ -97,6 +129,26 @@ class FakeUploadImage {
     setTimeout(() => this.onload?.(), 0);
   }
 }
+
+const createBodies = () => requests.createCalls as Array<Record<string, unknown>>;
+const updateArgs = () =>
+  requests.updateCalls as Array<{ id: string; body: Record<string, unknown> }>;
+
+/** RFC 7807 error carrying a real Response with x-request-id (log contract). */
+const problemError = (requestId = 'req-project-1') => ({
+  status: 422,
+  data: {
+    title: 'Validation failed',
+    detail: 'Title is taken',
+    status: 422,
+  },
+  meta: {
+    response: new Response(null, {
+      status: 422,
+      headers: { 'x-request-id': requestId },
+    }),
+  },
+});
 
 const renderCreate = () => render(<ProjectForm />);
 const renderEdit = (project: Project, onExitEdit = vi.fn()) => ({
@@ -140,7 +192,10 @@ const fillMinimalValid = async () => {
 beforeEach(() => {
   localStorage.clear();
   vi.clearAllMocks();
-  persistSpy.mockReturnValue(true);
+  requests.createCalls.length = 0;
+  requests.updateCalls.length = 0;
+  requests.createError = null;
+  requests.updateError = null;
   // FileUpload pipeline stubs (jsdom has neither decoding nor canvas).
   vi.stubGlobal('Image', FakeUploadImage);
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
@@ -174,7 +229,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('ProjectForm: render (WU-4)', () => {
+describe('ProjectForm: render', () => {
   it('create mode: §7 fields, enum selects, tech toggles, Save disabled until dirty', () => {
     renderCreate();
 
@@ -188,8 +243,7 @@ describe('ProjectForm: render (WU-4)', () => {
     );
 
     // One toggle per catalog key — the seed mirrors the live store (D4 fallback).
-    const techCombobox = screen.getByRole('combobox', { name: 'projectFieldTech' });
-    expect(techCombobox).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'projectFieldTech' })).toBeInTheDocument();
 
     // rev.4: the image control is the file picker — no URL input exists.
     expect(fileInput()).toBeInTheDocument();
@@ -217,20 +271,118 @@ describe('ProjectForm: render (WU-4)', () => {
     // Pristine edit form → Save disabled (nothing changed yet).
     expect(saveButton()).toBeDisabled();
   });
+
+  it('renders the image preview through mediaUrl (bare media key → backend /media URL)', () => {
+    const mediaKey = '2f1c9a7e-4b3d-4c8f-9a1b-7d6e5f4a3b2c.webp';
+    renderEdit({ ...(seedProjects[0] as Project), image: mediaKey });
+
+    const preview = document.querySelector(`img[src="${MEDIA_BASE}/${mediaKey}"]`);
+    expect(preview).not.toBeNull();
+    expect(screen.getByText(mediaKey)).toBeInTheDocument();
+  });
 });
 
 describe('ProjectForm: validation (§7, i18n-first)', () => {
-  it('blocks a 1-char title and maps the error to projectTitleRequired (rev.4 keeps min 2 for NON-empty)', async () => {
+  it('blocks a 1-char title and maps the error to projectTitleRequired', async () => {
     renderCreate();
 
-    // Make the form dirty FIRST (Save is disabled until dirty, §9), then
-    // break ONLY the title — exactly one alert so findByRole stays single.
     await fillMinimalValid();
     fireEvent.change(titleInput(), { target: { value: 'x' } });
     fireEvent.click(saveButton());
 
     expect(await screen.findByRole('alert')).toHaveTextContent('projectTitleRequired');
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(createBodies()).toHaveLength(0);
+  });
+
+  it('rejects a category outside the enum (projectEnumInvalid)', async () => {
+    renderCreate();
+
+    await fillMinimalValid();
+    // selects[0] = imageSubdir, [1] = category, [2] = status.
+    const selects = document.querySelectorAll('select');
+    fireEvent.change(selects[1] as HTMLSelectElement, {
+      target: { value: 'definitely-not-a-category' },
+    });
+    fireEvent.click(saveButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('projectEnumInvalid');
+    expect(createBodies()).toHaveLength(0);
+  });
+
+  it('requires both role locales when one is set (projectRoleLocaleRequired)', async () => {
+    renderCreate();
+
+    await fillMinimalValid();
+    fireEvent.change(screen.getByLabelText('projectFieldRole · EN'), {
+      target: { value: 'Frontend Developer' },
+    });
+    fireEvent.click(saveButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('projectRoleLocaleRequired');
+    expect(createBodies()).toHaveLength(0);
+  });
+
+  it('rejects an out-of-range year (projectYearInvalid)', async () => {
+    renderCreate();
+
+    await fillMinimalValid();
+    fireEvent.change(screen.getByLabelText('projectFieldYear'), {
+      target: { value: '1999' },
+    });
+    fireEvent.click(saveButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('projectYearInvalid');
+    expect(createBodies()).toHaveLength(0);
+  });
+
+  it('rejects a metric line over 40 chars (projectMetricInvalid)', async () => {
+    renderCreate();
+
+    await fillMinimalValid();
+    fireEvent.change(screen.getByLabelText('projectFieldMetrics-1'), {
+      target: { value: 'x'.repeat(41) },
+    });
+    fireEvent.click(saveButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('projectMetricInvalid');
+    expect(createBodies()).toHaveLength(0);
+  });
+});
+
+describe('ProjectForm: create payload (E2 §4.2)', () => {
+  it('sends a flat create DTO without id/createdAt/updatedAt and toasts success', async () => {
+    renderCreate();
+
+    await fillMinimalValid();
+    fireEvent.change(screen.getByLabelText('projectFieldYear'), {
+      target: { value: '2025' },
+    });
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(createBodies()).toHaveLength(1));
+    const body = createBodies()[0] as Record<string, unknown>;
+
+    expect(body).toMatchObject({
+      title: 'Test Project',
+      description: { en: 'English description', ru: 'Описание' },
+      link: null,
+      image: '/images/projects/photo.webp',
+      category: 'other',
+      status: 'completed',
+      featured: false,
+      year: 2025,
+    });
+    // Blank metric rows are dropped (no key at all).
+    expect(body).not.toHaveProperty('metrics');
+    // The backend owns identity and timestamps.
+    expect(body).not.toHaveProperty('id');
+    expect(body).not.toHaveProperty('createdAt');
+    expect(body).not.toHaveProperty('updatedAt');
+
+    expect(addToast).toHaveBeenCalledWith({ message: 'projectSaved', type: 'success' });
+    // Create mode returns to a blank pristine form (§9 saved → idle).
+    await waitFor(() => expect(saveButton()).toBeDisabled());
+    expect(titleInput()).toHaveValue('');
   });
 
   it('accepts an empty title as a valid create (rev.4 — "" is the CLEAR value)', async () => {
@@ -240,17 +392,14 @@ describe('ProjectForm: validation (§7, i18n-first)', () => {
     fireEvent.change(titleInput(), { target: { value: '' } });
     fireEvent.click(saveButton());
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = persistSpy.mock.calls[0]?.[0] as Project[];
-    const record = persisted[persisted.length - 1] as Project;
-    expect(record.title).toBe('');
+    await waitFor(() => expect(createBodies()).toHaveLength(1));
+    expect(createBodies()[0]).toMatchObject({ title: '' });
     expect(addToast).toHaveBeenCalledWith({ message: 'projectSaved', type: 'success' });
   });
 
   it('accepts a create with NO image (rev.4 — "" is in the union)', async () => {
     renderCreate();
 
-    // Everything valid EXCEPT the image — since rev.4 that is a legal record.
     fireEvent.change(titleInput(), { target: { value: 'Test Project' } });
     fireEvent.change(screen.getByLabelText('projectFieldDescription · EN'), {
       target: { value: 'English description' },
@@ -258,8 +407,7 @@ describe('ProjectForm: validation (§7, i18n-first)', () => {
     fireEvent.change(screen.getByLabelText('projectFieldDescription · RU'), {
       target: { value: 'Описание' },
     });
-    const techInput = screen.getByRole('combobox', { name: 'projectFieldTech' });
-    fireEvent.click(techInput);
+    fireEvent.click(screen.getByRole('combobox', { name: 'projectFieldTech' }));
     fireEvent.mouseDown(
       screen.getByRole('option', {
         name: TECHNOLOGIES_SEED[0]?.name ?? 'React',
@@ -267,10 +415,8 @@ describe('ProjectForm: validation (§7, i18n-first)', () => {
     );
     fireEvent.click(saveButton());
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = persistSpy.mock.calls[0]?.[0] as Project[];
-    const record = persisted[persisted.length - 1] as Project;
-    expect(record.image).toBe('');
+    await waitFor(() => expect(createBodies()).toHaveLength(1));
+    expect(createBodies()[0]).toMatchObject({ image: '' });
     expect(addToast).toHaveBeenCalledWith({ message: 'projectSaved', type: 'success' });
   });
 
@@ -287,106 +433,11 @@ describe('ProjectForm: validation (§7, i18n-first)', () => {
     });
     fireEvent.click(saveButton());
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = persistSpy.mock.calls[0]?.[0] as Project[];
-    const record = persisted[persisted.length - 1] as Project;
-    expect(record.techIcons).toEqual([]);
+    await waitFor(() => expect(createBodies()).toHaveLength(1));
+    expect(createBodies()[0]).toMatchObject({ techIcons: [] });
   });
 
-  it('rejects a category outside the enum (projectEnumInvalid)', async () => {
-    renderCreate();
-
-    await fillMinimalValid();
-    // selects[0] = imageSubdir, [1] = category, [2] = status.
-    const selects = document.querySelectorAll('select');
-    fireEvent.change(selects[1] as HTMLSelectElement, {
-      target: { value: 'definitely-not-a-category' },
-    });
-    fireEvent.click(saveButton());
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('projectEnumInvalid');
-    expect(persistSpy).not.toHaveBeenCalled();
-  });
-
-  it('requires both role locales when one is set (projectRoleLocaleRequired)', async () => {
-    renderCreate();
-
-    await fillMinimalValid();
-    fireEvent.change(screen.getByLabelText('projectFieldRole · EN'), {
-      target: { value: 'Frontend Developer' },
-    });
-    fireEvent.click(saveButton());
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('projectRoleLocaleRequired');
-    expect(persistSpy).not.toHaveBeenCalled();
-  });
-
-  it('rejects an out-of-range year (projectYearInvalid)', async () => {
-    renderCreate();
-
-    await fillMinimalValid();
-    fireEvent.change(screen.getByLabelText('projectFieldYear'), {
-      target: { value: '1999' },
-    });
-    fireEvent.click(saveButton());
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('projectYearInvalid');
-    expect(persistSpy).not.toHaveBeenCalled();
-  });
-
-  it('rejects a metric line over 40 chars (projectMetricInvalid)', async () => {
-    renderCreate();
-
-    await fillMinimalValid();
-    // Metrics is a bullet-row list now (mywork-metrics-bullet-rows) —
-    // row 1 of the editor; programmatic change bypasses the DOM maxLength.
-    fireEvent.change(screen.getByLabelText('projectFieldMetrics-1'), {
-      target: { value: 'x'.repeat(41) },
-    });
-    fireEvent.click(saveButton());
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('projectMetricInvalid');
-    expect(persistSpy).not.toHaveBeenCalled();
-  });
-});
-
-describe('ProjectForm: create save (§3 persist → dispatch)', () => {
-  it('persists the collection with the new record BEFORE dispatching addProject', async () => {
-    renderCreate();
-
-    await fillMinimalValid();
-    fireEvent.change(screen.getByLabelText('projectFieldYear'), {
-      target: { value: '2025' },
-    });
-    fireEvent.click(saveButton());
-
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    expect(addSpy).toHaveBeenCalledTimes(1);
-    // Hard order: persist must run before the store changes (§3).
-    expect(persistSpy.mock.invocationCallOrder[0] ?? Number.NaN).toBeLessThan(
-      addSpy.mock.invocationCallOrder[0] ?? Number.NaN
-    );
-
-    // Persist got [...all, record]; the dispatched record is the SAME object.
-    const persisted = persistSpy.mock.calls[0]?.[0] as Project[];
-    const record = persisted[persisted.length - 1] as Project;
-    expect(persisted).toHaveLength(seedProjects.length + 1);
-    expect(record).toMatchObject({
-      title: 'Test Project',
-      year: 2025,
-      featured: false,
-      image: '/images/projects/photo.webp',
-    });
-    expect(record.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-    expect(addSpy.mock.calls[0]?.[0]).toBe(record);
-    expect(addToast).toHaveBeenCalledWith({ message: 'projectSaved', type: 'success' });
-
-    // Create mode returns to a blank pristine form (§9 saved → idle).
-    await waitFor(() => expect(saveButton()).toBeDisabled());
-    expect(titleInput()).toHaveValue('');
-  });
-
-  it('persists the uploaded /images/projects path verbatim (rev.4 replaces the WU-3 typed-path test)', async () => {
+  it('sends the uploaded /images/projects path verbatim', async () => {
     uploadMocks.upload.mockResolvedValueOnce({
       ok: true,
       file: { key: '/images/projects/dragonfly.webp', width: 1200, height: 900, variants: [] },
@@ -394,60 +445,91 @@ describe('ProjectForm: create save (§3 persist → dispatch)', () => {
     renderCreate();
 
     await fillMinimalValid();
-    fireEvent.change(screen.getByLabelText('projectFieldYear'), {
-      target: { value: '2025' },
-    });
     fireEvent.click(saveButton());
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = persistSpy.mock.calls[0]?.[0] as Project[];
-    const record = persisted[persisted.length - 1] as Project;
-    expect(record.image).toBe('/images/projects/dragonfly.webp');
-    expect(addSpy).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(createBodies()).toHaveLength(1));
+    expect(createBodies()[0]).toMatchObject({ image: '/images/projects/dragonfly.webp' });
     expect(addToast).toHaveBeenCalledWith({ message: 'projectSaved', type: 'success' });
   });
 
-  it('keeps the form filled, skips dispatch and toasts projectSaveError when persist fails', async () => {
-    renderCreate();
+  it('surfaces an RFC 7807 create failure, logs x-request-id and keeps the form filled', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    requests.createError = problemError('req-create-1');
 
-    persistSpy.mockReturnValueOnce(false);
+    renderCreate();
     await fillMinimalValid();
     fireEvent.click(saveButton());
 
-    await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith({ message: 'projectSaveError', type: 'error' })
+    expect(await screen.findByTestId('project-form-error')).toHaveTextContent(
+      'Validation failed: Title is taken (422)'
     );
-    expect(addSpy).not.toHaveBeenCalled();
+    expect(addToast).toHaveBeenCalledWith({ message: 'projectSaveError', type: 'error' });
+    expect(errorSpy).toHaveBeenCalledWith('[AdminMyWork] project save failed', {
+      status: 422,
+      requestId: 'req-create-1',
+    });
+    expect(createBodies()).toHaveLength(1);
+    // No exit/reset on failure — the user retries the same form.
     expect(titleInput()).toHaveValue('Test Project');
     expect(saveButton()).toBeEnabled();
   });
 });
 
-describe('ProjectForm: edit save (§3, byte-identical patch)', () => {
-  it('persists the merged collection BEFORE dispatching updateProject with the same patch', async () => {
-    const project = seedProjects[0] as Project;
-    renderEdit(project);
+describe('ProjectForm: update payload (E2 §4.2)', () => {
+  it('sends { id, body }, omits the empty image and never client-stamps timestamps', async () => {
+    const project: Project = {
+      ...(seedProjects[0] as Project),
+      image: '',
+      link: null,
+    };
+    const { onExitEdit } = renderEdit(project);
 
     fireEvent.change(titleInput(), { target: { value: 'Renamed Title' } });
     fireEvent.click(saveButton());
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    expect(updateSpy).toHaveBeenCalledTimes(1);
-    expect(persistSpy.mock.invocationCallOrder[0] ?? Number.NaN).toBeLessThan(
-      updateSpy.mock.invocationCallOrder[0] ?? Number.NaN
-    );
+    await waitFor(() => expect(updateArgs()).toHaveLength(1));
+    const [arg] = updateArgs();
+    expect(arg?.id).toBe(project.id);
+    const body = arg?.body as Record<string, unknown>;
+    expect(body).toMatchObject({
+      title: 'Renamed Title',
+      link: null,
+      category: project.category,
+      status: project.status,
+      featured: project.featured,
+      year: project.year,
+    });
+    // Update bodies omit an empty image; identity/timestamps never ride the body.
+    expect(body).not.toHaveProperty('image');
+    expect(body).not.toHaveProperty('id');
+    expect(body).not.toHaveProperty('createdAt');
+    expect(body).not.toHaveProperty('updatedAt');
 
-    const patch = updateSpy.mock.calls[0]?.[0] as { id: string; patch: { title: string } };
-    expect(patch.id).toBe(project.id);
-    expect(patch.patch.title).toBe('Renamed Title');
-
-    const persisted = persistSpy.mock.calls[0]?.[0] as Project[];
-    const updated = persisted.find((item) => item.id === project.id) as Project;
-    expect(updated.title).toBe('Renamed Title');
+    expect(onExitEdit).toHaveBeenCalledTimes(1);
     expect(addToast).toHaveBeenCalledWith({ message: 'projectSaved', type: 'success' });
-
     // Pristine again after save → Save disabled.
     await waitFor(() => expect(saveButton()).toBeDisabled());
+  });
+
+  it('surfaces an RFC 7807 update failure, logs x-request-id and stays open', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    requests.updateError = problemError('req-update-1');
+    const project = seedProjects[0] as Project;
+    const { onExitEdit } = renderEdit(project);
+
+    fireEvent.change(titleInput(), { target: { value: 'Renamed Title' } });
+    fireEvent.click(saveButton());
+
+    expect(await screen.findByTestId('project-form-error')).toHaveTextContent(
+      'Validation failed: Title is taken (422)'
+    );
+    expect(addToast).toHaveBeenCalledWith({ message: 'projectSaveError', type: 'error' });
+    expect(errorSpy).toHaveBeenCalledWith('[AdminMyWork] project save failed', {
+      status: 422,
+      requestId: 'req-update-1',
+    });
+    expect(onExitEdit).not.toHaveBeenCalled();
+    expect(updateArgs()).toHaveLength(1);
   });
 });
 
@@ -455,11 +537,9 @@ describe('ProjectForm: edit save (§3, byte-identical patch)', () => {
 // FileUpload → save-to-directory (plan_project_images rev.4)
 // ============================================
 
-describe('ProjectForm: FileUpload → save-to-directory (rev.4)', () => {
-  it('writes the file into the project directory, stores the path and revalidates (OPEN-7)', async () => {
+describe('ProjectForm: FileUpload (rev.4)', () => {
+  it('stores the uploaded path and sends it in the create body (OPEN-7)', async () => {
     renderCreate();
-    // rev.4: no Save-first alert dance — '' is a valid image now, so we
-    // fill everything, upload, and assert the PATH reaches the record.
     fireEvent.change(titleInput(), { target: { value: 'Test Project' } });
     fireEvent.change(screen.getByLabelText('projectFieldDescription · EN'), {
       target: { value: 'English description' },
@@ -467,8 +547,7 @@ describe('ProjectForm: FileUpload → save-to-directory (rev.4)', () => {
     fireEvent.change(screen.getByLabelText('projectFieldDescription · RU'), {
       target: { value: 'Описание' },
     });
-    const techInput = screen.getByRole('combobox', { name: 'projectFieldTech' });
-    fireEvent.click(techInput);
+    fireEvent.click(screen.getByRole('combobox', { name: 'projectFieldTech' }));
     fireEvent.mouseDown(
       screen.getByRole('option', {
         name: TECHNOLOGIES_SEED[0]?.name ?? 'React',
@@ -477,20 +556,12 @@ describe('ProjectForm: FileUpload → save-to-directory (rev.4)', () => {
 
     await uploadImageFile();
 
-    // OPEN-7: setValue(..., { shouldDirty: true, shouldValidate: true })
-    // runs zod — the returned path passes the union.
     expect(await screen.findByText('/images/projects/photo.webp')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
-    // SPEC criterion: the uploaded PATH reaches the persisted record.
     fireEvent.click(saveButton());
-    await waitFor(() => expect(addSpy).toHaveBeenCalled());
-    expect(addSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ image: '/images/projects/photo.webp' })
-    );
-    expect(persistSpy).toHaveBeenCalledWith(
-      expect.arrayContaining([expect.objectContaining({ image: '/images/projects/photo.webp' })])
-    );
+    await waitFor(() => expect(createBodies()).toHaveLength(1));
+    expect(createBodies()[0]).toMatchObject({ image: '/images/projects/photo.webp' });
   });
 
   it('passes blob and name to the backend upload (second upload included)', async () => {
@@ -501,8 +572,6 @@ describe('ProjectForm: FileUpload → save-to-directory (rev.4)', () => {
 
     await uploadImageFile('second.png');
 
-    // The root pick/remember logic is gone — the form only owns the
-    // (blob, name) contract of the backend upload.
     expect(uploadMocks.upload).toHaveBeenCalledTimes(2);
     expect(uploadMocks.upload).toHaveBeenLastCalledWith({
       blob: expect.any(Blob),
@@ -526,10 +595,6 @@ describe('ProjectForm: FileUpload → save-to-directory (rev.4)', () => {
 // ============================================
 // metrics bullet rows (mywork-metrics-bullet-rows, SPEC R-1/R-2)
 // ============================================
-//
-// The Textarea is replaced by the JobForm bullet-row editor: one input row
-// per metric, IconButtons ↑/↓/X, an Add button. RED-first — these pin the
-// new editor contract before the component changes.
 
 describe('ProjectForm: metrics bullet rows (mywork-metrics-bullet-rows)', () => {
   const metricBlock = () => screen.getByTestId('project-metrics');
@@ -601,7 +666,7 @@ describe('ProjectForm: metrics bullet rows (mywork-metrics-bullet-rows)', () => 
     expect(rows[1]).toHaveValue('Second');
   });
 
-  it('round-trip: rows reach the record and blank rows are dropped (R-3/R-4)', async () => {
+  it('round-trip: rows reach the create body and blank rows are dropped (R-3/R-4)', async () => {
     renderCreate();
 
     await fillMinimalValid();
@@ -611,9 +676,7 @@ describe('ProjectForm: metrics bullet rows (mywork-metrics-bullet-rows)', () => 
     fireEvent.click(screen.getByRole('button', { name: 'projectMetricAdd' })); // trailing blank
     fireEvent.click(saveButton());
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = persistSpy.mock.calls[0]?.[0] as Project[];
-    const record = persisted[persisted.length - 1] as Project;
-    expect(record.metrics).toEqual(['One metric', 'Two metric']);
+    await waitFor(() => expect(createBodies()).toHaveLength(1));
+    expect(createBodies()[0]).toMatchObject({ metrics: ['One metric', 'Two metric'] });
   });
 });

@@ -1,7 +1,9 @@
+import { configureStore } from '@reduxjs/toolkit';
+import type { Middleware } from '@reduxjs/toolkit';
 import { render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
+import { Provider } from 'react-redux';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { StoreProvider } from '@/app/providers';
 import { SKILLS_DATA } from '@/entities/Skill';
 import { persistTechnologies, TECHNOLOGIES_STORAGE_KEY } from '@/entities/Technology';
 import { PROJECTS } from '@/entities/Project';
@@ -14,15 +16,12 @@ import {
   removeContactContent,
 } from '@/features/AdminContact';
 import { createJobsSeed, persistJobs } from '@/features/AdminJobs';
-// `removeProjects` stays a barrel export (WU-6 kept it — the vitrina
-// reset flow and this test are its consumers). The plan's deep-import
-// variant is illegal here: `fsd-imports/tests-public-api-only` rejects
-// cross-slice deep imports from tests (AdminJobs precedent above).
-import { removeProjects } from '@/features/AdminMyWork';
 import { persistSkills, removeSkills } from '@/features/AdminSkills';
 import { MyWork } from '@/features/MyWork';
 import { Skills } from '@/features/Skills';
 import { WorkHistory } from '@/features/WorkHistory';
+import { apiSlice, PUBLIC_QUERY_SUBSCRIPTION_OPTIONS } from '@/shared/api';
+import type { PublicProjectDto } from '@/shared/api';
 import { storeReducers } from '@/storeReducers';
 import { HomePage } from './HomePage';
 import styles from './HomePage.module.scss';
@@ -42,11 +41,85 @@ vi.mock('@/features/WorkHistory', () => ({ WorkHistory: vi.fn(() => null) }));
 vi.mock('@/features/LanguageSwitch', () => ({ LanguageSwitch: () => null }));
 vi.mock('@/features/ThemeSwitch', () => ({ ThemeSwitch: () => null }));
 
-// HomePage reads the AboutContent slice (WU-2) — every render needs the
-// store, same shape App.tsx injects (AppRouter.test pattern).
-const renderHome = (ui: ReactElement) => (
-  <StoreProvider reducers={storeReducers}>{ui}</StoreProvider>
-);
+// Partial mock of the API slice: keep the real reducer/middleware for the
+// store, but control the getProjects query status (read by HomePage) and
+// capture the retry initiation without a network request.
+const apiMocks = vi.hoisted(() => ({
+  // Return a thunk so HomePage's `dispatch(initiate(...))` is a no-op
+  // without touching the network.
+  initiate: vi.fn(() => () => undefined),
+  projectsQueryState: { status: 'uninitialized' as string | undefined },
+}));
+
+vi.mock('@/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api')>();
+  const getProjects = actual.apiSlice.endpoints.getProjects;
+  return {
+    ...actual,
+    apiSlice: {
+      ...actual.apiSlice,
+      endpoints: {
+        ...actual.apiSlice.endpoints,
+        getProjects: {
+          ...getProjects,
+          select: () => () => apiMocks.projectsQueryState,
+          initiate: apiMocks.initiate as unknown as typeof getProjects.initiate,
+        },
+      },
+    },
+  };
+});
+
+const createHomeStore = () =>
+  configureStore({
+    reducer: storeReducers,
+    middleware: (getDefaultMiddleware) =>
+      getDefaultMiddleware({
+        serializableCheck: {
+          ignoredPaths: [/^adminJobs\.\d+\.(startDate|endDate)$/],
+          ignoredActionPaths: [
+            'meta.arg',
+            'meta.baseQueryMeta',
+            'payload.startDate',
+            'payload.endDate',
+          ],
+        },
+      }).concat(apiSlice.middleware as Middleware),
+  });
+
+type HomeStore = ReturnType<typeof createHomeStore>;
+
+// Seed the myWork read model through the same fulfilled action the real
+// getProjects query produces (api/executeQuery/fulfilled + endpointName).
+const seedProjects = (store: HomeStore, projects: PublicProjectDto[]) => {
+  store.dispatch({
+    type: 'api/executeQuery/fulfilled',
+    payload: projects,
+    meta: {
+      arg: {
+        endpointName: 'getProjects',
+        originalArgs: undefined,
+        queryCacheKey: 'getProjects(undefined)',
+        type: 'query',
+      },
+      requestId: 'home-page-test',
+      requestStatus: 'fulfilled',
+      fulfilledTimeStamp: Date.now(),
+    },
+  });
+};
+
+// HomePage reads the redux store (About/Contact/Projects/Skills/Jobs/
+// Technologies) — every render needs a real store with the root reducers.
+const renderHome = (
+  ui: ReactElement,
+  options: { projects?: PublicProjectDto[]; status?: string } = {}
+) => {
+  const store = createHomeStore();
+  if (options.projects) seedProjects(store, options.projects);
+  apiMocks.projectsQueryState.status = options.status ?? 'uninitialized';
+  return render(<Provider store={store}>{ui}</Provider>);
+};
 
 describe('HomePage: skip-link integration (R3)', () => {
   afterEach(() => {
@@ -54,14 +127,14 @@ describe('HomePage: skip-link integration (R3)', () => {
   });
 
   it('renders a skip link with href="#main-content"', () => {
-    render(renderHome(<HomePage />));
+    renderHome(<HomePage />);
 
     const skip = screen.getByRole('link', { name: /skip to main content/i });
     expect(skip).toHaveAttribute('href', '#main-content');
   });
 
   it('is keyboard-focusable', () => {
-    render(renderHome(<HomePage />));
+    renderHome(<HomePage />);
 
     const skip = screen.getByRole('link', { name: /skip to main content/i });
     skip.focus();
@@ -69,7 +142,7 @@ describe('HomePage: skip-link integration (R3)', () => {
   });
 
   it('carries the hidden-until-focus off-screen class (R3/fix 6)', () => {
-    render(renderHome(<HomePage />));
+    renderHome(<HomePage />);
 
     const skip = screen.getByRole('link', { name: /skip to main content/i });
     // jsdom does not apply the SCSS module; the class carries `left:-9999px`
@@ -92,7 +165,7 @@ describe('HomePage: About content wiring (WU-2)', () => {
     persistAboutContent(seeded);
     vi.mocked(About).mockClear(); // drop calls from the skip-link tests above
 
-    render(renderHome(<HomePage />));
+    renderHome(<HomePage />);
 
     const calls = vi.mocked(About).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
@@ -102,7 +175,7 @@ describe('HomePage: About content wiring (WU-2)', () => {
   it('falls back to the seed when localStorage is empty', () => {
     vi.mocked(About).mockClear(); // drop calls from the skip-link tests above
 
-    render(renderHome(<HomePage />));
+    renderHome(<HomePage />);
 
     const calls = vi.mocked(About).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
@@ -123,7 +196,7 @@ describe('HomePage: stack catalog wiring (WU-3)', () => {
     persistTechnologies([{ key: 'rust', url: 'https://example.com/rust.svg' }]);
     vi.mocked(About).mockClear(); // drop calls from the tests above
 
-    render(renderHome(<HomePage />));
+    renderHome(<HomePage />);
 
     const calls = vi.mocked(About).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
@@ -147,7 +220,7 @@ describe('HomePage: Contact content wiring (WU-4)', () => {
     persistContactContent(seeded);
     vi.mocked(Contact).mockClear(); // drop calls from the tests above
 
-    render(renderHome(<HomePage />));
+    renderHome(<HomePage />);
 
     const calls = vi.mocked(Contact).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
@@ -157,7 +230,7 @@ describe('HomePage: Contact content wiring (WU-4)', () => {
   it('falls back to the seed when localStorage is empty', () => {
     vi.mocked(Contact).mockClear();
 
-    render(renderHome(<HomePage />));
+    renderHome(<HomePage />);
 
     const calls = vi.mocked(Contact).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
@@ -170,14 +243,14 @@ describe('HomePage: Contact content wiring (WU-4)', () => {
 // receives ALL projects as a prop and stays store-free.
 describe('HomePage: MyWork content wiring (WU-3)', () => {
   afterEach(() => {
-    removeProjects();
+    apiMocks.initiate.mockClear();
     vi.clearAllMocks();
   });
 
   it('passes ALL projects from the store into MyWork (not just featured)', () => {
     vi.mocked(MyWork).mockClear();
 
-    render(renderHome(<HomePage />));
+    renderHome(<HomePage />, { projects: PROJECTS, status: 'fulfilled' });
 
     const calls = vi.mocked(MyWork).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
@@ -186,6 +259,42 @@ describe('HomePage: MyWork content wiring (WU-3)', () => {
     expect(content?.map((project) => project.title)).toEqual(
       PROJECTS.map((project) => project.title)
     );
+  });
+
+  it('passes content, status and onRetry into MyWork', () => {
+    vi.mocked(MyWork).mockClear();
+
+    renderHome(<HomePage />, { projects: PROJECTS, status: 'rejected' });
+
+    const props = vi.mocked(MyWork).mock.calls[0]?.[0];
+    expect(props?.content).toHaveLength(PROJECTS.length);
+    expect(props?.status).toBe('rejected');
+    expect(typeof props?.onRetry).toBe('function');
+  });
+
+  it('maps the getProjects query status into the MyWork status prop', () => {
+    vi.mocked(MyWork).mockClear();
+    renderHome(<HomePage />, { status: 'pending' });
+    expect(vi.mocked(MyWork).mock.calls[0]?.[0]?.status).toBe('pending');
+
+    vi.mocked(MyWork).mockClear();
+    renderHome(<HomePage />, { status: 'uninitialized' });
+    expect(vi.mocked(MyWork).mock.calls[0]?.[0]?.status).toBe('uninitialized');
+  });
+
+  it('retry initiates getProjects with forceRefetch and public subscription options', () => {
+    vi.mocked(MyWork).mockClear();
+    apiMocks.initiate.mockClear();
+
+    renderHome(<HomePage />, { projects: [], status: 'rejected' });
+
+    const props = vi.mocked(MyWork).mock.calls[0]?.[0];
+    props?.onRetry?.();
+
+    expect(apiMocks.initiate).toHaveBeenCalledWith(undefined, {
+      forceRefetch: true,
+      subscriptionOptions: PUBLIC_QUERY_SUBSCRIPTION_OPTIONS,
+    });
   });
 });
 
@@ -208,7 +317,7 @@ describe('HomePage: Skills content wiring (WU-4)', () => {
     ]);
     vi.mocked(Skills).mockClear(); // drop calls from the tests above
 
-    render(renderHome(<HomePage />));
+    renderHome(<HomePage />);
 
     const calls = vi.mocked(Skills).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
@@ -219,7 +328,7 @@ describe('HomePage: Skills content wiring (WU-4)', () => {
     removeSkills();
     vi.mocked(Skills).mockClear();
 
-    render(renderHome(<HomePage />));
+    renderHome(<HomePage />);
 
     const calls = vi.mocked(Skills).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
@@ -235,7 +344,7 @@ describe('HomePage: Skills content wiring (WU-4)', () => {
 // so read the index of the LAST call per spy.
 describe('HomePage: recruiter section order (§8)', () => {
   it('renders the five content blocks in the canonical order', () => {
-    render(renderHome(<HomePage />));
+    renderHome(<HomePage />);
 
     const lastCallOrder = (mock: { mock: { calls: unknown[]; invocationCallOrder: number[] } }) =>
       mock.mock.invocationCallOrder[mock.mock.calls.length - 1] as number;
@@ -263,7 +372,7 @@ describe('HomePage: WorkHistory store read-path (WU-4)', () => {
     persistJobs(createJobsSeed().slice(0, 2));
     vi.mocked(WorkHistory).mockClear();
 
-    render(renderHome(<HomePage />));
+    renderHome(<HomePage />);
 
     const calls = vi.mocked(WorkHistory).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
@@ -275,7 +384,7 @@ describe('HomePage: WorkHistory store read-path (WU-4)', () => {
     persistJobs([]);
     vi.mocked(WorkHistory).mockClear();
 
-    render(renderHome(<HomePage />));
+    renderHome(<HomePage />);
 
     const calls = vi.mocked(WorkHistory).mock.calls;
     const content = calls[calls.length - 1]?.[0]?.content;
@@ -286,7 +395,7 @@ describe('HomePage: WorkHistory store read-path (WU-4)', () => {
     localStorage.setItem('resume.jobs', '{broken');
     vi.mocked(WorkHistory).mockClear();
 
-    render(renderHome(<HomePage />));
+    renderHome(<HomePage />);
 
     const calls = vi.mocked(WorkHistory).mock.calls;
     const content = calls[calls.length - 1]?.[0]?.content;

@@ -1,18 +1,21 @@
 // ============================================
-// ProjectCard tests (mywork-detail-table WU-1, SPEC R-1..R-4)
+// ProjectCard tests (mywork-detail-table WU-1, E2 §4.2)
 // ============================================
 //
 // RED-first contract: default collapsed (caption outside the Card, no
 // table in the DOM), expand/collapse ARA roundtrip (stable contentId,
 // aria-controls ONLY on the collapse button), the read-only detail
 // table (scalar rows + data-gated optional rows), header badges, and
-// the header action callbacks. Pure props component — no redux/toast
-// mocks: ProjectCard never dispatches (persist-THEN-dispatch lives in
-// MyWorkEditorList, R-3).
+// the header action callbacks. E2 §4.2: row actions dispatch the
+// `updateProject` mutation with a partial body (id rides the arg, never
+// the body; an empty image is omitted), RFC 7807 failures surface in an
+// alert + error toast and log the `x-request-id`, unsafe links render
+// as plain text and media keys preview through `mediaUrl`.
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '@/entities/Project';
+import { MEDIA_BASE } from '@/shared/lib/media';
 import { ProjectCard } from './ProjectCard';
 
 // Deterministic labels: t(key) => key — assertions target raw i18n keys.
@@ -29,27 +32,73 @@ vi.mock('@/shared/lib/i18n/hooks', () => ({
   }),
 }));
 
-// Redux/persist/toast seam for the field-action handlers (rev.3 WU-4) —
-// JobCard parity: the card dispatches metric/clear actions itself.
-const { holder, dispatched, persistMock, addToastMock } = vi.hoisted(() => ({
-  holder: { projects: [] as Project[] },
-  dispatched: [] as Array<{ type: string; payload: unknown }>,
-  persistMock: vi.fn((_projects: Project[]) => true),
+// E2 §4.2 mutation seam: the card dispatches `updateProject.initiate` with
+// `{ id, body }`; the id travels in the arg, never in the body.
+const { updateCalls, requestState, addToastMock } = vi.hoisted(() => ({
+  updateCalls: [] as Array<{ id: string; body: Record<string, unknown> }>,
+  requestState: { error: null as unknown },
   addToastMock: vi.fn(),
 }));
 
-vi.mock('react-redux', () => ({
-  useDispatch: () => (action: { type: string; payload: unknown }) => dispatched.push(action),
-  useSelector: (selector: (state: unknown) => unknown) => selector({ myWork: holder.projects }),
-}));
+const okResult = (value: unknown) => {
+  const promise = Promise.resolve(value);
+  return Object.assign(promise, { unwrap: () => promise });
+};
 
-vi.mock('../../model/services/storage', () => ({
-  persistProjects: (projects: Project[]) => persistMock(projects),
+const errorResult = (error: unknown) => {
+  const promise = Promise.reject(error);
+  return Object.assign(promise, { unwrap: () => promise });
+};
+
+vi.mock('@/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api')>();
+  return {
+    ...actual,
+    apiSlice: {
+      ...actual.apiSlice,
+      endpoints: {
+        ...actual.apiSlice.endpoints,
+        updateProject: {
+          ...actual.apiSlice.endpoints.updateProject,
+          initiate: ((arg: { id: string; body: Record<string, unknown> }) => {
+            updateCalls.push(arg);
+            const result =
+              requestState.error !== null ? errorResult(requestState.error) : okResult({});
+            return () => result;
+          }) as unknown as typeof actual.apiSlice.endpoints.updateProject.initiate,
+        },
+      },
+    },
+  };
+});
+
+vi.mock('react-redux', () => ({
+  useDispatch:
+    () =>
+    (action: unknown): unknown =>
+      typeof action === 'function' ? (action as () => unknown)() : action,
+  useSelector: (selector: (state: unknown) => unknown) => selector({ myWork: [] }),
 }));
 
 vi.mock('@/shared/lib/contexts/ToastContext', () => ({
   useToast: () => ({ addToast: addToastMock }),
 }));
+
+/** RFC 7807 error carrying a real Response with x-request-id (log contract). */
+const problemError = (requestId = 'req-card-1') => ({
+  status: 409,
+  data: {
+    title: 'Conflict',
+    detail: 'Project was changed elsewhere',
+    status: 409,
+  },
+  meta: {
+    response: new Response(null, {
+      status: 409,
+      headers: { 'x-request-id': requestId },
+    }),
+  },
+});
 
 const makeProject = (patch: Partial<Project> = {}): Project => ({
   id: 'p1',
@@ -290,12 +339,13 @@ describe('ProjectCard', () => {
 // ---- rev.3 (mywork-field-actions): per-row actions in the detail table ----
 
 describe('ProjectCard field actions (rev.3)', () => {
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
   beforeEach(() => {
-    holder.projects = [PROJECT];
-    dispatched.length = 0;
-    persistMock.mockClear();
-    persistMock.mockImplementation(() => true);
+    updateCalls.length = 0;
+    requestState.error = null;
     addToastMock.mockClear();
+    consoleError.mockClear();
   });
 
   const actionsCell = (rowKey: string) =>
@@ -303,6 +353,16 @@ describe('ProjectCard field actions (rev.3)', () => {
 
   const metricActionsCell = (index: number) =>
     document.querySelector(`[data-testid="project-metric-actions-p1-${index}"]`);
+
+  const clearButton = (rowKey: string) =>
+    within(actionsCell(rowKey) as HTMLElement).getByRole('button', {
+      name: 'adminMyWorkClearField',
+    });
+
+  const lastBody = (): Record<string, unknown> => {
+    const call = updateCalls[updateCalls.length - 1];
+    return call?.body ?? {};
+  };
 
   it('scalar rows carry a Pencil wired to onEditField with the row key', () => {
     const onEditField = vi.fn();
@@ -371,80 +431,57 @@ describe('ProjectCard field actions (rev.3)', () => {
     }
   });
 
-  it('clearing title persists { title: "" } FIRST, then dispatches the same patch (§3)', () => {
+  it('clearing title initiates updateProject with { title: "" } and the id in the arg (§4.2)', async () => {
     renderCard();
     expandCard();
 
-    fireEvent.click(
-      within(actionsCell('title') as HTMLElement).getByRole('button', {
-        name: 'adminMyWorkClearField',
-      })
-    );
+    fireEvent.click(clearButton('title'));
 
-    expect(persistMock).toHaveBeenCalledTimes(1);
-    const persisted = persistMock.mock.calls[0]?.[0] as Project[];
-    expect(persisted[0]?.title).toBe('');
-    expect(dispatched).toHaveLength(1);
-    const payload = dispatched[0]?.payload as { id: string; patch: { title: string } };
-    expect(payload.id).toBe('p1');
-    expect(payload.patch.title).toBe('');
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    expect(updateCalls[0]).toEqual({ id: 'p1', body: { title: '' } });
+    expect(updateCalls[0]?.body).not.toHaveProperty('id');
   });
 
-  it('clearing category persists { category: undefined } (key present, value gone)', () => {
+  it('clearing category sends the key present with an undefined value', async () => {
     renderCard();
     expandCard();
 
-    fireEvent.click(
-      within(actionsCell('category') as HTMLElement).getByRole('button', {
-        name: 'adminMyWorkClearField',
-      })
-    );
+    fireEvent.click(clearButton('category'));
 
-    const persisted = persistMock.mock.calls[0]?.[0] as Project[];
-    expect(persisted[0]).toHaveProperty('category', undefined);
-    const payload = dispatched[0]?.payload as { patch: { category?: string } };
-    expect(payload.patch).toHaveProperty('category', undefined);
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    const body = lastBody();
+    expect(Object.keys(body)).toEqual(['category']);
+    expect(body).toHaveProperty('category', undefined);
   });
 
-  it('clearing image persists { image: "" } (rev.4 — "" is in the schema union)', () => {
+  // sanitizeProjectUpdateDto (model/lib/projectRequests.ts) DELETES an empty
+  // image before the request — the body is `{}`, not `{ image: '' }`.
+  it('clearing image omits the empty image from the request body (sanitizer)', async () => {
     renderCard();
     expandCard();
 
-    fireEvent.click(
-      within(actionsCell('image') as HTMLElement).getByRole('button', {
-        name: 'adminMyWorkClearField',
-      })
-    );
+    fireEvent.click(clearButton('image'));
 
-    const persisted = persistMock.mock.calls[0]?.[0] as Project[];
-    expect(persisted[0]?.image).toBe('');
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    const body = lastBody();
+    expect(body).not.toHaveProperty('image');
+    expect(Object.keys(body)).toHaveLength(0);
   });
 
-  it('clearing description persists both locales empty; techIcons persists []', () => {
+  it('clearing description empties both locales; techIcons sends []', async () => {
     renderCard();
     expandCard();
 
-    fireEvent.click(
-      within(actionsCell('description') as HTMLElement).getByRole('button', {
-        name: 'adminMyWorkClearField',
-      })
-    );
-    const payload = dispatched[0]?.payload as {
-      patch: { description: { en: string; ru: string } };
-    };
-    expect(payload.patch.description).toEqual({ en: '', ru: '' });
+    fireEvent.click(clearButton('description'));
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    expect(lastBody()).toEqual({ description: { en: '', ru: '' } });
 
-    fireEvent.click(
-      within(actionsCell('techIcons') as HTMLElement).getByRole('button', {
-        name: 'adminMyWorkClearField',
-      })
-    );
-    const techPayload = dispatched[1]?.payload as { patch: { techIcons: string[] } };
-    expect(techPayload.patch.techIcons).toEqual([]);
+    fireEvent.click(clearButton('techIcons'));
+    await waitFor(() => expect(updateCalls).toHaveLength(2));
+    expect(lastBody()).toEqual({ techIcons: [] });
   });
 
   it('honest-data: cleared title/category/status rows vanish from the table', () => {
-    holder.projects = [{ ...PROJECT, title: '', category: undefined, status: undefined }];
     renderCard({ ...PROJECT, title: '', category: undefined, status: undefined });
     expandCard('');
 
@@ -462,41 +499,36 @@ describe('ProjectCard field actions (rev.3)', () => {
     expect(within(screen.getByRole('heading', { level: 3 })).queryByText('completed')).toBeNull();
   });
 
-  it('clearing link persists { link: null } FIRST, then dispatches the same patch (§3)', () => {
+  it('clearing link initiates updateProject with { link: null }', async () => {
     renderCard();
     expandCard();
 
-    fireEvent.click(
-      within(actionsCell('link') as HTMLElement).getByRole('button', {
-        name: 'adminMyWorkClearField',
-      })
-    );
+    fireEvent.click(clearButton('link'));
 
-    expect(persistMock).toHaveBeenCalledTimes(1);
-    const persisted = persistMock.mock.calls[0]?.[0] as Project[];
-    expect(persisted[0]?.link).toBeNull();
-    expect(typeof persisted[0]?.updatedAt).toBe('string');
-    expect(dispatched).toHaveLength(1);
-    const payload = dispatched[0]?.payload as { id: string; patch: { link: null } };
-    expect(payload.id).toBe('p1');
-    expect(payload.patch.link).toBeNull();
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    expect(updateCalls[0]).toEqual({ id: 'p1', body: { link: null } });
   });
 
-  it('persist failure keeps the store untouched and toasts projectSaveError', () => {
-    persistMock.mockImplementation(() => false);
+  it('RFC 7807 failure: alert + error toast + console log with x-request-id (§4.2)', async () => {
+    requestState.error = problemError('req-card-1');
     renderCard();
     expandCard();
 
-    fireEvent.click(
-      within(actionsCell('year') as HTMLElement).getByRole('button', {
-        name: 'adminMyWorkClearField',
+    fireEvent.click(clearButton('year'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Conflict: Project was changed elsewhere (409)'
+    );
+    await waitFor(() =>
+      expect(addToastMock).toHaveBeenCalledWith({
+        message: 'projectSaveError',
+        type: 'error',
       })
     );
-
-    expect(dispatched).toHaveLength(0);
-    expect(addToastMock).toHaveBeenCalledWith({
-      message: 'projectSaveError',
-      type: 'error',
+    // Request id carves the server-side correlation trail.
+    expect(consoleError).toHaveBeenCalledWith('[AdminMyWork] project row update failed', {
+      status: 409,
+      requestId: 'req-card-1',
     });
   });
 
@@ -509,22 +541,6 @@ describe('ProjectCard field actions (rev.3)', () => {
     expect(within(first).getByRole('button', { name: 'adminMyWorkMetricUp' })).toBeDisabled();
     expect(within(first).getByRole('button', { name: 'adminMyWorkMetricDown' })).toBeEnabled();
     expect(within(second).getByRole('button', { name: 'adminMyWorkMetricDown' })).toBeDisabled();
-  });
-
-  it('a single metric CAN be removed (rev.4 — metrics is optional)', () => {
-    holder.projects = [{ ...PROJECT, metrics: ['Only'] }];
-    renderCard({ ...PROJECT, metrics: ['Only'] });
-    expandCard();
-
-    const remove = within(metricActionsCell(0) as HTMLElement).getByRole('button', {
-      name: 'adminMyWorkRemoveMetric',
-    });
-    expect(remove).toBeEnabled();
-    fireEvent.click(remove);
-
-    // Last metric removed → metrics becomes undefined (removeMetric parity).
-    const persisted = persistMock.mock.calls[0]?.[0] as Project[];
-    expect(persisted[0]).toHaveProperty('metrics', undefined);
   });
 
   it('metric pencil opens the field modal with the indexed key', () => {
@@ -540,7 +556,7 @@ describe('ProjectCard field actions (rev.3)', () => {
     expect(onEditField).toHaveBeenCalledWith(PROJECT, 'metric-1');
   });
 
-  it('move metric down swaps entries through the persist pipeline', () => {
+  it('move metric down swaps entries before dispatching the patch', async () => {
     renderCard();
     expandCard();
 
@@ -550,13 +566,11 @@ describe('ProjectCard field actions (rev.3)', () => {
       })
     );
 
-    const persisted = persistMock.mock.calls[0]?.[0] as Project[];
-    expect(persisted[0]?.metrics).toEqual(['p95 120ms', '1M+ users']);
-    const payload = dispatched[0]?.payload as { patch: { metrics: string[] } };
-    expect(payload.patch.metrics).toEqual(['p95 120ms', '1M+ users']);
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    expect(updateCalls[0]).toEqual({ id: 'p1', body: { metrics: ['p95 120ms', '1M+ users'] } });
   });
 
-  it('remove metric drops the entry', () => {
+  it('remove metric drops the entry', async () => {
     renderCard();
     expandCard();
 
@@ -566,12 +580,11 @@ describe('ProjectCard field actions (rev.3)', () => {
       })
     );
 
-    const persisted = persistMock.mock.calls[0]?.[0] as Project[];
-    expect(persisted[0]?.metrics).toEqual(['p95 120ms']);
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    expect(updateCalls[0]).toEqual({ id: 'p1', body: { metrics: ['p95 120ms'] } });
   });
 
-  it('the last remaining metric CAN be removed (rev.4 — persists metrics: undefined)', () => {
-    holder.projects = [{ ...PROJECT, metrics: ['Only'] }];
+  it('removing the LAST metric sends metrics: undefined (rev.4 — metrics is optional)', async () => {
     renderCard({ ...PROJECT, metrics: ['Only'] });
     expandCard();
 
@@ -581,7 +594,40 @@ describe('ProjectCard field actions (rev.3)', () => {
       })
     );
 
-    const persisted = persistMock.mock.calls[0]?.[0] as Project[];
-    expect(persisted[0]).toHaveProperty('metrics', undefined);
+    await waitFor(() => expect(updateCalls).toHaveLength(1));
+    const body = lastBody();
+    expect(Object.keys(body)).toEqual(['metrics']);
+    expect(body).toHaveProperty('metrics', undefined);
+  });
+
+  it('renders safe https links as anchors', () => {
+    renderCard();
+    expandCard();
+
+    const link = screen.getByRole('link', { name: /shop\.example/ });
+    expect(link).toHaveAttribute('href', 'https://shop.example');
+  });
+
+  it('never renders an anchor for an unsafe javascript: link (safe-link contract)', () => {
+    // Built at runtime so the linter's no-script-url rule does not fire on a
+    // fixture string (same pattern as adapters.test.ts).
+    const scriptUrl = ['javascript', 'alert(1)'].join(':');
+    renderCard(makeProject({ link: scriptUrl }));
+    expandCard();
+
+    expect(screen.queryByRole('link')).toBeNull();
+    // The raw value still renders as plain text (honest data).
+    expect(screen.getByText(scriptUrl)).toBeInTheDocument();
+  });
+
+  it('previews a media key through mediaUrl in the image row', () => {
+    const key = '123e4567-e89b-12d3-a456-426614174000.webp';
+    renderCard(makeProject({ image: key }));
+    expandCard();
+
+    const expected = `${MEDIA_BASE}/${key}`;
+    const img = document.querySelector<HTMLImageElement>(`img[src="${expected}"]`);
+    expect(img).not.toBeNull();
+    expect(screen.getByText(key)).toBeInTheDocument();
   });
 });

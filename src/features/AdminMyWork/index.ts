@@ -8,19 +8,14 @@
 // HomePage (Design C).
 //
 // admin-mywork-refactor WU-6 (SPEC R-7): the barrel keeps ONLY symbols
-// with a production consumer — `AdminMyWorkPage` (list, form, selector)
-// — plus `removeProjects`/`myWorkReducer`. `removeProjects` stays
-// because `fsd-imports/tests-public-api-only` forces HomePage.test to
-// consume it through the barrel (a cross-slice deep import from a test
-// is an ESLint error; AdminJobs has the same shape). The slice itself
-// is deep-imported by `storeReducers.ts` (resume-lazy-rhf-chunk: this
-// barrel — and the form/RHF code behind it — is instantiated only by
-// the lazy /admin/mywork route).
+// with a production consumer — `AdminMyWorkPage` (list, form, selector).
+// The slice itself is deep-imported by `storeReducers.ts`
+// (resume-lazy-rhf-chunk: this barrel — and the form/RHF code behind it —
+// is instantiated only by the lazy /admin/mywork route).
 //
 // `src/features/AdminMyWork/index.test.ts` pins the live set.
 
 export { selectAllProjects } from './model/selectors/selectors';
-export { removeProjects } from './model/services/storage';
 export { myWorkReducer } from './model/slices/myWorkSlice';
 export type { MyWorkRootState, ProjectUpdatePatch } from './model/types/types';
 

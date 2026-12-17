@@ -1,0 +1,1 @@
+export { PublicContentBootstrap } from './PublicContentBootstrap';

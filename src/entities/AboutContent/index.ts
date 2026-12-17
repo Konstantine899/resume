@@ -3,6 +3,7 @@
 // ============================================
 
 export type { AboutContent, StatKey } from './model/types/types';
+export { adaptAboutContent } from './lib/adapters';
 export {
   AboutContentEnvelopeSchema,
   AboutContentSchema,
