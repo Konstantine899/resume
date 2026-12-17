@@ -1,0 +1,22 @@
+# Secret-scan allowlist for PR #387 (human-approved 2026-12-18).
+# The four test constants below are fake media-key fixtures (gitleaks
+# generic-api-key false positives). Scope: exact four paths AND a line-level
+# regex match, so a path hit alone never suppresses a real finding.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "PR #387: fake media-key literals in four test files (generic-api-key false positives)"
+condition = "AND"
+regexTarget = "line"
+paths = [
+  '''^src/entities/Technology/lib/adapters\.test\.ts$''',
+  '''^src/entities/Skill/lib/adapters\.test\.ts$''',
+  '''^src/features/AdminMyWork/ui/ProjectCard/ProjectCard\.test\.tsx$''',
+  '''^src/features/AdminMyWork/ui/ProjectForm/ProjectForm\.test\.tsx$''',
+]
+regexes = [
+  '''const UUID_KEY = ''',
+  '''const key = ''',
+  '''const mediaKey = ''',
+]
