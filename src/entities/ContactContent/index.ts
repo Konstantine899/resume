@@ -3,6 +3,7 @@
 // ============================================
 
 export type { ContactContent, ContactSocialLink, FormTextKey, TextKey } from './model/types/types';
+export { adaptContactContent } from './lib/adapters';
 export { CONTACT_EMAIL } from './model/constants';
 export {
   ContactContentEnvelopeSchema,

@@ -17,16 +17,33 @@ import { selectAllProjects } from '@/features/AdminMyWork/model/selectors/select
 // Skills CRUD WU-4: deep import, pages is the only layer that reads the
 // adminSkills slice — the vitrina stays store-free (Design C / R-5).
 import { selectSkillsData } from '@/features/AdminSkills/model/selectors/selectors';
+import { apiSlice, PUBLIC_QUERY_SUBSCRIPTION_OPTIONS } from '@/shared/api';
 import { About } from '@/features/About';
 import { Contact } from '@/features/Contact';
-import { MyWork } from '@/features/MyWork';
+import { MyWork, type MyWorkStatus } from '@/features/MyWork';
 import { Skills } from '@/features/Skills';
 import { WorkHistory } from '@/features/WorkHistory';
 import { Nav } from '@/widgets/Nav';
 import { Link } from '@/shared/ui/Link';
-import React from 'react';
-import { useSelector } from 'react-redux';
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
+import React, { useCallback } from 'react';
+import { useDispatch, useSelector } from 'react-redux';
 import styles from './HomePage.module.scss';
+
+type ProjectsQueryState = { status?: string; error?: unknown };
+
+type ApiRootState = Parameters<ReturnType<typeof apiSlice.endpoints.getProjects.select>>[0];
+
+const selectProjectsQuery = (state: unknown): ProjectsQueryState =>
+  apiSlice.endpoints.getProjects.select()(state as ApiRootState) as ProjectsQueryState;
+
+const toMyWorkStatus = (status: string | undefined): MyWorkStatus | undefined =>
+  status === 'uninitialized' ||
+  status === 'pending' ||
+  status === 'fulfilled' ||
+  status === 'rejected'
+    ? status
+    : undefined;
 
 /**
  * Home Page Component
@@ -40,8 +57,19 @@ export const HomePage: React.FC = () => {
   const aboutContent = useSelector(selectAboutContent);
   const contactContent = useSelector(selectContactContent);
   // MyWork pagination (spec src/features/MyWork, owner 2026-10-08): pages
-  // reads the slice, MyWork stays store-free and receives ALL projects.
+  // reads the read model, MyWork stays store-free and receives ALL projects.
   const allProjects = useSelector(selectAllProjects);
+  // E2 §4.2: the endpoint query state drives loading/error/retry.
+  const projectsQuery = useSelector((state: unknown) => selectProjectsQuery(state));
+  const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
+  const handleProjectsRetry = useCallback(() => {
+    void dispatch(
+      apiSlice.endpoints.getProjects.initiate(undefined, {
+        forceRefetch: true,
+        subscriptionOptions: PUBLIC_QUERY_SUBSCRIPTION_OPTIONS,
+      })
+    );
+  }, [dispatch]);
   // Skills CRUD WU-4 (Design C): pages reads the adminSkills slice; the
   // Skills vitrina falls back to the entity seed without a Provider.
   const skillsContent = useSelector(selectSkillsData);
@@ -81,7 +109,11 @@ export const HomePage: React.FC = () => {
         <main id="main-content" className={styles.mainContent}>
           <About content={aboutContent} technologies={technologies} />
           <Skills content={skillsContent} technologyCatalog={technologies} />
-          <MyWork content={allProjects} />
+          <MyWork
+            content={allProjects}
+            status={toMyWorkStatus(projectsQuery.status)}
+            onRetry={handleProjectsRetry}
+          />
           <WorkHistory content={jobsContent} />
           <Contact content={contactContent} />
         </main>

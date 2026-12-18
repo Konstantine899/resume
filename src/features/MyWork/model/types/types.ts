@@ -4,14 +4,20 @@
 
 import { Project } from '@/entities/Project';
 
+export type MyWorkStatus = 'uninitialized' | 'pending' | 'fulfilled' | 'rejected';
+
 export interface MyWorkProps {
   className?: string;
   /**
-   * WU-3 (Design C): the vitrina never touches the store — HomePage passes
-   * the featured projects from `selectFeaturedProjects`. Without the prop
+   * Design C: the vitrina never touches the store — HomePage passes the
+   * projects it read from the read model. Without `content` AND `status`
    * it falls back to the entity seed, so bare renders stay store-free.
    */
   content?: Project[];
+  /** E2 §4.2: query state drives first-load skeleton and error states. */
+  status?: MyWorkStatus;
+  /** Retry callback for the error state (pages dispatches the query again). */
+  onRetry?: () => void;
   onProjectClick?: (projectId: string) => void;
   'data-testid'?: string;
 }

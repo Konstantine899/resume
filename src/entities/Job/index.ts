@@ -17,6 +17,9 @@ export type {
 // Constants
 export { EMPLOYMENT_TYPES, JOB_LEVELS, JOBS } from './model/constants/constants';
 
+// Adapters (public DTO ↔ domain / admin write DTOs)
+export { adaptJob, toJobCreateDto, toJobUpdateDto } from './lib/adapters';
+
 // Utils
 export {
   applyJobFilters,

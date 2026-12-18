@@ -30,10 +30,13 @@
 // - ARA roundtrip: aria-controls ONLY on the collapse button (the
 //   content div is unmounted when collapsed — dangling idref fails axe).
 
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
 import type { Project, ProjectStatus } from '@/entities/Project';
+import { toSafeProjectLink } from '@/entities/Project';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
+import { apiSlice } from '@/shared/api';
 import type { BadgeVariant } from '@/shared/ui/Badge';
 import { Badge } from '@/shared/ui/Badge';
 import { IconButton } from '@/shared/ui/Button';
@@ -41,18 +44,21 @@ import { Card } from '@/shared/ui/Card';
 import { Heading } from '@/shared/ui/Heading';
 import { Icon } from '@/shared/ui/Icon';
 import { Link } from '@/shared/ui/Link';
+import { Paragraph } from '@/shared/ui/Paragraph';
 import type { Column } from '@/shared/ui/Table';
 import { Table } from '@/shared/ui/Table';
 import { Tooltip } from '@/shared/ui/Tooltip';
 import { ArrowDown, ArrowUp, Minus, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
-import { selectAllProjects } from '../../model/selectors/selectors';
+import { useDispatch } from 'react-redux';
 import { resolveTechIcons } from '@/entities/Technology';
 import { mediaUrl } from '@/shared/lib/media';
-import { persistProjects } from '../../model/services/storage';
-import { updateProject } from '../../model/slices/myWorkSlice';
+import {
+  logProjectRequestFailure,
+  projectProblemMessage,
+  sanitizeProjectUpdateDto,
+} from '../../model/lib/projectRequests';
 import type { ProjectUpdatePatch } from '../../model/types/types';
 import type { EditProjectField } from '../ProjectForm/lib/fieldSchemas';
 import styles from './ProjectCard.module.scss';
@@ -126,25 +132,29 @@ export function ProjectCard({
 }: ProjectCardProps): React.JSX.Element {
   const { t } = useLanguage();
   const [isCollapsed, setIsCollapsed] = useState(true);
-  const projects = useSelector(selectAllProjects);
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { addToast } = useToast();
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  /** §3 order: persist the FULL next array first, dispatch on success. */
-  const applyPatch = (patch: Omit<ProjectUpdatePatch, 'updatedAt'>): void => {
-    const stamped = { ...patch, updatedAt: new Date().toISOString() };
-    const next = projects.map((entry) =>
-      entry.id === project.id ? { ...entry, ...stamped } : entry
-    );
-    if (!persistProjects(next)) {
-      addToast({ message: t('projectSaveError'), type: 'error' });
-      return;
-    }
-    dispatch(updateProject({ id: project.id, patch: stamped }));
+  /** E2 §4.2: partial update through the mutation; id rides the URL. */
+  const applyPatch = (patch: ProjectUpdatePatch): void => {
+    setActionError(null);
+    void (async () => {
+      try {
+        const body = sanitizeProjectUpdateDto(patch);
+        await dispatch(
+          apiSlice.endpoints.updateProject.initiate({ id: project.id, body })
+        ).unwrap();
+      } catch (error) {
+        logProjectRequestFailure('project row update', error);
+        setActionError(projectProblemMessage(error, t('projectSaveError')));
+        addToast({ message: t('projectSaveError'), type: 'error' });
+      }
+    })();
   };
 
   const clearField = (field: EditProjectField): void => {
-    applyPatch({ [field]: CLEAR_VALUES[field] } as Omit<ProjectUpdatePatch, 'updatedAt'>);
+    applyPatch({ [field]: CLEAR_VALUES[field] } as ProjectUpdatePatch);
   };
 
   const moveMetric = (index: number, delta: -1 | 1): void => {
@@ -221,13 +231,16 @@ export function ProjectCard({
     });
   }
   if (project.link) {
+    const safeHref = toSafeProjectLink(project.link);
     rows.push({
       key: 'link',
       label: t('projectFieldLink'),
-      value: (
-        <Link href={project.link} variant="ghost" external>
+      value: safeHref ? (
+        <Link href={safeHref} variant="ghost" external>
           {project.link}
         </Link>
+      ) : (
+        project.link
       ),
       fieldKey: 'link',
     });
@@ -302,7 +315,11 @@ export function ProjectCard({
     rows.push({
       key: 'image',
       label: t('projectFieldImage'),
-      value: project.image,
+      value: (
+        <span>
+          <img src={mediaUrl(project.image)} alt="" width={24} height={24} /> {project.image}
+        </span>
+      ),
       fieldKey: 'image',
     });
   }
@@ -516,6 +533,11 @@ export function ProjectCard({
               </div>
             </div>
             <div className={styles.blockContent} id={contentId}>
+              {actionError ? (
+                <Paragraph asChild theme="error" size="s">
+                  <span role="alert">{actionError}</span>
+                </Paragraph>
+              ) : null}
               <Table
                 caption={t('adminMyWorkTitle')}
                 columns={columns}

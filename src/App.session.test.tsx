@@ -28,6 +28,7 @@ const h = vi.hoisted(() => ({
   initiate: vi.fn(),
   bootstrapSession: vi.fn(),
   updateAboutContent: vi.fn(),
+  publicInitiate: vi.fn(),
   dispatch: vi.fn(),
   setTheme: vi.fn(),
   setLanguage: vi.fn(),
@@ -49,6 +50,7 @@ vi.mock(
     ({
       useDispatch: () => h.dispatch,
       useSelector: () => h.user.current,
+      useStore: () => ({ getState: () => ({}) }),
     }) as unknown as typeof import('react-redux')
 );
 
@@ -56,7 +58,15 @@ vi.mock('@/pages/AppRouter', () => ({ AppRouter: () => null }));
 
 vi.mock('@/shared/api/apiSlice', () => {
   const unwrap = async () => ({});
+  const publicQuery = {
+    select: () => () => ({ status: 'uninitialized' }),
+    initiate: () => h.publicInitiate(),
+  };
   return {
+    PUBLIC_QUERY_SUBSCRIPTION_OPTIONS: {
+      refetchOnFocus: true,
+      refetchOnReconnect: true,
+    },
     apiSlice: {
       reducer: (state: unknown = {}) => state,
       middleware: () => (next: (action: unknown) => unknown) => next,
@@ -64,6 +74,13 @@ vi.mock('@/shared/api/apiSlice', () => {
         getAboutContent: { initiate: h.initiate },
         refresh: { initiate: () => ({ unwrap }) },
         me: { initiate: () => ({ unwrap }) },
+        getPublicAbout: publicQuery,
+        getProjects: publicQuery,
+        getSkills: publicQuery,
+        getJobs: publicQuery,
+        getTechnologies: publicQuery,
+        getContactContent: publicQuery,
+        getPublicSiteSettings: publicQuery,
       },
     },
     baseQuery: vi.fn(),
@@ -141,6 +158,7 @@ beforeEach(() => {
   h.dispatch.mockReset().mockImplementation((action: unknown) => action);
   h.setTheme.mockReset();
   h.setLanguage.mockReset();
+  h.publicInitiate.mockReset().mockImplementation(() => ({ unsubscribe: vi.fn() }));
   h.user.current = null;
   h.initiate.mockImplementation(() => ({ unwrap: async () => ABOUT_ROW }));
   vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
@@ -343,6 +361,12 @@ describe('SessionBootstrap — canonical About load', () => {
     await flush();
 
     expect(h.initiate).toHaveBeenCalledTimes(1);
+  });
+
+  it('mounts the public content bootstrap at App level (all routes)', async () => {
+    render(<App />);
+
+    await waitFor(() => expect(h.publicInitiate).toHaveBeenCalledTimes(7));
   });
 
   it('closes the channel and detaches listeners on unmount', async () => {

@@ -16,7 +16,10 @@ const handleIconError = (event: React.SyntheticEvent<HTMLImageElement, Event>) =
   const img = event.currentTarget;
   if (img.getAttribute('src') === ICON_FALLBACK) return;
   // eslint-disable-next-line no-console
-  console.warn(`[Skills] Icon failed to load — placeholder rendered`);
+  console.warn(`[Skills] Icon failed to load — placeholder rendered`, {
+    name: img.alt,
+    src: img.getAttribute('src'),
+  });
   img.setAttribute('src', ICON_FALLBACK);
 };
 

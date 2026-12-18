@@ -191,6 +191,91 @@ describe('MyWork: empty state through the content prop (WU-3)', () => {
   });
 });
 
+// E2 §4.2 query states: skeleton, error + retry, empty, seed fallback and
+// background-refetch preservation.
+describe('MyWork: query states (E2 §4.2)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('shows the first-load skeleton when content=[] and status="pending"', () => {
+    render(<MyWork content={[]} status="pending" />);
+
+    expect(screen.getByTestId('my-work-skeleton')).toBeInTheDocument();
+    expect(screen.queryByText('noProjectsYet')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('my-work-error')).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  });
+
+  it('shows the error state and calls onRetry from the retry button', () => {
+    const onRetry = vi.fn();
+    render(<MyWork content={[]} status="rejected" onRetry={onRetry} />);
+
+    expect(screen.getByTestId('my-work-error')).toBeInTheDocument();
+    expect(screen.getByText('myWorkLoadError')).toBeInTheDocument();
+    expect(screen.queryByTestId('my-work-skeleton')).not.toBeInTheDocument();
+    expect(screen.queryByText('noProjectsYet')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'myWorkRetry' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders the EmptyState when content=[] and status="fulfilled"', () => {
+    render(<MyWork content={[]} status="fulfilled" />);
+
+    expect(screen.getByText('noProjectsYet')).toBeInTheDocument();
+    expect(screen.queryByTestId('my-work-skeleton')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('my-work-error')).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+  });
+
+  it('falls back to the seed ONLY when both content and status are undefined', () => {
+    const { unmount } = render(<MyWork />);
+
+    for (const project of PROJECTS.slice(0, 5)) {
+      expect(screen.getByText(project.title)).toBeInTheDocument();
+    }
+    unmount();
+
+    // Explicit status with no content must NOT fall back to the seed.
+    render(<MyWork status="fulfilled" />);
+    expect(screen.getByText('noProjectsYet')).toBeInTheDocument();
+    for (const project of PROJECTS) {
+      expect(screen.queryByText(project.title)).not.toBeInTheDocument();
+    }
+  });
+
+  it('renders loaded cards without skeleton when fulfilled', () => {
+    render(<MyWork content={PROJECTS} status="fulfilled" />);
+
+    for (const project of PROJECTS.slice(0, 5)) {
+      expect(screen.getByText(project.title)).toBeInTheDocument();
+    }
+    expect(screen.queryByTestId('my-work-skeleton')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('my-work-error')).not.toBeInTheDocument();
+  });
+
+  it('preserves loaded cards (no skeleton) while pending', () => {
+    render(<MyWork content={PROJECTS} status="pending" />);
+
+    for (const project of PROJECTS.slice(0, 5)) {
+      expect(screen.getByText(project.title)).toBeInTheDocument();
+    }
+    expect(screen.queryByTestId('my-work-skeleton')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('my-work-error')).not.toBeInTheDocument();
+  });
+
+  it('preserves loaded cards (no skeleton, no error) when a refetch is rejected', () => {
+    render(<MyWork content={PROJECTS} status="rejected" />);
+
+    for (const project of PROJECTS.slice(0, 5)) {
+      expect(screen.getByText(project.title)).toBeInTheDocument();
+    }
+    expect(screen.queryByTestId('my-work-skeleton')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('my-work-error')).not.toBeInTheDocument();
+  });
+});
+
 // technologies-crud D3: moved from the deleted entities/Project/lib/utils.test.ts —
 // the guard spans TWO entities (PROJECTS keys × Technology catalog) and
 // entities→entities is banned, so the vitrina layer is its legal home.

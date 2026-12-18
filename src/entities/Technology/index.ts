@@ -28,5 +28,9 @@ export {
 // Selectors (D4 seed fallback)
 export { selectAllTechnologies, selectTechnologyKeys } from './model/selectors/selectors';
 
+// Adapters (public DTO ↔ domain / admin write DTOs)
+export { adaptTechnology, isTechnologyUrl, toTechnologyUpsertDto } from './lib/adapters';
+export type { TechnologyReadDto } from './lib/adapters';
+
 // Utils
 export { resolveTechIcons } from './lib/utils';

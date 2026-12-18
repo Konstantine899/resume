@@ -16,7 +16,7 @@
 // description locale ≤600 (empty allowed); techIcons 0..20 arbitrary string
 // keys — membership in the live catalog is checked at FEATURE level
 // (technologies-crud D2: entities never import entities);
-// category/status optional; link = null | absolute https:// | internal `/…`;
+// category/status optional; link = null | http(s):// | mailto: | tel:;
 // image = '' (clear) | internal `/…` | absolute http(s):// | base64
 // `data:image/…` ≤512K chars (superset union, plan project-images rev.3);
 // role requires BOTH locales when present; metric ≤40; year 2000…2100.
@@ -31,14 +31,15 @@ import type { Project, ProjectCategory, ProjectStatus } from '../types/types';
 const categoryEnum = z.enum(PROJECT_CATEGORIES as [ProjectCategory, ...ProjectCategory[]]);
 const statusEnum = z.enum(PROJECT_STATUSES as [ProjectStatus, ...ProjectStatus[]]);
 
-/** `null` (no link) | absolute https:// URL | internal app path `/…` (§7). */
+/** `null` (no link) | http(s):// | mailto: | tel: (backend safe protocols). */
 const linkSchema = z.union([
   z.null(),
-  z.url().refine((value) => value.startsWith('https://')),
   z
     .string()
-    .min(2)
-    .refine((value) => value.startsWith('/')),
+    .min(1)
+    .refine((value) => /^(?:https?:\/\/|mailto:|tel:)/i.test(value.trim()), {
+      message: 'Link must use http(s), mailto or tel',
+    }),
 ]);
 
 /**

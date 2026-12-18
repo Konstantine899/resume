@@ -29,7 +29,7 @@ const normalizeMetricRows = (rows: string[]): string[] =>
  * four DOM-side fields are adapted (link, metric rows, year, role).
  */
 export const ProjectFormSchema = ProjectFormDataSchema.extend({
-  /** '' → null, otherwise the shared null | https:// | /… rule. */
+  /** '' → null, otherwise the shared null | http(s) | mailto | tel rule. */
   link: z
     .string()
     .trim()

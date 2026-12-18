@@ -70,7 +70,9 @@ vi.mock('react-redux', async (importOriginal) => {
     useSelector: (selector: (state: typeof holder.state) => unknown) => selector(holder.state),
     useDispatch: () => (action: { type?: string; payload?: string }) => {
       if (action?.type === 'adminJobs/deleteJob' && typeof action.payload === 'string') {
-        holder.state.adminJobs = holder.state.adminJobs.filter((job) => job.id !== action.payload);
+        holder.state = {
+          adminJobs: holder.state.adminJobs.filter((job) => job.id !== action.payload),
+        };
       }
       return action;
     },
@@ -158,7 +160,7 @@ describe('JobsList', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     persistSpy.mockReturnValue(true);
-    holder.state.adminJobs = [OLDER, NEWER, MIDDLE];
+    holder.state = { adminJobs: [OLDER, NEWER, MIDDLE] };
   });
 
   afterEach(() => {
@@ -178,7 +180,7 @@ describe('JobsList', () => {
   });
 
   it('renders ALL cards — pagination is gone with the DataTable (R-4)', () => {
-    holder.state.adminJobs = makeJobs(7);
+    holder.state = { adminJobs: makeJobs(7) };
     renderList();
 
     // 7 > the old DEFAULT_PAGE_SIZE (5): every record is visible, no window.
@@ -234,7 +236,7 @@ describe('JobsList', () => {
   // ---- R-5: EmptyState ----
 
   it('renders the kit EmptyState instead of cards (R-5)', () => {
-    holder.state.adminJobs = [];
+    holder.state = { adminJobs: [] };
     renderList();
 
     const title = screen.getByText('adminJobsEmpty');

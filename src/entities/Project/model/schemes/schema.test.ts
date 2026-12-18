@@ -101,10 +101,13 @@ describe('ProjectSchema', () => {
     expect(ProjectSchema.safeParse({ ...VALID, techIcons: ['react', null] }).success).toBe(false);
   });
 
-  it('accepts an internal link and null, rejects http:// and bare paths', () => {
-    expect(ProjectSchema.safeParse({ ...VALID, link: '/covid19-tracker' }).success).toBe(true);
+  it('accepts null, http(s), mailto and tel links; rejects internal paths and bare values', () => {
     expect(ProjectSchema.safeParse({ ...VALID, link: null }).success).toBe(true);
-    expect(ProjectSchema.safeParse({ ...VALID, link: 'http://example.com' }).success).toBe(false);
+    expect(ProjectSchema.safeParse({ ...VALID, link: 'https://example.com' }).success).toBe(true);
+    expect(ProjectSchema.safeParse({ ...VALID, link: 'http://example.com' }).success).toBe(true);
+    expect(ProjectSchema.safeParse({ ...VALID, link: 'mailto:a@b.c' }).success).toBe(true);
+    expect(ProjectSchema.safeParse({ ...VALID, link: 'tel:+15551234' }).success).toBe(true);
+    expect(ProjectSchema.safeParse({ ...VALID, link: '/covid19-tracker' }).success).toBe(false);
     expect(ProjectSchema.safeParse({ ...VALID, link: 'example.com' }).success).toBe(false);
     expect(ProjectSchema.safeParse({ ...VALID, link: '/' }).success).toBe(false);
   });

@@ -1,12 +1,14 @@
 // ============================================
-// FieldEditForm tests (mywork-field-actions WU-5 — SPEC R-B2/R-B6)
+// FieldEditForm tests (E2 §4.2: field-scoped mutation)
 // ============================================
 //
 // RED-first contract: one field at a time (no foreign inputs leak in),
 // per-field zod from the SHARED lib slices (schemaFor), Save disabled
-// while pristine, persist BEFORE dispatch of a ONE-field partial (§3),
-// persist failure keeps the form open with an error toast, year '' →
-// undefined, metric-N splices the indexed entry.
+// while pristine, ONE-field partial through `updateProject.initiate`
+// ({ id, body }, id travels in the arg — never in the body), no
+// client-stamped timestamps, RFC 7807 failure keeps the form open with an
+// x-request-id log + error toast, year '' → undefined, metric-N splices
+// the indexed entry.
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,9 +16,9 @@ import type { Project } from '@/entities/Project';
 import type { ImageUploadOutcome } from '@/shared/lib/imageUpload';
 import { FieldEditForm } from './FieldEditForm';
 
-const { persistSpy, updateProjectSpy, addToast, holder, uploadMocks } = vi.hoisted(() => ({
-  persistSpy: vi.fn((_projects: unknown[]) => true),
-  updateProjectSpy: vi.fn((payload: unknown) => ({ type: 'myWork/updateProject', payload })),
+const { updateCalls, requestState, addToast, holder, uploadMocks } = vi.hoisted(() => ({
+  updateCalls: [] as unknown[],
+  requestState: { error: null as unknown },
   addToast: vi.fn(),
   holder: { projects: [] as Project[] },
   uploadMocks: {
@@ -27,21 +29,43 @@ const { persistSpy, updateProjectSpy, addToast, holder, uploadMocks } = vi.hoist
   },
 }));
 
-vi.mock('../../model/services/storage', () => ({
-  persistProjects: persistSpy,
-}));
+const okResult = (value: unknown) => {
+  const promise = Promise.resolve(value);
+  return Object.assign(promise, { unwrap: () => promise });
+};
+
+const errorResult = (error: unknown) => {
+  const promise = Promise.reject(error);
+  return Object.assign(promise, { unwrap: () => promise });
+};
+
+vi.mock('@/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api')>();
+  return {
+    ...actual,
+    apiSlice: {
+      ...actual.apiSlice,
+      endpoints: {
+        ...actual.apiSlice.endpoints,
+        updateProject: {
+          ...actual.apiSlice.endpoints.updateProject,
+          initiate: ((arg: unknown) => {
+            updateCalls.push(arg);
+            const result =
+              requestState.error !== null ? errorResult(requestState.error) : okResult({});
+            return () => result;
+          }) as unknown as typeof actual.apiSlice.endpoints.updateProject.initiate,
+        },
+      },
+    },
+  };
+});
 
 // Issue #273: the image field routes through the backend upload seam
 // (`imageUpload.uploadImage`), NOT the retired File-System-Access write.
-// ProjectForm.test.tsx is the reference mock for this boundary.
 vi.mock('@/shared/lib/imageUpload', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/lib/imageUpload')>()),
   uploadImage: uploadMocks.upload,
-}));
-
-vi.mock('../../model/slices/myWorkSlice', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/slices/myWorkSlice')>()),
-  updateProject: updateProjectSpy,
 }));
 
 vi.mock('@/shared/lib/i18n/hooks', () => ({
@@ -54,7 +78,8 @@ vi.mock('@/shared/lib/i18n/hooks', () => ({
   }),
 }));
 
-vi.mock('@/shared/lib/contexts/ToastContext', () => ({
+vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/lib/contexts/ToastContext')>()),
   useToast: () => ({ addToast, removeToast: vi.fn() }),
 }));
 
@@ -64,7 +89,8 @@ vi.mock('react-redux', async (importOriginal) => {
     ...actual,
     useSelector: (selector: (state: { myWork: Project[] }) => unknown) =>
       selector({ myWork: holder.projects }),
-    useDispatch: () => (action: unknown) => action,
+    useDispatch: () => (action: unknown) =>
+      typeof action === 'function' ? (action as () => unknown)() : action,
   };
 });
 
@@ -83,6 +109,24 @@ const PROJECT: Project = {
   year: 2024,
 };
 
+const updateArgs = () => updateCalls as Array<{ id: string; body: Record<string, unknown> }>;
+
+/** RFC 7807 error carrying a real Response with x-request-id (log contract). */
+const problemError = (requestId = 'req-field-1') => ({
+  status: 409,
+  data: {
+    title: 'Conflict',
+    detail: 'Project was changed elsewhere',
+    status: 409,
+  },
+  meta: {
+    response: new Response(null, {
+      status: 409,
+      headers: { 'x-request-id': requestId },
+    }),
+  },
+});
+
 /** jsdom never decodes images or rasterises canvas — minimal stand-ins. */
 class FakeUploadImage {
   onload: (() => void) | null = null;
@@ -97,9 +141,8 @@ class FakeUploadImage {
 describe('FieldEditForm (mywork)', () => {
   beforeEach(() => {
     holder.projects = [PROJECT];
-    persistSpy.mockClear();
-    persistSpy.mockImplementation(() => true);
-    updateProjectSpy.mockClear();
+    updateCalls.length = 0;
+    requestState.error = null;
     addToast.mockClear();
     // FileUpload pipeline stubs (jsdom has neither decoding nor canvas).
     vi.stubGlobal('Image', FakeUploadImage);
@@ -134,7 +177,7 @@ describe('FieldEditForm (mywork)', () => {
 
   afterEach(() => {
     // Restore the canvas spies and unstub globals so they never leak into
-    // the next test (standalone vi.fn mocks like persistSpy are unaffected).
+    // the next test.
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -152,8 +195,6 @@ describe('FieldEditForm (mywork)', () => {
 
   /** Drive the FileUpload pipeline against the mocked backend upload. */
   const uploadImageFile = async (fileName = 'photo.png') => {
-    // Await a NEW upload call — a plain toHaveBeenCalled() passes instantly on
-    // the second upload (the first call is still recorded).
     const uploadsBefore = uploadMocks.upload.mock.calls.length;
     fireEvent.change(fileInput(), {
       target: { files: [new File(['x'], fileName, { type: 'image/png' })] },
@@ -175,7 +216,7 @@ describe('FieldEditForm (mywork)', () => {
     expect(screen.getByRole('button', { name: 'projectSave' })).toBeDisabled();
   });
 
-  it('saves a one-field partial: persist FIRST, then dispatch, then exit', async () => {
+  it('saves a one-field partial: { id, body } with no timestamps, then exits', async () => {
     const { onExitEdit } = renderForm('title');
     fireEvent.change(screen.getByLabelText('projectFieldTitle'), {
       target: { value: 'Shop v2' },
@@ -183,34 +224,45 @@ describe('FieldEditForm (mywork)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'projectSave' }));
 
     await waitFor(() => expect(onExitEdit).toHaveBeenCalledTimes(1));
-    expect(persistSpy).toHaveBeenCalledTimes(1);
-    const persisted = persistSpy.mock.calls[0]?.[0] as Project[];
-    expect(persisted[0]?.title).toBe('Shop v2');
-    expect(persisted[0]?.year).toBe(2024); // untouched siblings stay
-    expect(updateProjectSpy).toHaveBeenCalledTimes(1);
-    const payload = updateProjectSpy.mock.calls[0]?.[0] as {
-      id: string;
-      patch: { title: string; updatedAt: string };
-    };
-    expect(payload.id).toBe('p1');
-    expect(payload.patch.title).toBe('Shop v2');
-    expect(typeof payload.patch.updatedAt).toBe('string');
+    expect(updateArgs()).toHaveLength(1);
+    const [arg] = updateArgs();
+    expect(arg?.id).toBe('p1');
+    expect(arg?.body).toEqual({ title: 'Shop v2' });
+    expect(arg?.body).not.toHaveProperty('updatedAt');
+    expect(arg?.body).not.toHaveProperty('createdAt');
     expect(addToast).toHaveBeenCalledWith({ message: 'projectSaved', type: 'success' });
   });
 
-  it('persist failure keeps the form open with projectSaveError and no exit', async () => {
-    persistSpy.mockImplementation(() => false);
+  it('mutation failure keeps the form open with projectSaveError and no exit', async () => {
+    requestState.error = problemError('req-field-2');
     const { onExitEdit } = renderForm('title');
     fireEvent.change(screen.getByLabelText('projectFieldTitle'), {
       target: { value: 'Nope' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'projectSave' }));
 
-    await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith({ message: 'projectSaveError', type: 'error' })
+    expect(await screen.findByTestId('project-field-form-error')).toHaveTextContent(
+      'Conflict: Project was changed elsewhere (409)'
     );
-    expect(updateProjectSpy).not.toHaveBeenCalled();
+    expect(addToast).toHaveBeenCalledWith({ message: 'projectSaveError', type: 'error' });
+    expect(updateArgs()).toHaveLength(1);
     expect(onExitEdit).not.toHaveBeenCalled();
+  });
+
+  it('logs the x-request-id on a failed field update', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    requestState.error = problemError('req-field-log');
+    renderForm('title');
+    fireEvent.change(screen.getByLabelText('projectFieldTitle'), {
+      target: { value: 'Nope' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'projectSave' }));
+
+    await screen.findByTestId('project-field-form-error');
+    expect(errorSpy).toHaveBeenCalledWith('[AdminMyWork] project field update failed', {
+      status: 409,
+      requestId: 'req-field-log',
+    });
   });
 
   it('maps invalid title to the projectTitleRequired alert', async () => {
@@ -219,17 +271,18 @@ describe('FieldEditForm (mywork)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'projectSave' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('projectTitleRequired');
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(updateArgs()).toHaveLength(0);
   });
 
-  it("year '' saves as year: undefined", async () => {
+  it("year '' saves as year: undefined in the partial", async () => {
     renderForm('year');
     fireEvent.change(screen.getByLabelText('projectFieldYear'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'projectSave' }));
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = persistSpy.mock.calls[0]?.[0] as Project[];
-    expect(persisted[0]?.year).toBeUndefined();
+    await waitFor(() => expect(updateArgs()).toHaveLength(1));
+    const [arg] = updateArgs();
+    expect(arg?.body).toHaveProperty('year', undefined);
+    expect(arg?.body).not.toHaveProperty('updatedAt');
   });
 
   it('metric-N splices the indexed entry into the metrics array', async () => {
@@ -239,19 +292,17 @@ describe('FieldEditForm (mywork)', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'projectSave' }));
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = persistSpy.mock.calls[0]?.[0] as Project[];
-    expect(persisted[0]?.metrics).toEqual(['1M+ users', 'p95 90ms']);
+    await waitFor(() => expect(updateArgs()).toHaveLength(1));
+    expect(updateArgs()[0]?.body).toEqual({ metrics: ['1M+ users', 'p95 90ms'] });
   });
 
-  it('category Select persists the picked enum value', async () => {
+  it('category Select sends the picked enum value', async () => {
     renderForm('category');
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'portfolio' } });
     fireEvent.click(screen.getByRole('button', { name: 'projectSave' }));
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = persistSpy.mock.calls[0]?.[0] as Project[];
-    expect(persisted[0]?.category).toBe('portfolio');
+    await waitFor(() => expect(updateArgs()).toHaveLength(1));
+    expect(updateArgs()[0]?.body).toEqual({ category: 'portfolio' });
   });
 
   // ============================================
@@ -266,7 +317,7 @@ describe('FieldEditForm (mywork)', () => {
       expect(screen.queryByLabelText('projectFieldImage')).not.toBeInTheDocument();
     });
 
-    it('picking a file uploads it to the backend seam, enables Save, and persists it', async () => {
+    it('picking a file uploads it, enables Save, and sends the one-field image body', async () => {
       const { onExitEdit } = renderForm('image');
       expect(screen.getByRole('button', { name: 'projectSave' })).toBeDisabled();
 
@@ -280,20 +331,16 @@ describe('FieldEditForm (mywork)', () => {
       // The current-image path row now shows the stored path.
       expect(await screen.findByText('/images/projects/photo.webp')).toBeInTheDocument();
 
-      // Save is now enabled (form dirty) and persists the one-field partial.
+      // Save is now enabled (form dirty) and sends the one-field partial.
       expect(screen.getByRole('button', { name: 'projectSave' })).toBeEnabled();
       fireEvent.click(screen.getByRole('button', { name: 'projectSave' }));
 
       await waitFor(() => expect(onExitEdit).toHaveBeenCalledTimes(1));
-      const persisted = persistSpy.mock.calls[0]?.[0] as Project[];
-      expect(persisted[0]?.image).toBe('/images/projects/photo.webp');
-      expect(updateProjectSpy).toHaveBeenCalledTimes(1);
-      const payload = updateProjectSpy.mock.calls[0]?.[0] as {
-        id: string;
-        patch: { image: string };
-      };
-      expect(payload.id).toBe('p1');
-      expect(payload.patch.image).toBe('/images/projects/photo.webp');
+      expect(updateArgs()).toHaveLength(1);
+      expect(updateArgs()[0]).toEqual({
+        id: 'p1',
+        body: { image: '/images/projects/photo.webp' },
+      });
       expect(addToast).toHaveBeenCalledWith({ message: 'projectSaved', type: 'success' });
     });
 

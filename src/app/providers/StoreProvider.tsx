@@ -10,7 +10,8 @@
 
 import { configureStore } from '@reduxjs/toolkit';
 import type { Middleware, ReducersMapObject } from '@reduxjs/toolkit';
-import { useMemo } from 'react';
+import { setupListeners } from '@reduxjs/toolkit/query';
+import { useEffect, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { Provider } from 'react-redux';
 import { apiSlice } from '@/shared/api';
@@ -37,10 +38,29 @@ export const StoreProvider = ({ children, reducers }: StoreProviderProps) => {
       configureStore({
         reducer: reducers,
         middleware: (getDefaultMiddleware) =>
-          getDefaultMiddleware().concat(apiSlice.middleware as Middleware),
+          getDefaultMiddleware({
+            serializableCheck: {
+              // The Job entity contract stores real Date instances and
+              // storage.ts revives them on read; period sort/format call
+              // Date methods directly. Persistence still serializes to ISO,
+              // so only these two state paths are exempt — every other
+              // non-serializable value is still reported.
+              ignoredPaths: [/^adminJobs\.\d+\.(startDate|endDate)$/],
+              ignoredActionPaths: [
+                'meta.arg',
+                'meta.baseQueryMeta',
+                'payload.startDate',
+                'payload.endDate',
+              ],
+            },
+          }).concat(apiSlice.middleware as Middleware),
       }),
     [reducers]
   );
+
+  // Enables refetchOnFocus/refetchOnReconnect for RTK Query subscriptions.
+  // setupListeners returns its own cleanup function.
+  useEffect(() => setupListeners(store.dispatch), [store]);
 
   return <Provider store={store}>{children}</Provider>;
 };

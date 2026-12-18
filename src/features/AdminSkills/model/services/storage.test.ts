@@ -117,6 +117,25 @@ describe('readSkills', () => {
     expect(readSkills()).toEqual(expected);
   });
 
+  it('normalizes legacy icon URLs on read (stale vite hashes must not 404)', () => {
+    const legacy: SkillCategoryData[] = [
+      {
+        category: 'frontend',
+        categoryName: 'Frontend',
+        technologies: [
+          { name: 'React', iconSvg: '/assets/react-Ab12cd34.svg' },
+          { name: 'Vite', iconSvg: '/icons/vitejs.svg' },
+        ],
+      },
+    ];
+    localStorage.setItem(SKILLS_STORAGE_KEY, JSON.stringify({ v: 1, data: legacy }));
+
+    expect(readSkills()?.[0]?.technologies.map((technology) => technology.iconSvg)).toEqual([
+      'react',
+      'vitejs',
+    ]);
+  });
+
   it('returns null for corrupt JSON instead of throwing', () => {
     localStorage.setItem(SKILLS_STORAGE_KEY, '{not json');
     expect(readSkills()).toBeNull();

@@ -142,7 +142,7 @@ export const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({
       >
         <img
           key={avatarSrc}
-          src={avatarSrc}
+          src={avatarSrc || undefined}
           alt={user.email}
           style={{
             width: 32,

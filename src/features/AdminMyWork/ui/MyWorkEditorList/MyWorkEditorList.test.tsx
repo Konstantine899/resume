@@ -5,53 +5,74 @@
 // RED-first contract: the DataTable vitrina is replaced by one COLLAPSED
 // ProjectCard per record (Jobs #225 parity) — no pagination, no range
 // counter; the header carries the kit sort Select (storage/title/
-// category/year) plus the unchanged reset + add IconButtons. Delete goes
-// through the card Trash2 → kit Modal confirm with persist BEFORE
-// dispatch (§3) from the INSERTION-ORDER snapshot — sorting never
-// rewrites storage order. The react-redux store is a mutable holder.
+// category/year) plus the add IconButton (the reset control was relocated
+// out of the list). Delete goes through the card Trash2 → kit Modal
+// confirm → `deleteProject.initiate(id)` (E2 §4.2: the record id rides the
+// arg, the backend owns storage). A failed delete keeps the modal open
+// (R-2) and surfaces the RFC 7807 message in the `project-delete-error`
+// alert. The react-redux store is a mutable holder.
 
 import type { Project } from '@/entities/Project';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MyWorkEditorList } from './MyWorkEditorList';
 
-const { persistSpy, removeSpy, deleteSpy, resetSpy, calls, addToast, holder } = vi.hoisted(() => {
-  // Shared order log: the §3 contract is persist BEFORE dispatch; the
-  // reset contract is remove → dispatch.
-  const calls: string[] = [];
+const { deleteCalls, deleteState, addToast, holder } = vi.hoisted(() => ({
+  deleteCalls: [] as string[],
+  deleteState: { error: null as unknown },
+  addToast: vi.fn(),
+  holder: { state: { myWork: [] as Project[] } },
+}));
+
+// E2 §4.2 delete seam: the list dispatches `deleteProject.initiate(id)`;
+// no storage round-trip remains (the backend is the source of truth).
+const okResult = (value: unknown) => {
+  const promise = Promise.resolve(value);
+  return Object.assign(promise, { unwrap: () => promise });
+};
+
+const errorResult = (error: unknown) => {
+  const promise = Promise.reject(error);
+  return Object.assign(promise, { unwrap: () => promise });
+};
+
+vi.mock('@/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api')>();
   return {
-    calls,
-    persistSpy: vi.fn((_projects: unknown[]) => {
-      calls.push('persist');
-      return true;
-    }),
-    removeSpy: vi.fn(() => {
-      calls.push('remove');
-    }),
-    deleteSpy: vi.fn((id: string) => {
-      calls.push('dispatch');
-      return { type: 'myWork/deleteProject', payload: id };
-    }),
-    resetSpy: vi.fn(() => {
-      calls.push('dispatch');
-      return { type: 'myWork/resetToDefaults' };
-    }),
-    addToast: vi.fn(),
-    holder: { state: { myWork: [] as Project[] } },
+    ...actual,
+    apiSlice: {
+      ...actual.apiSlice,
+      endpoints: {
+        ...actual.apiSlice.endpoints,
+        deleteProject: {
+          ...actual.apiSlice.endpoints.deleteProject,
+          initiate: ((id: string) => {
+            deleteCalls.push(id);
+            const result =
+              deleteState.error !== null ? errorResult(deleteState.error) : okResult(undefined);
+            return () => result;
+          }) as unknown as typeof actual.apiSlice.endpoints.deleteProject.initiate,
+        },
+      },
+    },
   };
 });
 
-vi.mock('../../model/services/storage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/services/storage')>()),
-  persistProjects: persistSpy,
-  removeProjects: removeSpy,
-}));
-
-vi.mock('../../model/slices/myWorkSlice', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/slices/myWorkSlice')>()),
-  deleteProject: deleteSpy,
-  resetToDefaults: resetSpy,
-}));
+/** RFC 7807 error carrying a real Response with x-request-id (log contract). */
+const problemError = (requestId = 'req-delete-1') => ({
+  status: 409,
+  data: {
+    title: 'Conflict',
+    detail: 'Project was changed elsewhere',
+    status: 409,
+  },
+  meta: {
+    response: new Response(null, {
+      status: 409,
+      headers: { 'x-request-id': requestId },
+    }),
+  },
+});
 
 // Deterministic labels: t(key) => key — assertions target raw i18n keys.
 // Interpolation renders as `key:values` — confirm subtitles name the
@@ -76,18 +97,14 @@ vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
 
 // Store holder instead of StoreProvider: `features → app` is a banned FSD
 // hop; the REAL selectors run against whatever state the test installs.
-// Dispatch simulates the delete reducer so "the card disappears" is real.
+// Dispatch executes thunk-shaped actions (the RTK `initiate` thunks).
 vi.mock('react-redux', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-redux')>();
   return {
     ...actual,
     useSelector: (selector: (state: { myWork: Project[] }) => unknown) => selector(holder.state),
-    useDispatch: () => (action: { type?: string; payload?: string }) => {
-      if (action?.type === 'myWork/deleteProject' && typeof action.payload === 'string') {
-        holder.state = { myWork: holder.state.myWork.filter((p) => p.id !== action.payload) };
-      }
-      return action;
-    },
+    useDispatch: () => (action: unknown) =>
+      typeof action === 'function' ? (action as () => unknown)() : action,
   };
 });
 
@@ -152,18 +169,13 @@ const openConfirmFromCard = (id: string) =>
     })
   );
 
-beforeEach(() => {
-  localStorage.clear();
-  vi.clearAllMocks();
-  // NOTE: no persistSpy.mockReturnValue here — the hoisted spy's own
-  // implementation already returns true AND logs 'persist' into `calls`;
-  // mockReturnValue would REPLACE that implementation and hide the order.
-  calls.length = 0;
-  holder.state = { myWork: seedProjects };
-});
+const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
-afterEach(() => {
+beforeEach(() => {
   vi.clearAllMocks();
+  deleteCalls.length = 0;
+  deleteState.error = null;
+  holder.state = { myWork: seedProjects };
 });
 
 describe('MyWorkEditorList: cards + header (R-1/R-5)', () => {
@@ -204,6 +216,13 @@ describe('MyWorkEditorList: cards + header (R-1/R-5)', () => {
     expect(onAdd).toHaveBeenCalledTimes(1);
   });
 
+  it('does NOT render a reset control (relocated out of the list)', () => {
+    renderList();
+
+    expect(screen.queryByRole('button', { name: 'projectReset' })).toBeNull();
+    expect(screen.queryByText('projectResetConfirm')).toBeNull();
+  });
+
   it('expanded card Pencil fires onEdit with the record id', () => {
     const { onEdit } = renderList();
 
@@ -227,21 +246,14 @@ describe('MyWorkEditorList: cards + header (R-1/R-5)', () => {
     expect(onEdit).toHaveBeenCalledWith('1');
   });
 
-  it('header reset + add buttons reveal their tooltip on hover (R-A2)', async () => {
+  it('header add button reveals its tooltip on hover (R-A2)', async () => {
     renderList();
 
-    const expectHoverTooltip = async (button: HTMLElement, key: string) => {
-      fireEvent.mouseEnter(button);
-      expect(await screen.findByRole('tooltip')).toHaveTextContent(key);
-      fireEvent.mouseLeave(button);
-      await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
-    };
-
-    await expectHoverTooltip(screen.getByRole('button', { name: 'projectReset' }), 'projectReset');
-    await expectHoverTooltip(
-      screen.getByRole('button', { name: 'adminMyWorkAdd' }),
-      'adminMyWorkAdd'
-    );
+    const add = screen.getByRole('button', { name: 'adminMyWorkAdd' });
+    fireEvent.mouseEnter(add);
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('adminMyWorkAdd');
+    fireEvent.mouseLeave(add);
+    await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
   });
 });
 
@@ -274,7 +286,7 @@ describe('MyWorkEditorList: sort Select (R-1 D3)', () => {
   });
 });
 
-describe('MyWorkEditorList: delete (Modal confirm → persist → dispatch)', () => {
+describe('MyWorkEditorList: delete (Modal confirm → deleteProject.initiate)', () => {
   it('does nothing when the confirm is declined', async () => {
     renderList();
 
@@ -286,14 +298,14 @@ describe('MyWorkEditorList: delete (Modal confirm → persist → dispatch)', ()
     fireEvent.click(within(dialog).getByRole('button', { name: 'projectCancel' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(calls).toEqual([]);
+    expect(deleteCalls).toEqual([]);
     expect(addToast).not.toHaveBeenCalled();
     // The card survives the declined confirm. (captions() would miss it —
     // the expand in this test unmounts the collapsed caption.)
     expect(screen.getByTestId('project-card-1')).toBeInTheDocument();
   });
 
-  it('persists the collection WITHOUT the record BEFORE dispatching deleteProject', async () => {
+  it('initiates deleteProject with the record id, toasts projectDeleted and closes', async () => {
     const { onDeleted } = renderList();
 
     expandCard('Shop');
@@ -301,18 +313,16 @@ describe('MyWorkEditorList: delete (Modal confirm → persist → dispatch)', ()
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'projectDelete' }));
 
-    await waitFor(() => expect(calls).toEqual(['persist', 'dispatch']));
-
-    const persisted = persistSpy.mock.calls[0]?.[0] as Project[];
-    expect(persisted).toHaveLength(seedProjects.length - 1);
-    expect(persisted.some((project) => project.id === '1')).toBe(false);
-    expect(addToast).toHaveBeenCalledWith({ message: 'projectDeleted', type: 'success' });
+    await waitFor(() => expect(deleteCalls).toEqual(['1']));
+    await waitFor(() =>
+      expect(addToast).toHaveBeenCalledWith({ message: 'projectDeleted', type: 'success' })
+    );
     expect(onDeleted).toHaveBeenCalledWith('1');
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('persists in INSERTION order, not the sorted render order (R-3)', async () => {
+  it('deletes the record the user confirmed under a SORTED view (R-3)', async () => {
     holder.state = { myWork: SORT_PROJECTS }; // insertion: Bravo, Charlie, Alpha
     renderList();
 
@@ -322,34 +332,12 @@ describe('MyWorkEditorList: delete (Modal confirm → persist → dispatch)', ()
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'projectDelete' }));
 
-    await waitFor(() => expect(calls).toEqual(['persist', 'dispatch']));
-
-    // Insertion order minus Bravo = Charlie, Alpha — NOT the sorted residue.
-    const persisted = persistSpy.mock.calls[0]?.[0] as Project[];
-    expect(persisted.map((project) => project.title)).toEqual(['Charlie', 'Alpha']);
+    // The id of the confirmed card travels to the mutation, not the position.
+    await waitFor(() => expect(deleteCalls).toEqual(['2']));
   });
 
-  it('the deleted card actually disappears from the list', async () => {
-    renderList();
-
-    expect(screen.getByTestId('project-card-1')).toBeInTheDocument();
-
-    expandCard('Shop');
-    openConfirmFromCard('1');
-    const modal = await screen.findByRole('dialog');
-    fireEvent.click(within(modal).getByRole('button', { name: 'projectDelete' }));
-
-    await waitFor(() => expect(screen.queryByTestId('project-card-1')).not.toBeInTheDocument());
-    expect(screen.queryByTestId('project-card-caption-1')).not.toBeInTheDocument();
-  });
-
-  it('keeps the card and toasts projectSaveError when persist fails', async () => {
-    // mockImplementationOnce (not mockReturnValueOnce): the failed persist
-    // still logs the attempt into `calls` — only its RESULT flips.
-    persistSpy.mockImplementationOnce(() => {
-      calls.push('persist');
-      return false;
-    });
+  it('RFC 7807 delete failure: alert + error toast + log, modal stays open', async () => {
+    deleteState.error = problemError('req-delete-1');
     renderList();
 
     expandCard('Shop');
@@ -358,10 +346,22 @@ describe('MyWorkEditorList: delete (Modal confirm → persist → dispatch)', ()
     fireEvent.click(within(dialog).getByRole('button', { name: 'projectDelete' }));
 
     await waitFor(() =>
+      expect(screen.getByTestId('project-delete-error')).toHaveTextContent(
+        'Conflict: Project was changed elsewhere (409)'
+      )
+    );
+    await waitFor(() =>
       expect(addToast).toHaveBeenCalledWith({ message: 'projectSaveError', type: 'error' })
     );
-    expect(calls).toEqual(['persist']); // no dispatch after the failed persist
-    expect(screen.getByTestId('project-card-1')).toBeInTheDocument();
+    expect(consoleError).toHaveBeenCalledWith('[AdminMyWork] project delete failed', {
+      status: 409,
+      requestId: 'req-delete-1',
+    });
+    expect(addToast).not.toHaveBeenCalledWith({ message: 'projectDeleted', type: 'success' });
+    // Skills OPEN-9 parity: the modal does NOT close on failure — the user
+    // can retry the same delete.
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'projectDelete' })).toBeEnabled();
   });
 
   it('confirm modal names the project in its subtitle and a title ≠ button label (R-2)', async () => {
@@ -386,67 +386,5 @@ describe('MyWorkEditorList: delete (Modal confirm → persist → dispatch)', ()
     const cancel = within(modal).getByRole('button', { name: 'projectCancel' });
 
     await waitFor(() => expect(document.activeElement).toBe(cancel));
-  });
-
-  it('persist failure keeps the confirm modal open for retry (R-2)', async () => {
-    persistSpy.mockImplementationOnce(() => {
-      calls.push('persist');
-      return false;
-    });
-    renderList();
-
-    expandCard('Shop');
-    openConfirmFromCard('1');
-    const modal = await screen.findByRole('dialog');
-    fireEvent.click(within(modal).getByRole('button', { name: 'projectDelete' }));
-
-    await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith({ message: 'projectSaveError', type: 'error' })
-    );
-    // Skills OPEN-9 parity: the modal does NOT close on persist failure —
-    // the user can retry the same delete.
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(within(modal).getByRole('button', { name: 'projectDelete' })).toBeEnabled();
-  });
-});
-
-describe('MyWorkEditorList: reset (header button → remove → dispatch)', () => {
-  it('header reset control is the kit IconButton and opens the confirm', async () => {
-    renderList();
-
-    const reset = screen.getByRole('button', { name: 'projectReset' });
-    expect(reset).toHaveAttribute('data-testid', 'icon-button');
-    fireEvent.click(reset);
-
-    const modal = await screen.findByRole('dialog');
-    expect(within(modal).getByText('projectResetConfirm')).toBeInTheDocument();
-    // One shared Modal — the reset confirm reuses the delete chrome.
-    expect(within(modal).getByRole('heading', { level: 2 })).toHaveTextContent('projectReset');
-  });
-
-  it('does nothing when the reset confirm is declined', async () => {
-    renderList();
-
-    fireEvent.click(screen.getByRole('button', { name: 'projectReset' }));
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'projectCancel' }));
-
-    expect(calls).toEqual([]);
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  });
-
-  it('removes storage BEFORE dispatching resetToDefaults (order contract)', async () => {
-    renderList();
-
-    fireEvent.click(screen.getByRole('button', { name: 'projectReset' }));
-    const dialog = await screen.findByRole('dialog');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'projectReset' }));
-
-    await waitFor(() => expect(calls).toEqual(['remove', 'dispatch']));
-    expect(removeSpy).toHaveBeenCalledTimes(1);
-    expect(resetSpy).toHaveBeenCalledTimes(1);
-    // No toast on reset — the relocated form behaviour stays silent.
-    expect(addToast).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 });

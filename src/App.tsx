@@ -3,6 +3,7 @@
 // ============================================
 
 import { I18nProvider, StoreProvider, ThemeProvider } from '@/app/providers';
+import { PublicContentBootstrap } from '@/app/bootstrap';
 import { AppRouter } from '@/pages/AppRouter';
 import './app/styles/globals/index.scss';
 
@@ -122,6 +123,7 @@ const App: React.FC = () => {
   return (
     <StoreProvider reducers={storeReducers}>
       <SessionBootstrap />
+      <PublicContentBootstrap />
       <ToastProvider>
         <I18nProvider>
           <ThemeProvider>
