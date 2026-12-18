@@ -2,7 +2,7 @@
 // Technology adapters — public DTO ↔ domain / admin write DTOs
 // ============================================
 
-import { isMediaKey, mediaUrl } from '@/shared/lib/media';
+import { isMediaKey } from '@/shared/lib/media';
 import type { PublicTechnologyDto, TechnologyUpsertDto } from '@/shared/api';
 import type { Technology } from '../model/types/types';
 
@@ -21,7 +21,7 @@ export const adaptTechnology = (dto: TechnologyReadDto): Technology => {
   const technology: Technology = {
     key: dto.key,
     name: dto.name ?? dto.key,
-    url: mediaUrl(dto.url),
+    url: dto.url,
   };
   if (dto.invertInDark !== undefined) {
     technology.invertInDark = dto.invertInDark;
@@ -33,7 +33,7 @@ export const adaptTechnology = (dto: TechnologyReadDto): Technology => {
 export const toTechnologyUpsertDto = (technology: Technology): TechnologyUpsertDto => {
   const dto: TechnologyUpsertDto = {
     key: technology.key,
-    url: mediaUrl(technology.url),
+    url: technology.url,
   };
   if (technology.invertInDark !== undefined) {
     dto.invertInDark = technology.invertInDark;

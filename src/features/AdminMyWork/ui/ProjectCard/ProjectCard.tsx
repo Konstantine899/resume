@@ -51,8 +51,8 @@ import { Tooltip } from '@/shared/ui/Tooltip';
 import { ArrowDown, ArrowUp, Minus, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
-import { useDispatch } from 'react-redux';
-import { resolveTechIcons } from '@/entities/Technology';
+import { useDispatch, useSelector } from 'react-redux';
+import { resolveTechIcons, selectAllTechnologies } from '@/entities/Technology';
 import { mediaUrl } from '@/shared/lib/media';
 import {
   logProjectRequestFailure,
@@ -133,6 +133,7 @@ export function ProjectCard({
   const { t } = useLanguage();
   const [isCollapsed, setIsCollapsed] = useState(true);
   const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
+  const technologies = useSelector(selectAllTechnologies);
   const { addToast } = useToast();
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -272,7 +273,7 @@ export function ProjectCard({
     });
   }
   const projectTechnologyKeys = project.techIcons ?? [];
-  const projectTechIcons = resolveTechIcons(projectTechnologyKeys);
+  const projectTechIcons = resolveTechIcons(projectTechnologyKeys, technologies);
   const unresolvedTechnologyKeys = projectTechnologyKeys.length - projectTechIcons.length;
   if (projectTechnologyKeys.length > 0) {
     rows.push({

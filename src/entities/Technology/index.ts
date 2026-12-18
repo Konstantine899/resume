@@ -2,30 +2,20 @@
 // Technology Entity - Public API
 // ============================================
 
-export type { Technology, TechnologyRootState, TechnologyUpdatePatch } from './model/types/types';
+export type { Technology, TechnologyRootState } from './model/types/types';
 
-// Constants (seed = verbatim TECH_ICONS move, D3)
+// Constants (seed = verbatim TECH_ICONS move, D3; test/Storybook fixture only)
 export { TECHNOLOGIES_SEED, seedTechnologies } from './model/constants/constants';
 
-// Zod schemas (storage envelope + feature form-factory base)
+// Zod schemas (feature form-factory base)
 export { TechnologySchema, TechnologiesEnvelopeSchema } from './model/schemes/schema';
 export type { TechnologiesEnvelope } from './model/schemes/schema';
 
-// Storage (persist-THEN-dispatch call sites)
-export {
-  TECHNOLOGIES_STORAGE_KEY,
-  persistTechnologies,
-  readTechnologies,
-} from './model/services/storage';
+// Slice (E2 §4.1: server-backed read model; the reducer itself is injected
+// deep in storeReducers)
+export { setAll, technologiesReducer } from './model/slices/technologiesSlice';
 
-// Slice actions — the reducer itself is injected deep in storeReducers (D1)
-export {
-  addTechnology,
-  removeTechnology,
-  updateTechnology,
-} from './model/slices/technologiesSlice';
-
-// Selectors (D4 seed fallback)
+// Selectors
 export { selectAllTechnologies, selectTechnologyKeys } from './model/selectors/selectors';
 
 // Adapters (public DTO ↔ domain / admin write DTOs)

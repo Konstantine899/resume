@@ -13,6 +13,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '@/entities/Project';
+import { TECHNOLOGIES_SEED } from '@/entities/Technology';
 import type { ImageUploadOutcome } from '@/shared/lib/imageUpload';
 import { FieldEditForm } from './FieldEditForm';
 
@@ -87,8 +88,9 @@ vi.mock('react-redux', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-redux')>();
   return {
     ...actual,
-    useSelector: (selector: (state: { myWork: Project[] }) => unknown) =>
-      selector({ myWork: holder.projects }),
+    useSelector: (
+      selector: (state: { myWork: Project[]; technologies: typeof TECHNOLOGIES_SEED }) => unknown
+    ) => selector({ myWork: holder.projects, technologies: TECHNOLOGIES_SEED }),
     useDispatch: () => (action: unknown) =>
       typeof action === 'function' ? (action as () => unknown)() : action,
   };

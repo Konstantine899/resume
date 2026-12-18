@@ -1,9 +1,35 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { configureStore } from '@reduxjs/toolkit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { TECHNOLOGIES_SEED } from '@/entities/Technology';
 import { renderAdminPage } from '@/shared/tests';
+import { storeReducers } from '@/storeReducers';
 import { AboutEditorList } from './AboutEditorList';
 import { readCollapseState } from './lib/collapseState';
+
+/** Store with the server-backed Technologies catalog seeded (E2 §4.1). */
+const createAboutStore = () => {
+  const store = configureStore({ reducer: storeReducers });
+  store.dispatch({
+    type: 'api/executeQuery/fulfilled',
+    payload: TECHNOLOGIES_SEED,
+    meta: {
+      arg: {
+        endpointName: 'getTechnologies',
+        originalArgs: undefined,
+        queryCacheKey: 'getTechnologies(undefined)',
+        type: 'query',
+      },
+      requestId: 'about-editor-list-test',
+      requestStatus: 'fulfilled',
+      fulfilledTimeStamp: Date.now(),
+    },
+  });
+  return store;
+};
+
+const renderAbout = () => renderAdminPage(<AboutEditorList />, { store: createAboutStore() });
 
 const { addToast } = vi.hoisted(() => ({ addToast: vi.fn() }));
 
@@ -65,13 +91,13 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
   });
 
   it('renders the header (h2 + hint)', () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     expect(screen.getByRole('heading', { level: 2, name: 'adminAboutTitle' })).toBeInTheDocument();
     expect(screen.getByText('adminAboutHint')).toBeInTheDocument();
   });
 
   it('renders exactly five collapsed cards by default', () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     const cards = screen.getAllByTestId(/^admin-about-card-/);
     expect(cards).toHaveLength(5);
     const collapses = screen.getAllByRole('button', { name: 'adminAboutExpandTable' });
@@ -79,7 +105,7 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
   });
 
   it('a card expands on click, showing its stable content region', () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     const button = screen.getAllByRole('button', {
       name: 'adminAboutExpandTable',
     })[0] as HTMLElement;
@@ -89,7 +115,7 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
   });
 
   it('moves from expanded strip to minus control and back', () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     const button = screen.getAllByRole('button', {
       name: 'adminAboutExpandTable',
     })[0] as HTMLElement;
@@ -103,7 +129,7 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
   });
 
   it('persists collapse state to localStorage and reads it back', () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     const button = screen.getAllByRole('button', {
       name: 'adminAboutExpandTable',
     })[0] as HTMLElement;
@@ -119,12 +145,12 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new Error('blocked');
     });
-    expect(() => renderAdminPage(<AboutEditorList />)).not.toThrow();
+    expect(() => renderAbout()).not.toThrow();
     vi.restoreAllMocks();
   });
 
   it('renders the fullName row on expand and enables save on dirty valid input', () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     fireEvent.click(screen.getByTestId('admin-about-expand-main') as HTMLElement);
     const input = screen.getByLabelText('aboutFieldFullName');
     fireEvent.change(input, { target: { value: 'Nazar' } });
@@ -133,28 +159,28 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
   });
 
   it('does not allow save on pristine or invalid fullName', () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     fireEvent.click(screen.getByTestId('admin-about-expand-main') as HTMLElement);
     const save = screen.getByRole('button', { name: 'aboutSave' });
     expect(save).toBeDisabled();
   });
 
   it('dispatches through the add button modal', () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     fireEvent.click(screen.getByTestId('admin-about-expand-descriptions') as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: 'adminAboutAddRow' }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('opens the Tech card and toggles chips with a dirty save', async () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     fireEvent.click(screen.getByTestId('admin-about-expand-technologies') as HTMLElement);
     const chips = screen.getAllByRole('button');
     expect(chips.length).toBeGreaterThan(0);
   });
 
   it('CTA block can be filled and saved', async () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     fireEvent.click(screen.getByTestId('admin-about-expand-cta') as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: 'adminAboutEditRow' }));
     const areas = document.querySelectorAll('textarea');
@@ -168,7 +194,7 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
   });
 
   it('does not crash when collapsing/expanding repeatedly', () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     const plus = screen.getByTestId('admin-about-expand-stats') as HTMLElement;
     fireEvent.click(plus);
     const minus = screen.getByTestId('admin-about-collapse-stats') as HTMLElement;
@@ -177,7 +203,7 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
   });
 
   it('still renders the 5 card titles', () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     expect(screen.getByText('adminAboutCardMain')).toBeInTheDocument();
     expect(screen.getByText('adminAboutCardDescriptions')).toBeInTheDocument();
     expect(screen.getByText('adminAboutCardTechnologies')).toBeInTheDocument();
@@ -190,7 +216,7 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
       'admin-about:collapsed',
       JSON.stringify({ version: 1, collapsed: { main: false, cta: false } })
     );
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     expect(screen.getByTestId('admin-about-collapse-main')).toBeInTheDocument();
     expect(screen.getByTestId('admin-about-collapse-cta')).toBeInTheDocument();
   });
@@ -200,7 +226,7 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
       'admin-about:collapsed',
       JSON.stringify({ version: 999, collapsed: { main: false } })
     );
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     expect(screen.getAllByTestId(/^admin-about-expand-/)).toHaveLength(5);
   });
 
@@ -208,7 +234,7 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('blocked');
     });
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     expect(() =>
       fireEvent.click(screen.getByTestId('admin-about-expand-main') as HTMLElement)
     ).not.toThrow();
@@ -216,7 +242,7 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
   });
 
   it('roundtrip collapse persists', () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     fireEvent.click(screen.getByTestId('admin-about-expand-main') as HTMLElement);
     fireEvent.click(screen.getByTestId('admin-about-collapse-main') as HTMLElement);
     const stored = localStorage.getItem('admin-about:collapsed');
@@ -224,7 +250,7 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
   });
 
   it('fullName valid save success path', async () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     fireEvent.click(screen.getByTestId('admin-about-expand-main') as HTMLElement);
     const input = screen.getByLabelText('aboutFieldFullName') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'Nazar' } });
@@ -236,7 +262,7 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
   });
 
   it('fullName invalid keeps disabled', () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     fireEvent.click(screen.getByTestId('admin-about-expand-main') as HTMLElement);
     const input = screen.getByLabelText('aboutFieldFullName') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'a' } });
@@ -245,7 +271,7 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
   });
 
   it('tech toggle and save persists', async () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     fireEvent.click(screen.getByTestId('admin-about-expand-technologies') as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: 'adminAboutSelectTechnology' }));
     const select = screen.getByRole('combobox') as HTMLSelectElement;
@@ -258,7 +284,7 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
   });
 
   it('CTA save success path', async () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     fireEvent.click(screen.getByTestId('admin-about-expand-cta') as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: 'adminAboutEditRow' }));
     const areas = document.querySelectorAll('textarea') as NodeListOf<HTMLTextAreaElement>;
@@ -270,7 +296,7 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
   });
 
   it('CTA hidden toggle works', () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     fireEvent.click(screen.getByTestId('admin-about-expand-cta') as HTMLElement);
     fireEvent.click(screen.getByRole('button', { name: 'adminAboutEditRow' }));
     const checkbox = document.querySelector('input[type="checkbox"]') as HTMLInputElement;
@@ -280,7 +306,7 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
   });
 
   it('collapse all roundtrip survives', () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     for (let i = 0; i < 5; i++) {
       const btn = screen.getAllByTestId(/^admin-about-expand-/)[0] as HTMLElement;
       fireEvent.click(btn);
@@ -290,7 +316,7 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
 
   for (const section of ['main', 'descriptions', 'technologies', 'stats', 'cta']) {
     it(`covers expand/collapse for ${section}`, () => {
-      renderAdminPage(<AboutEditorList />);
+      renderAbout();
       const plus = screen.getByTestId(`admin-about-expand-${section}`) as HTMLElement;
       fireEvent.click(plus);
       const minus = screen.getByTestId(`admin-about-collapse-${section}`) as HTMLElement;
@@ -308,27 +334,27 @@ describe('AboutEditorList (WU-4/WU-5 section cards)', () => {
         collapsed: { main: true, descriptions: true, technologies: true, stats: true, cta: true },
       })
     );
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     const plus = screen.getAllByTestId(/^admin-about-expand-/)[0] as HTMLElement;
     fireEvent.click(plus);
     expect(screen.getAllByTestId(/^admin-about-collapse-/).length).toBeGreaterThan(0);
   });
 
   it('covers chip selected/unselected rendering when stack exists', () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     fireEvent.click(screen.getByTestId('admin-about-expand-technologies') as HTMLElement);
     expect(screen.getByRole('button', { name: 'adminAboutSelectTechnology' })).toBeInTheDocument();
   });
 
   it('renders both input mode cards when localStorage is throwing on setItem', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => null);
-    expect(() => renderAdminPage(<AboutEditorList />)).not.toThrow();
+    expect(() => renderAbout()).not.toThrow();
     expect(screen.getAllByTestId(/^admin-about-card-/)).toHaveLength(5);
     vi.restoreAllMocks();
   });
 
   it('renders the section titles and add button consistently', () => {
-    renderAdminPage(<AboutEditorList />);
+    renderAbout();
     for (const title of [
       'adminAboutCardMain',
       'adminAboutCardDescriptions',

@@ -88,8 +88,8 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
   'data-testid': testId = 'project-form',
 }) => {
   // Live catalog keys (technologies-crud D2/D4): the toggles AND the
-  // schema's membership rule both read the store; a missing slice falls
-  // back to the seed instead of throwing (bare tests / Storybook).
+  // schema's membership rule both read the store; the catalog is empty
+  // until the server-backed `getTechnologies` query resolves.
   const techKeys = useSelector(selectTechnologyKeys);
   const technologies = useSelector(selectAllTechnologies);
   const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();

@@ -31,6 +31,7 @@ export const MyWork: React.FC<MyWorkProps> = ({
   className = '',
   content,
   status,
+  technologies,
   onRetry,
   onProjectClick,
   'data-testid': testId = 'my-work',
@@ -134,7 +135,7 @@ export const MyWork: React.FC<MyWorkProps> = ({
                   title={project.title}
                   description={language === 'en' ? project.description.en : project.description.ru}
                   backgroundImage={mediaUrl(project.image)}
-                  techIcons={resolveTechIcons(project.techIcons)}
+                  techIcons={resolveTechIcons(project.techIcons, technologies)}
                   link={project.link}
                   role={
                     project.role

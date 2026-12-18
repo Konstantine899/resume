@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TechnologyForm } from './TechnologyForm';
+import { TECHNOLOGIES_SEED, type Technology } from '@/entities/Technology';
 import type { SkillCategoryData, SkillTechnology } from '@/entities/Skill';
 
 const { persistSpy, addToast, dispatchMock, holder, addTechnologySpy, updateTechnologySpy } =
@@ -12,6 +13,7 @@ const { persistSpy, addToast, dispatchMock, holder, addTechnologySpy, updateTech
     dispatchMock: vi.fn((_action: unknown) => undefined),
     holder: {
       state: {
+        technologies: [] as Technology[],
         adminSkills: [
           {
             category: 'frontend',
@@ -75,6 +77,7 @@ describe('TechnologyForm (single-source selector)', () => {
     persistSpy.mockReturnValue(true);
     dispatchMock.mockClear();
     addToast.mockClear();
+    holder.state.technologies = TECHNOLOGIES_SEED;
     localStorage.clear();
   });
 

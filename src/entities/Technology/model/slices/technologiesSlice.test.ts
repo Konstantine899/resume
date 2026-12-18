@@ -1,28 +1,47 @@
-// Slice/selector tests (technologies-crud SPEC D4/D5: lazy hydration,
-// catalog CRUD, storeReducers injection, seed-fallback selectors).
+// Slice/selector tests (E2 §4.1: server-backed read model — getTechnologies
+// query fulfilled action builds the read model, `setAll` replaces it, no
+// storage hydration and no UI-driven CRUD reducers).
 
 import { configureStore } from '@reduxjs/toolkit';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
+import type { PublicTechnologyDto } from '@/shared/api';
 import { storeReducers } from '@/storeReducers';
-import { TECHNOLOGIES_SEED, seedTechnologies } from '../constants/constants';
-import { persistTechnologies } from '../services/storage';
-import type { Technology } from '../types/types';
-import { addTechnology, removeTechnology, updateTechnology } from './technologiesSlice';
+import { TECHNOLOGIES_SEED } from '../constants/constants';
 import { selectAllTechnologies, selectTechnologyKeys } from '../selectors/selectors';
+import { setAll } from './technologiesSlice';
 
-const SEED = seedTechnologies();
+const DTO: PublicTechnologyDto = {
+  key: 'react',
+  url: 'https://cdn.example/react.svg',
+  invertInDark: true,
+};
 
-const NEW_TECH: Technology = {
-  key: 'vue',
-  url: 'https://cdn.jsdelivr.net/gh/devicons/devicon/icons/vuejs/vuejs-original.svg',
+const MEDIA_KEY_DTO: PublicTechnologyDto = {
+  key: 'custom',
+  url: '2f1c9a7e-4b3d-4c8f-9a1b-7d6e5f4a3b2c.webp',
 };
 
 const makeStore = () => configureStore({ reducer: storeReducers });
 
+const seedTechnologiesAction = (technologies: PublicTechnologyDto[]) => ({
+  type: 'api/executeQuery/fulfilled',
+  payload: technologies,
+  meta: {
+    arg: {
+      endpointName: 'getTechnologies',
+      originalArgs: undefined,
+      queryCacheKey: 'getTechnologies(undefined)',
+      type: 'query',
+    },
+    requestId: 'technologies-slice-test',
+    requestStatus: 'fulfilled',
+    fulfilledTimeStamp: Date.now(),
+  },
+});
+
 beforeEach(() => {
   localStorage.clear();
-  vi.restoreAllMocks();
 });
 
 describe('storeReducers injection', () => {
@@ -31,92 +50,95 @@ describe('storeReducers injection', () => {
   });
 });
 
-describe('lazy hydration (first reducer call = configureStore)', () => {
-  it('hydrates from a stored envelope', () => {
-    const stored = [...seedTechnologies(), NEW_TECH];
-    expect(persistTechnologies(stored)).toBe(true);
-
+describe('server-backed read model (E2 §4.1)', () => {
+  it('starts empty without respecting a stale localStorage catalog', () => {
+    localStorage.setItem('technologies', JSON.stringify({ v: 2, technologies: TECHNOLOGIES_SEED }));
     const store = makeStore();
-    expect(selectAllTechnologies(store.getState())).toHaveLength(SEED.length + 1);
+    expect(selectAllTechnologies(store.getState())).toEqual([]);
   });
 
-  it('falls back to seed on an empty store', () => {
+  it('getTechnologies fulfilled adapts DTOs (name ?? key, raw url, invertInDark)', () => {
     const store = makeStore();
-    expect(selectAllTechnologies(store.getState())).toEqual(SEED);
-  });
+    store.dispatch(seedTechnologiesAction([DTO, MEDIA_KEY_DTO]));
 
-  it('falls back to seed on corrupt storage (vitrina never crashes)', () => {
-    localStorage.setItem('technologies', '{broken');
-    const store = makeStore();
-    expect(selectAllTechnologies(store.getState())).toEqual(SEED);
-  });
-});
-
-describe('reducers', () => {
-  it('addTechnology appends the record verbatim', () => {
-    const store = makeStore();
-
-    store.dispatch(addTechnology(NEW_TECH));
-
-    const all = selectAllTechnologies(store.getState());
-    expect(all).toHaveLength(SEED.length + 1);
-    expect(all[all.length - 1]).toEqual(NEW_TECH);
-  });
-
-  it('updateTechnology merges the patch and preserves the key', () => {
-    const store = makeStore();
-
-    store.dispatch(
-      updateTechnology({
+    expect(selectAllTechnologies(store.getState())).toEqual([
+      {
         key: 'react',
-        patch: { url: 'https://cdn.example.com/react.svg', invertInDark: false },
-      })
-    );
-
-    const updated = selectAllTechnologies(store.getState()).find((t) => t.key === 'react');
-    expect(updated?.url).toBe('https://cdn.example.com/react.svg');
-    expect(updated?.invertInDark).toBe(false);
+        name: 'react',
+        url: 'https://cdn.example/react.svg',
+        invertInDark: true,
+      },
+      {
+        key: 'custom',
+        name: 'custom',
+        url: '2f1c9a7e-4b3d-4c8f-9a1b-7d6e5f4a3b2c.webp',
+      },
+    ]);
   });
 
-  it('updateTechnology is a no-op for an unknown key', () => {
+  it('setAll replaces the read model and accepts an empty list', () => {
     const store = makeStore();
+    const records = [{ key: 'vue', name: 'vue', url: 'https://cdn.example/vue.svg' }];
+    store.dispatch(setAll(records));
+    expect(selectAllTechnologies(store.getState())).toEqual(records);
+
+    store.dispatch(setAll([]));
+    expect(selectAllTechnologies(store.getState())).toEqual([]);
+  });
+
+  it('getTechnologies fulfilled with [] clears the read model', () => {
+    const store = makeStore();
+    store.dispatch(seedTechnologiesAction([DTO]));
+    store.dispatch(seedTechnologiesAction([]));
+    expect(selectAllTechnologies(store.getState())).toEqual([]);
+  });
+
+  it('a rejected getTechnologies refetch preserves the previously loaded catalog', () => {
+    const store = makeStore();
+    store.dispatch(seedTechnologiesAction([DTO]));
     const before = selectAllTechnologies(store.getState());
 
-    store.dispatch(
-      updateTechnology({ key: 'ghost', patch: { url: 'https://cdn.example.com/x.svg' } })
-    );
+    store.dispatch({
+      type: 'api/executeQuery/rejected',
+      error: { message: 'network error' },
+      meta: {
+        arg: {
+          endpointName: 'getTechnologies',
+          originalArgs: undefined,
+          queryCacheKey: 'getTechnologies(undefined)',
+          type: 'query',
+        },
+        requestId: 'technologies-slice-rejected',
+        requestStatus: 'rejected',
+        rejectedWithValue: false,
+        requestState: 'complete',
+        aborted: false,
+        condition: false,
+      },
+    });
 
-    expect(selectAllTechnologies(store.getState())).toEqual(before);
-  });
-
-  it('removeTechnology removes only the target; an unknown key is a no-op', () => {
-    const store = makeStore();
-
-    store.dispatch(removeTechnology('react'));
-    expect(selectAllTechnologies(store.getState())).toHaveLength(SEED.length - 1);
-    expect(selectAllTechnologies(store.getState()).find((t) => t.key === 'react')).toBeUndefined();
-
-    store.dispatch(removeTechnology('ghost'));
-    expect(selectAllTechnologies(store.getState())).toHaveLength(SEED.length - 1);
+    expect(selectAllTechnologies(store.getState())).toBe(before);
+    expect(selectAllTechnologies(store.getState())).toHaveLength(1);
   });
 });
 
-describe('selectors (D4 seed fallback)', () => {
+describe('selectors', () => {
   it('selectAllTechnologies reads the technologies key of the root state', () => {
     const store = makeStore();
     expect(selectAllTechnologies(store.getState())).toBe(store.getState().technologies);
   });
 
-  it('falls back to the seed when the slice is absent from state (bare tests / Storybook)', () => {
-    expect(selectAllTechnologies({})).toEqual(TECHNOLOGIES_SEED);
+  it('selectAllTechnologies reads an empty catalog when the slice is absent (no seed fallback)', () => {
+    expect(selectAllTechnologies({})).toEqual([]);
   });
 
   it('selectTechnologyKeys returns keys in catalog order', () => {
     const store = makeStore();
+    store.dispatch(setAll([...TECHNOLOGIES_SEED]));
     expect(selectTechnologyKeys(store.getState())).toEqual(TECHNOLOGIES_SEED.map((t) => t.key));
   });
 
   it('selectTechnologyKeys never throws without the slice', () => {
-    expect(selectTechnologyKeys({})).toEqual(TECHNOLOGIES_SEED.map((t) => t.key));
+    expect(selectTechnologyKeys({})).toEqual([]);
   });
 });

@@ -124,6 +124,7 @@ export const HomePage: React.FC = () => {
           <MyWork
             content={allProjects}
             status={toMyWorkStatus(projectsQuery.status)}
+            technologies={technologies}
             onRetry={handleProjectsRetry}
           />
           <WorkHistory content={jobsContent} status={toWorkHistoryStatus(jobsQuery.status)} />

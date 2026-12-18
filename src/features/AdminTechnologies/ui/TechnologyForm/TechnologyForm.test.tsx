@@ -1,64 +1,95 @@
 // ============================================
-// TechnologyForm tests (technologies-crud SPEC, WU-3)
-// + tech-icon-upload (issue #261, WU-1)
+// TechnologyForm tests (E2 §4.1: RTK Query mutation-backed CRUD)
 // ============================================
 //
-// RED-first contract (gold standard: AdminSkills TechnologyForm):
-// - create/edit inside the flat catalog; §validation mapped to i18n keys
+// Contract:
+// - create/edit inside the flat catalog; validation mapped to i18n keys
 //   (bad slug → adminTechKeyInvalid, duplicate → adminTechKeyExists,
 //   create without a file → adminTechIconRequired);
-// - tech-icon-upload A1: the iconUrl Input is GONE — the value only ever
-//   comes from the FileUpload flow (pending selection in component state,
-//   the REAL `/images/technologies/<name>` path is resolved at SAVE time
-//   against the backend upload seam); create requires a file, edit with
-//   no new file KEEPS the stored url;
-// - D7: the key is IMMUTABLE in edit mode — the Input is disabled AND the
-//   edit zod schema rejects a changed key, so even a forced DOM change
-//   cannot rename the record (update stays keyed by the original);
-// - persist BEFORE dispatch (§3), Toast feedback, exit-edit on success.
+// - the write body goes through `upsertTechnology.initiate(toTechnologyUpsertDto)`
+//   and OMITS `name` (server derives it from key); the uploaded media key is
+//   preserved raw in the body;
+// - tech-icon-upload A1: create requires a file, edit with no new file KEEPS
+//   the stored url; a failed upload toasts and keeps the form open;
+// - failure keeps the form open with the RFC 7807 problem message, logs
+//   `x-request-id` and cleans up the file uploaded for THIS attempt only;
+// - D7: the key is IMMUTABLE in edit mode — disabled AND schema-rejected;
+// - the name field is gone from the form UI;
+// - preview icon is mediaUrl'd only when `isTechnologyUrl` accepts it.
 
+import { MEDIA_BASE } from '@/shared/lib/media';
 import type { Technology } from '@/entities/Technology';
 import type { ImageUploadOutcome } from '@/shared/lib/imageUpload';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TechnologyForm } from './TechnologyForm';
 
-const { persistSpy, addSpy, updateSpy, addToast, holder, dirMocks, uploadMocks } = vi.hoisted(
-  () => ({
-    persistSpy: vi.fn((_data: unknown[]) => true),
-    addSpy: vi.fn((payload: unknown) => ({ type: 'technologies/addTechnology', payload })),
-    updateSpy: vi.fn((payload: unknown) => ({ type: 'technologies/updateTechnology', payload })),
-    addToast: vi.fn(),
-    holder: {
-      state: {
-        technologies: [
-          {
-            key: 'react',
-            url: 'https://cdn.jsdelivr.net/gh/devicons/devicon/icons/react/react-original.svg',
-          },
-        ] as Technology[],
+// Fixture media key (UUID-shaped, zero-padded on purpose: no secret-like
+// entropy, so secret scanners do not flag a fake test upload).
+const uploadedMediaKey = '00000000-0000-4000-8000-000000000001.svg';
+
+const { requests, addToast, holder, dirMocks, uploadMocks } = vi.hoisted(() => ({
+  requests: {
+    upsertCalls: [] as unknown[],
+    upsertError: null as unknown,
+  },
+  addToast: vi.fn(),
+  holder: {
+    state: {
+      technologies: [
+        {
+          key: 'react',
+          name: 'React',
+          url: 'https://cdn.jsdelivr.net/gh/devicons/devicon/icons/react/react-original.svg',
+        },
+      ] as Technology[],
+    },
+  },
+  // Orphan cleanup for non-media paths still goes through the shared helper.
+  dirMocks: {
+    remove: vi.fn(async (_path: string) => true),
+  },
+  // The backend upload seam replaced the File-System-Access write.
+  uploadMocks: {
+    upload: vi.fn(async (_params: { blob: Blob; name: string }): Promise<ImageUploadOutcome> => ({
+      ok: true,
+      file: { key: uploadedMediaKey, width: 24, height: 24, variants: [] },
+    })),
+    remove: vi.fn(async (_key: string) => true),
+  },
+}));
+
+const okResult = (value: unknown) => {
+  const promise = Promise.resolve(value);
+  return Object.assign(promise, { unwrap: () => promise });
+};
+
+const errorResult = (error: unknown) => {
+  const promise = Promise.reject(error);
+  return Object.assign(promise, { unwrap: () => promise });
+};
+
+vi.mock('@/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api')>();
+  return {
+    ...actual,
+    apiSlice: {
+      ...actual.apiSlice,
+      endpoints: {
+        ...actual.apiSlice.endpoints,
+        upsertTechnology: {
+          ...actual.apiSlice.endpoints.upsertTechnology,
+          initiate: ((arg: unknown) => {
+            requests.upsertCalls.push(arg);
+            const result =
+              requests.upsertError !== null ? errorResult(requests.upsertError) : okResult({});
+            return () => result;
+          }) as unknown as typeof actual.apiSlice.endpoints.upsertTechnology.initiate,
+        },
       },
     },
-    // Orphan cleanup still goes through the shared imageDir helper.
-    dirMocks: {
-      remove: vi.fn(async (_path: string) => true),
-    },
-    // The backend upload seam replaced the File-System-Access write.
-    uploadMocks: {
-      upload: vi.fn(async (params: { blob: Blob; name: string }): Promise<ImageUploadOutcome> => ({
-        ok: true,
-        file: { key: `/images/technologies/${params.name}`, width: 24, height: 24, variants: [] },
-      })),
-    },
-  })
-);
-
-vi.mock('@/entities/Technology', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/entities/Technology')>()),
-  persistTechnologies: persistSpy,
-  addTechnology: addSpy,
-  updateTechnology: updateSpy,
-}));
+  };
+});
 
 vi.mock('@/shared/lib/imageDir', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/lib/imageDir')>()),
@@ -69,6 +100,7 @@ vi.mock('@/shared/lib/imageUpload', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/lib/imageUpload')>()),
   uploadImage: uploadMocks.upload,
   uploadLegacyImage: uploadMocks.upload,
+  removeMedia: uploadMocks.remove,
 }));
 
 // Deterministic labels: t(key) => key — assertions target raw i18n keys.
@@ -89,13 +121,31 @@ vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
 
 // Store holder instead of StoreProvider: `features → app` is a banned FSD
 // hop; the REAL selectors run against whatever state the test installs.
+// Dispatch executes the RTK Query thunk returned by the mocked initiate.
 vi.mock('react-redux', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-redux')>();
   return {
     ...actual,
     useSelector: (selector: (state: typeof holder.state) => unknown) => selector(holder.state),
-    useDispatch: () => (_action: unknown) => undefined,
+    useDispatch: () => (action: unknown) =>
+      typeof action === 'function' ? (action as () => unknown)() : action,
   };
+});
+
+/** RFC 7807 error carrying a real Response with x-request-id (log contract). */
+const problemError = (detail = 'Key is already taken', status = 422, requestId = 'req-tech-1') => ({
+  status,
+  data: {
+    title: 'Validation failed',
+    detail,
+    status,
+  },
+  meta: {
+    response: new Response(null, {
+      status,
+      headers: { 'x-request-id': requestId },
+    }),
+  },
 });
 
 const keyInput = () => screen.getByLabelText('adminTechKeyLabel');
@@ -118,10 +168,12 @@ const uploadSvg = async (fileName = 'tech-logo.svg') => {
 describe('TechnologyForm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    persistSpy.mockReturnValue(true);
+    requests.upsertCalls.length = 0;
+    requests.upsertError = null;
     holder.state.technologies = [
       {
         key: 'react',
+        name: 'React',
         url: 'https://cdn.jsdelivr.net/gh/devicons/devicon/icons/react/react-original.svg',
       },
     ];
@@ -134,14 +186,11 @@ describe('TechnologyForm', () => {
         static revokeObjectURL = vi.fn();
       }
     );
-    // imageDir cleanup defaults — some tests override per-case.
     dirMocks.remove.mockResolvedValue(true);
-    // `vi.clearAllMocks()` does NOT reset implementations — re-arm the
-    // upload default every test (Once-queues from a failing test would
-    // otherwise leak the failure into the next one).
-    uploadMocks.upload.mockImplementation(async (params: { blob: Blob; name: string }) => ({
+    uploadMocks.remove.mockResolvedValue(true);
+    uploadMocks.upload.mockImplementation(async (_params: { blob: Blob; name: string }) => ({
       ok: true as const,
-      file: { key: `/images/technologies/${params.name}`, width: 24, height: 24, variants: [] },
+      file: { key: uploadedMediaKey, width: 24, height: 24, variants: [] },
     }));
   });
 
@@ -149,6 +198,13 @@ describe('TechnologyForm', () => {
     vi.clearAllMocks();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('renders the key field and no name field (name removed from the write contract)', () => {
+    render(<TechnologyForm />);
+
+    expect(keyInput()).toBeInTheDocument();
+    expect(screen.queryByLabelText('adminTechNameLabel')).not.toBeInTheDocument();
   });
 
   it('create mode: Save starts disabled and enables when dirty', () => {
@@ -166,10 +222,10 @@ describe('TechnologyForm', () => {
     fireEvent.click(submitButton());
 
     expect(await screen.findByRole('alert')).toHaveTextContent('adminTechIconRequired');
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(requests.upsertCalls).toHaveLength(0);
   });
 
-  it('create mode: shows adminTechKeyInvalid for a non-slug key and persists nothing', async () => {
+  it('create mode: shows adminTechKeyInvalid for a non-slug key and sends nothing', async () => {
     render(<TechnologyForm />);
     await uploadSvg();
     fireEvent.change(keyInput(), { target: { value: 'React 19' } });
@@ -177,7 +233,7 @@ describe('TechnologyForm', () => {
     fireEvent.click(submitButton());
 
     expect(await screen.findByRole('alert')).toHaveTextContent('adminTechKeyInvalid');
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(requests.upsertCalls).toHaveLength(0);
   });
 
   it('create mode: shows adminTechKeyExists for a duplicate key', async () => {
@@ -188,19 +244,10 @@ describe('TechnologyForm', () => {
     fireEvent.click(submitButton());
 
     expect(await screen.findByRole('alert')).toHaveTextContent('adminTechKeyExists');
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(requests.upsertCalls).toHaveLength(0);
   });
 
-  it('create mode: an uploaded SVG lands as the /images/technologies path — persist BEFORE dispatch', async () => {
-    const calls: string[] = [];
-    persistSpy.mockImplementation(() => {
-      calls.push('persist');
-      return true;
-    });
-    addSpy.mockImplementation((payload: unknown) => {
-      calls.push('dispatch');
-      return { type: 'technologies/addTechnology', payload };
-    });
+  it('create mode: uploads the SVG and sends a DTO without name, preserving the raw media key', async () => {
     const onExitEdit = vi.fn();
 
     render(<TechnologyForm onExitEdit={onExitEdit} />);
@@ -213,29 +260,27 @@ describe('TechnologyForm', () => {
     await waitFor(() =>
       expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'adminTechSaved' }))
     );
-    expect(calls).toEqual(['persist', 'dispatch']);
-    expect(uploadMocks.upload).toHaveBeenCalledWith({
-      blob: expect.any(Blob),
-      name: 'vue-logo.svg',
-    });
-    expect(persistSpy).toHaveBeenCalledWith(
-      expect.arrayContaining([
-        expect.objectContaining({ key: 'react' }),
-        expect.objectContaining({
-          key: 'vue',
-          url: '/images/technologies/vue-logo.svg',
-          invertInDark: true,
-        }),
-      ])
+    expect(uploadMocks.upload).toHaveBeenCalledWith(
+      {
+        blob: expect.any(Blob),
+        name: 'vue-logo.svg',
+      },
+      'icon'
     );
-    expect(addSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ key: 'vue', url: '/images/technologies/vue-logo.svg' })
-    );
+    expect(requests.upsertCalls).toEqual([
+      {
+        key: 'vue',
+        url: uploadedMediaKey,
+        invertInDark: true,
+      },
+    ]);
+    expect(requests.upsertCalls[0]).not.toHaveProperty('name');
     expect(onExitEdit).toHaveBeenCalled();
   });
 
-  it('create mode: persist failure shows adminTechPersistError and skips dispatch', async () => {
-    persistSpy.mockReturnValue(false);
+  it('create mode: mutation failure shows the RFC 7807 message, logs x-request-id and keeps the form open', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    requests.upsertError = problemError('Key is already taken', 422, 'req-tech-save');
 
     render(<TechnologyForm />);
     await uploadSvg();
@@ -243,17 +288,20 @@ describe('TechnologyForm', () => {
 
     fireEvent.click(submitButton());
 
-    await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'adminTechPersistError', type: 'error' })
-      )
+    expect(await screen.findByTestId('technology-form-error')).toHaveTextContent(
+      'Validation failed: Key is already taken (422)'
     );
-    expect(addSpy).not.toHaveBeenCalled();
-    // The form keeps the typed values for a retry (§7).
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'adminTechSaveError', type: 'error' })
+    );
+    expect(errorSpy).toHaveBeenCalledWith('[AdminTechnologies] technology save failed', {
+      status: 422,
+      requestId: 'req-tech-save',
+    });
     expect(keyInput()).toHaveValue('vue');
   });
 
-  it('create mode: a failed backend upload toasts and keeps the form open (no persist/dispatch)', async () => {
+  it('create mode: a failed backend upload toasts and keeps the form open (no mutation)', async () => {
     const onExitEdit = vi.fn();
     uploadMocks.upload.mockResolvedValueOnce({ ok: false, reason: 'write-failed' });
 
@@ -268,29 +316,9 @@ describe('TechnologyForm', () => {
         expect.objectContaining({ message: 'adminTechIconUploadSaveError', type: 'error' })
       )
     );
-    expect(persistSpy).not.toHaveBeenCalled();
-    expect(addSpy).not.toHaveBeenCalled();
+    expect(requests.upsertCalls).toHaveLength(0);
     expect(onExitEdit).not.toHaveBeenCalled();
-    // The form is still there with its values for a retry (§7).
     expect(keyInput()).toHaveValue('vue');
-  });
-
-  it('create mode: a permission-denied upload toasts and persists nothing', async () => {
-    uploadMocks.upload.mockResolvedValueOnce({ ok: false, reason: 'permission-denied' });
-
-    render(<TechnologyForm />);
-    await uploadSvg();
-    fireEvent.change(keyInput(), { target: { value: 'vue' } });
-
-    fireEvent.click(submitButton());
-
-    await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'adminTechIconUploadSaveError', type: 'error' })
-      )
-    );
-    expect(persistSpy).not.toHaveBeenCalled();
-    expect(addSpy).not.toHaveBeenCalled();
   });
 
   it('edit mode: prefills the record and DISABLES the key input (D7)', () => {
@@ -309,7 +337,22 @@ describe('TechnologyForm', () => {
     expect(invertSelect()).toHaveValue('true');
   });
 
-  it('edit mode: previews the CURRENT stored icon above the uploader (A2)', () => {
+  it('edit mode: previews a valid stored media key through mediaUrl (A2)', () => {
+    render(
+      <TechnologyForm
+        technology={{
+          key: 'react',
+          url: uploadedMediaKey,
+        }}
+      />
+    );
+
+    const preview = screen.getByAltText('');
+    expect(preview).toHaveAttribute('src', `${MEDIA_BASE}/${uploadedMediaKey}`);
+    expect(screen.getByText('adminTechIconCurrent')).toBeInTheDocument();
+  });
+
+  it('edit mode: does not preview a stored URL that fails isTechnologyUrl', () => {
     render(
       <TechnologyForm
         technology={{
@@ -319,9 +362,7 @@ describe('TechnologyForm', () => {
       />
     );
 
-    const preview = screen.getByAltText('');
-    expect(preview).toHaveAttribute('src', '/images/technologies/react-19.svg');
-    expect(screen.getByText('adminTechIconCurrent')).toBeInTheDocument();
+    expect(screen.queryByText('adminTechIconCurrent')).not.toBeInTheDocument();
   });
 
   it('create mode: shows NO current-icon preview', () => {
@@ -330,7 +371,7 @@ describe('TechnologyForm', () => {
     expect(screen.queryByText('adminTechIconCurrent')).not.toBeInTheDocument();
   });
 
-  it('edit mode: a forced key change is rejected by the schema — nothing persists', async () => {
+  it('edit mode: a forced key change is rejected by the schema — nothing is sent', async () => {
     render(
       <TechnologyForm technology={{ key: 'react', url: 'https://cdn.example.com/react.svg' }} />
     );
@@ -341,8 +382,7 @@ describe('TechnologyForm', () => {
     fireEvent.click(submitButton());
 
     expect(await screen.findByRole('alert')).toHaveTextContent('adminTechKeyInvalid');
-    expect(persistSpy).not.toHaveBeenCalled();
-    expect(updateSpy).not.toHaveBeenCalled();
+    expect(requests.upsertCalls).toHaveLength(0);
   });
 
   it('edit mode: Save without a new file KEEPS the stored url (keep-current)', async () => {
@@ -365,21 +405,17 @@ describe('TechnologyForm', () => {
       expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'adminTechSaved' }))
     );
     expect(uploadMocks.upload).not.toHaveBeenCalled();
-    expect(persistSpy).toHaveBeenCalledWith([
+    expect(requests.upsertCalls).toEqual([
       {
         key: 'react',
         url: 'https://cdn.example.com/react.svg',
         invertInDark: true,
       },
     ]);
-    expect(updateSpy).toHaveBeenCalledWith({
-      key: 'react',
-      patch: { url: 'https://cdn.example.com/react.svg', invertInDark: true },
-    });
     expect(onExitEdit).toHaveBeenCalled();
   });
 
-  it('edit mode: an uploaded SVG replaces the stored url with the new path', async () => {
+  it('edit mode: an uploaded SVG replaces the stored url with the raw media key', async () => {
     render(
       <TechnologyForm
         technology={{
@@ -395,20 +431,16 @@ describe('TechnologyForm', () => {
     await waitFor(() =>
       expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'adminTechSaved' }))
     );
-    expect(persistSpy).toHaveBeenCalledWith([
+    expect(requests.upsertCalls).toEqual([
       {
         key: 'react',
-        url: '/images/technologies/react-19.svg',
+        url: uploadedMediaKey,
         invertInDark: false,
       },
     ]);
-    expect(updateSpy).toHaveBeenCalledWith({
-      key: 'react',
-      patch: { url: '/images/technologies/react-19.svg', invertInDark: false },
-    });
   });
 
-  it('Cancel calls onExitEdit without persisting', () => {
+  it('Cancel calls onExitEdit without sending anything', () => {
     const onExitEdit = vi.fn();
     render(<TechnologyForm onExitEdit={onExitEdit} />);
 
@@ -416,40 +448,17 @@ describe('TechnologyForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'adminTechCancel' }));
 
     expect(onExitEdit).toHaveBeenCalled();
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(requests.upsertCalls).toHaveLength(0);
     expect(addToast).not.toHaveBeenCalled();
   });
 
-  // ---- orphan cleanup on persist failure (2026-10-22 tail) ----
-  // The file is written INSIDE handleSave, before persist — a failed
-  // persist must remove the just-written file (spec §Контракт FileUpload),
-  // EXCEPT a same-name overwrite the stored record still points at.
+  // ---- orphan cleanup on mutation failure ----
+  // The file is uploaded INSIDE handleSave, before the mutation — a failed
+  // mutation must remove the just-uploaded file, EXCEPT a same-name overwrite
+  // the stored record still points at.
 
-  it('create mode: persist failure REMOVES the just-written file and keeps the form open', async () => {
-    persistSpy.mockReturnValue(false);
-
-    render(<TechnologyForm />);
-    await uploadSvg('tech-logo.svg');
-    fireEvent.change(keyInput(), { target: { value: 'vue' } });
-
-    fireEvent.click(submitButton());
-
-    await waitFor(() =>
-      expect(dirMocks.remove).toHaveBeenCalledWith('/images/technologies/tech-logo.svg')
-    );
-    await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'adminTechPersistError', type: 'error' })
-      )
-    );
-    expect(addSpy).not.toHaveBeenCalled();
-    expect(keyInput()).toHaveValue('vue'); // the form stays open for a retry
-  });
-
-  it('create mode: a THROWN persist fails like `false` — toast + cleanup, no dispatch', async () => {
-    persistSpy.mockImplementation(() => {
-      throw new Error('storage quota');
-    });
+  it('create mode: mutation failure REMOVES the just-uploaded media file and keeps the form open', async () => {
+    requests.upsertError = problemError();
 
     render(<TechnologyForm />);
     await uploadSvg('tech-logo.svg');
@@ -457,19 +466,13 @@ describe('TechnologyForm', () => {
 
     fireEvent.click(submitButton());
 
-    await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'adminTechPersistError', type: 'error' })
-      )
-    );
-    await waitFor(() =>
-      expect(dirMocks.remove).toHaveBeenCalledWith('/images/technologies/tech-logo.svg')
-    );
-    expect(addSpy).not.toHaveBeenCalled();
+    expect(await screen.findByTestId('technology-form-error')).toBeInTheDocument();
+    expect(uploadMocks.remove).toHaveBeenCalledWith(uploadedMediaKey);
+    expect(dirMocks.remove).not.toHaveBeenCalled();
     expect(keyInput()).toHaveValue('vue');
   });
 
-  it('create mode: a successful save does NOT remove the written file', async () => {
+  it('create mode: a successful save does NOT remove the uploaded file', async () => {
     render(<TechnologyForm />);
     await uploadSvg('tech-logo.svg');
     fireEvent.change(keyInput(), { target: { value: 'vue' } });
@@ -479,11 +482,12 @@ describe('TechnologyForm', () => {
     await waitFor(() =>
       expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'adminTechSaved' }))
     );
+    expect(uploadMocks.remove).not.toHaveBeenCalled();
     expect(dirMocks.remove).not.toHaveBeenCalled();
   });
 
-  it('edit mode: persist failure removes the uploaded REPLACEMENT file', async () => {
-    persistSpy.mockReturnValue(false);
+  it('edit mode: mutation failure removes the uploaded replacement file', async () => {
+    requests.upsertError = problemError();
 
     render(
       <TechnologyForm technology={{ key: 'react', url: 'https://cdn.example.com/react.svg' }} />
@@ -492,32 +496,25 @@ describe('TechnologyForm', () => {
 
     fireEvent.click(submitButton());
 
-    await waitFor(() =>
-      expect(dirMocks.remove).toHaveBeenCalledWith('/images/technologies/react-19.svg')
-    );
-    expect(updateSpy).not.toHaveBeenCalled();
+    expect(await screen.findByTestId('technology-form-error')).toBeInTheDocument();
+    expect(uploadMocks.remove).toHaveBeenCalledWith(uploadedMediaKey);
   });
 
-  it('edit mode: persist failure does NOT remove a same-name overwrite (record still points at it)', async () => {
-    persistSpy.mockReturnValue(false);
+  it('edit mode: mutation failure does NOT remove a same-name overwrite (record still points at it)', async () => {
+    requests.upsertError = problemError();
 
-    render(
-      <TechnologyForm technology={{ key: 'react', url: '/images/technologies/react-19.svg' }} />
-    );
+    render(<TechnologyForm technology={{ key: 'react', url: uploadedMediaKey }} />);
     await uploadSvg('react-19.svg');
 
     fireEvent.click(submitButton());
 
-    await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'adminTechPersistError', type: 'error' })
-      )
-    );
+    expect(await screen.findByTestId('technology-form-error')).toBeInTheDocument();
+    expect(uploadMocks.remove).not.toHaveBeenCalled();
     expect(dirMocks.remove).not.toHaveBeenCalled();
   });
 
-  it('edit mode: persist failure WITHOUT a new file (keep-current) removes nothing', async () => {
-    persistSpy.mockReturnValue(false);
+  it('edit mode: mutation failure WITHOUT a new file (keep-current) removes nothing', async () => {
+    requests.upsertError = problemError();
 
     render(
       <TechnologyForm technology={{ key: 'react', url: 'https://cdn.example.com/react.svg' }} />
@@ -526,11 +523,8 @@ describe('TechnologyForm', () => {
 
     fireEvent.click(submitButton());
 
-    await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'adminTechPersistError', type: 'error' })
-      )
-    );
+    expect(await screen.findByTestId('technology-form-error')).toBeInTheDocument();
+    expect(uploadMocks.remove).not.toHaveBeenCalled();
     expect(dirMocks.remove).not.toHaveBeenCalled();
   });
 });

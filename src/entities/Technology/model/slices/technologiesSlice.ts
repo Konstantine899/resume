@@ -1,42 +1,38 @@
 // ============================================
-// technologies slice (SPEC D5)
+// technologies slice — Technology catalog read-model (E2 §4.1)
 // ============================================
 //
-// Stage-1 store for the CATALOG collection (`Technology[]`). Rules:
-// - Persist FIRST, dispatch only when persist returned success — the
-//   reducer never touches localStorage (side effects live in storage.ts).
-// - Lazy hydration: the stored catalog is read on the FIRST reducer call —
-//   i.e. at configureStore — not at module import (resume-rtk-lazy-hydration).
-// - The record key IS the identity (D7): edits change url/invertInDark only.
+// Server-backed read model: the slice starts empty and is populated ONLY by
+// the `getTechnologies` query success (DTO → domain via the entities adapter)
+// or by `setAll`. There is no localStorage hydration, no seed fallback and no
+// UI-driven CRUD reducer — writer paths go through RTK Query mutations
+// (`upsertTechnology` / `deleteTechnology`) and the subsequent tag
+// invalidation refetch.
+//
+// `matchRejected` intentionally has NO handler: a failed refetch keeps the
+// previously loaded catalog instead of wiping it.
 
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
-import { seedTechnologies } from '../constants/constants';
-import { readTechnologies } from '../services/storage';
-import type { Technology, TechnologyUpdatePatch } from '../types/types';
+import { apiSlice } from '@/shared/api';
+import { adaptTechnology } from '../../lib/adapters';
+import type { Technology } from '../types/types';
 
 const technologiesSlice = createSlice({
   name: 'technologies',
-  // Placeholder for RTK's typing; the real first state comes from the
-  // hydration wrapper below.
   initialState: [] as Technology[],
   reducers: {
-    addTechnology(state, action: PayloadAction<Technology>) {
-      state.push(action.payload);
+    setAll(_state, action: PayloadAction<Technology[]>) {
+      return action.payload;
     },
-    updateTechnology(state, action: PayloadAction<{ key: string; patch: TechnologyUpdatePatch }>) {
-      const found = state.find((tech) => tech.key === action.payload.key);
-      if (found) Object.assign(found, action.payload.patch);
-    },
-    removeTechnology(state, action: PayloadAction<string>) {
-      const index = state.findIndex((tech) => tech.key === action.payload);
-      if (index !== -1) state.splice(index, 1);
-    },
+  },
+  extraReducers: (builder) => {
+    builder.addMatcher(apiSlice.endpoints.getTechnologies.matchFulfilled, (_state, action) =>
+      action.payload.map(adaptTechnology)
+    );
   },
 });
 
-export const { addTechnology, removeTechnology, updateTechnology } = technologiesSlice.actions;
+export const { setAll } = technologiesSlice.actions;
 
-/** Store → stored catalog → seed: every unreadable state lands on the seed (D5). */
-export const technologiesReducer: typeof technologiesSlice.reducer = (state, action) =>
-  technologiesSlice.reducer(state ?? readTechnologies() ?? seedTechnologies(), action);
+export const technologiesReducer: typeof technologiesSlice.reducer = technologiesSlice.reducer;

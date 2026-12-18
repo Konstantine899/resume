@@ -4,25 +4,31 @@
 // ============================================
 //
 // Gold standard: features/AdminSkills/ui/TechnologyForm (RHF + zodResolver,
-// persist BEFORE dispatch, Toast feedback, exit-edit on success). The page
-// OWNS the modal (A12) — this form has NO h2/intro: the modal header is
-// the dialog's accessible name (aria-dialog-name).
+// Toast feedback, exit-edit on success). The page OWNS the modal (A12) —
+// this form has NO h2/intro: the modal header is the dialog's accessible
+// name (aria-dialog-name).
+//
+// E2 §4.1 (server-backed writer):
+// - Writes go through the RTK Query `upsertTechnology` mutation with a DTO
+//   built by the entity adapter (`toTechnologyUpsertDto`); the server
+//   derives `name` from `key`, so the name field is gone from the form and
+//   write body. A failed mutation keeps the form open, surfaces the RFC 7807
+//   problem message and logs `x-request-id`.
 //
 // tech-icon-upload A1: the iconUrl URL Input is GONE — the icon only comes
 // from the kit FileUpload. onFileSelect keeps the pending
 // `FileUploadSelection` in component state and marks the RHF field dirty
 // with the file NAME as a provisional marker (`setValue('iconUrl', name,
-// {shouldDirty: true})` — Save enables); the REAL `/images/technologies/
-// <name>` path is resolved in the async `handleSave` against the shared
-// images directory (pick-root flow, ProjectForm/Skills pattern). A failed
-// write toasts and keeps the form open; edit with no new file KEEPS the
+// {shouldDirty: true})` — Save enables); the REAL media key is resolved in
+// the async `handleSave` against the shared backend upload seam. A failed
+// upload toasts and keeps the form open; edit with no new file KEEPS the
 // stored url (keep-current); create requires a file.
 //
-// Orphan cleanup (2026-10-22): the file is written INSIDE handleSave, so a
-// FAILED persist removes the just-written file best-effort
-// (`removeUploadedImage`); the pending selection stays in state, so a
-// retry re-writes it. A same-name overwrite is kept — the stored record
-// still points at that path.
+// Orphan cleanup (2026-10-22): the file is uploaded INSIDE handleSave, so a
+// FAILED mutation removes the just-uploaded file best-effort
+// (`removeMedia`/`removeUploadedImage`); the pending selection stays in
+// state, so a retry re-uploads it. A same-name overwrite is kept — the
+// stored record still points at that path.
 //
 // D7 (key immutability in edit): the key Input is DISABLED and the edit
 // schema re-checks `value === originalKey` — the update is always keyed
@@ -32,9 +38,10 @@
 // boolean, the Select speaks 'true'/'false' strings (kit A6 pattern).
 
 import { zodResolver } from '@hookform/resolvers/zod';
+import { apiSlice } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { ensureRootWithinGesture, removeUploadedImage } from '@/shared/lib/imageDir';
-import { isMediaKey } from '@/shared/lib/media';
+import { isMediaKey, mediaUrl } from '@/shared/lib/media';
 import { removeMedia, uploadImage } from '@/shared/lib/imageUpload';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
@@ -44,17 +51,21 @@ import { Form } from '@/shared/ui/Form';
 import { Input } from '@/shared/ui/Input';
 import { Paragraph } from '@/shared/ui/Paragraph';
 import { Select } from '@/shared/ui/Select';
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
 import React, { useCallback, useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useDispatch, useSelector } from 'react-redux';
 import {
-  addTechnology,
-  persistTechnologies,
+  isTechnologyUrl,
   selectAllTechnologies,
-  updateTechnology,
+  toTechnologyUpsertDto,
   type Technology,
 } from '@/entities/Technology';
 import type { SelectOption } from '@/shared/ui/Select';
+import {
+  logTechnologyRequestFailure,
+  technologyProblemMessage,
+} from '../../model/lib/technologyRequests';
 import {
   emptyTechnologyFormValues,
   makeTechnologyFormSchema,
@@ -65,16 +76,6 @@ import styles from './TechnologyForm.module.scss';
 
 /** SVG byte cap for the icon upload (~50 KB — Skills rev.2 parity). */
 const ICON_MAX_BYTES = 50_000;
-/** Fixed subdir under the remembered images root. */
-
-/** §3: the persist contract is `boolean` — a THROW must fail exactly like `false`. */
-function persistOutcome(persist: () => boolean): boolean {
-  try {
-    return persist();
-  } catch {
-    return false;
-  }
-}
 
 export interface TechnologyFormProps {
   className?: string;
@@ -92,9 +93,12 @@ export const TechnologyForm: React.FC<TechnologyFormProps> = ({
   onExitEdit,
 }) => {
   const catalog = useSelector(selectAllTechnologies);
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { t } = useLanguage();
   const { addToast } = useToast();
+  // E2 §4.1: RFC 7807 failure surfaced at form level (the backend has no
+  // field-level problem map — see technologyRequests.ts).
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const mode = technology ? 'edit' : 'create';
   // Uniqueness is checked against the CURRENT catalog minus nothing:
@@ -116,15 +120,15 @@ export const TechnologyForm: React.FC<TechnologyFormProps> = ({
   // (the ProjectForm pattern; watch() is React Compiler-incompatible).
   const values = useWatch({ control });
 
-  // A1: the picked file waits here until Save — `handleSave` writes it into
-  // the shared images directory and stores the returned path.
+  // A1: the picked file waits here until Save — `handleSave` uploads it and
+  // stores the returned media key.
   const [pendingFile, setPendingFile] = useState<FileUploadSelection | null>(null);
 
   const handleFileSelect = useCallback(
     (selection: FileUploadSelection) => {
       setPendingFile(selection);
       // Provisional marker (the file name) — only marks the form dirty so
-      // Save enables; the real path is resolved in handleSave.
+      // Save enables; the real media key is resolved in handleSave.
       setValue('iconUrl', selection.name, { shouldDirty: true });
     },
     [setValue]
@@ -135,13 +139,17 @@ export const TechnologyForm: React.FC<TechnologyFormProps> = ({
     { value: 'true', label: t('adminTechInvertYes') },
   ];
 
-  // §3 order: persist → dispatch → toast → exit. A1: an async submit — a
-  // pending selection is written to disk FIRST; a failed write toasts and
-  // keeps the form open (nothing persists).
+  // E2 §4.1 order: upload → mutation → toast → exit. A failed upload keeps
+  // the form open (nothing persists); a failed mutation keeps the form open
+  // with an RFC 7807 message and cleans up the file uploaded for THIS attempt.
   const handleSave = handleSubmit(async (data) => {
+    setSaveError(null);
     let url = data.iconUrl;
     if (pendingFile) {
-      const uploadOutcome = await uploadImage({ blob: pendingFile.blob, name: pendingFile.name });
+      const uploadOutcome = await uploadImage(
+        { blob: pendingFile.blob, name: pendingFile.name },
+        'icon'
+      );
       if (!uploadOutcome.ok) {
         addToast({ message: t('adminTechIconUploadSaveError'), type: 'error' });
         return; // form keeps the values for a retry
@@ -153,52 +161,35 @@ export const TechnologyForm: React.FC<TechnologyFormProps> = ({
       url = technology.url;
     }
 
-    // Orphan cleanup: the file above was JUST written — a failed persist
+    // Orphan cleanup: the file above was JUST uploaded — a failed mutation
     // must not leave it unreferenced on disk. Same-name overwrite is kept
-    // (the stored record still points at that path); removal is
-    // best-effort (never throws, never masks the toast below).
+    // (the stored record still points at that path); cleanup is best-effort
+    // (never throws, never masks the error surface below).
     const cleanupWrittenFile = async (): Promise<void> => {
       if (pendingFile && url !== technology?.url) {
         await (isMediaKey(url) ? removeMedia(url) : removeUploadedImage(url));
       }
     };
 
-    if (technology) {
-      const patch: { url: string; invertInDark: boolean; name?: string } = {
-        url,
-        invertInDark: data.invertInDark,
-      };
-      const cleanedName = data.name?.trim();
-      patch.name = cleanedName ? cleanedName : undefined;
-      const next = catalog.map((tech) =>
-        tech.key === technology.key ? { ...tech, ...patch } : tech
-      );
-      if (!persistOutcome(() => persistTechnologies(next))) {
-        await cleanupWrittenFile();
-        addToast({ message: t('adminTechPersistError'), type: 'error' });
-        return; // form keeps the values; store unchanged (§7)
-      }
-      // D7: keyed by the ORIGINAL record key — the form's key field is inert.
-      dispatch(updateTechnology({ key: technology.key, patch }));
-      addToast({ message: t('adminTechSaved'), type: 'success' });
-      onExitEdit?.();
-      return;
-    }
-    const cleanedName = data.name?.trim();
+    // D7: keyed by the ORIGINAL record key — the form's key field is inert.
     const record: Technology = {
-      key: data.key,
+      key: technology ? technology.key : data.key,
       url,
       invertInDark: data.invertInDark,
-      ...(cleanedName ? { name: cleanedName } : {}),
     };
-    if (!persistOutcome(() => persistTechnologies([...catalog, record]))) {
+
+    try {
+      await dispatch(
+        apiSlice.endpoints.upsertTechnology.initiate(toTechnologyUpsertDto(record))
+      ).unwrap();
+      addToast({ message: t('adminTechSaved'), type: 'success' });
+      onExitEdit?.();
+    } catch (error) {
       await cleanupWrittenFile();
-      addToast({ message: t('adminTechPersistError'), type: 'error' });
-      return;
+      logTechnologyRequestFailure('technology save', error);
+      setSaveError(technologyProblemMessage(error, t('adminTechSaveError')));
+      addToast({ message: t('adminTechSaveError'), type: 'error' });
     }
-    dispatch(addTechnology(record));
-    addToast({ message: t('adminTechSaved'), type: 'success' });
-    onExitEdit?.();
   });
 
   const handleCancel = () => {
@@ -206,8 +197,13 @@ export const TechnologyForm: React.FC<TechnologyFormProps> = ({
   };
 
   // WU-2 / A2: edit-mode preview of the CURRENT stored icon — the
-  // FileUpload preview shows only the just-picked file.
+  // FileUpload preview shows only the just-picked file. Guarded by
+  // `isTechnologyUrl` so an unsafe stored value never reaches an <img>.
   const currentIconUrl = technology ? technology.url : undefined;
+  const previewSrc =
+    currentIconUrl !== undefined && isTechnologyUrl(currentIconUrl)
+      ? mediaUrl(currentIconUrl)
+      : undefined;
 
   // Messages ARE i18n keys (see technologyFormSchema.ts) — t() echoes
   // unknown strings, so this mapping is total. RHF types `message` as
@@ -226,15 +222,6 @@ export const TechnologyForm: React.FC<TechnologyFormProps> = ({
     >
       <div className={styles.field}>
         <Input
-          label={t('adminTechNameLabel')}
-          value={values.name ?? ''}
-          fullWidth
-          {...register('name')}
-        />
-      </div>
-
-      <div className={styles.field}>
-        <Input
           label={t('adminTechKeyLabel')}
           error={keyError}
           value={values.key ?? ''}
@@ -245,9 +232,9 @@ export const TechnologyForm: React.FC<TechnologyFormProps> = ({
       </div>
 
       <div className={styles.field}>
-        {currentIconUrl && (
+        {previewSrc && (
           <div className={styles.iconPreviewRow}>
-            <img className={styles.iconPreview} src={currentIconUrl} alt="" />
+            <img className={styles.iconPreview} src={previewSrc} alt="" />
             <Paragraph asChild theme="muted" size="s">
               <span>{t('adminTechIconCurrent')}</span>
             </Paragraph>
@@ -283,6 +270,12 @@ export const TechnologyForm: React.FC<TechnologyFormProps> = ({
           fullWidth
         />
       </div>
+
+      {saveError ? (
+        <Paragraph asChild theme="error" size="s" data-testid="technology-form-error">
+          <span role="alert">{saveError}</span>
+        </Paragraph>
+      ) : null}
 
       <div className={styles.actions}>
         <Button type="submit" variant="primary" loading={isSubmitting} disabled={!isDirty}>

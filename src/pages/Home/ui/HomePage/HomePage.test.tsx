@@ -5,7 +5,6 @@ import type { ReactElement } from 'react';
 import { Provider } from 'react-redux';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SKILLS_DATA } from '@/entities/Skill';
-import { persistTechnologies, TECHNOLOGIES_STORAGE_KEY } from '@/entities/Technology';
 import { PROJECTS } from '@/entities/Project';
 import { About } from '@/features/About';
 import { Contact } from '@/features/Contact';
@@ -20,7 +19,7 @@ import { MyWork } from '@/features/MyWork';
 import { Skills } from '@/features/Skills';
 import { WorkHistory } from '@/features/WorkHistory';
 import { apiSlice, PUBLIC_QUERY_SUBSCRIPTION_OPTIONS } from '@/shared/api';
-import type { PublicJobDto, PublicProjectDto } from '@/shared/api';
+import type { PublicJobDto, PublicProjectDto, PublicTechnologyDto } from '@/shared/api';
 import { storeReducers } from '@/storeReducers';
 import { HomePage } from './HomePage';
 import styles from './HomePage.module.scss';
@@ -136,6 +135,26 @@ const seedJobs = (store: HomeStore, jobs: PublicJobDto[]) => {
   });
 };
 
+// Seed the technologies read model through the same fulfilled action the
+// real getTechnologies query produces (E2 §4.1).
+const seedTechnologies = (store: HomeStore, technologies: PublicTechnologyDto[]) => {
+  store.dispatch({
+    type: 'api/executeQuery/fulfilled',
+    payload: technologies,
+    meta: {
+      arg: {
+        endpointName: 'getTechnologies',
+        originalArgs: undefined,
+        queryCacheKey: 'getTechnologies(undefined)',
+        type: 'query',
+      },
+      requestId: 'home-page-technologies-test',
+      requestStatus: 'fulfilled',
+      fulfilledTimeStamp: Date.now(),
+    },
+  });
+};
+
 // HomePage reads the redux store (About/Contact/Projects/Skills/Jobs/
 // Technologies) — every render needs a real store with the root reducers.
 const renderHome = (
@@ -145,11 +164,13 @@ const renderHome = (
     status?: string;
     jobs?: PublicJobDto[];
     jobsStatus?: string;
+    technologies?: PublicTechnologyDto[];
   } = {}
 ) => {
   const store = createHomeStore();
   if (options.projects) seedProjects(store, options.projects);
   if (options.jobs) seedJobs(store, options.jobs);
+  if (options.technologies) seedTechnologies(store, options.technologies);
   apiMocks.projectsQueryState.status = options.status ?? 'uninitialized';
   apiMocks.jobsQueryState.status = options.jobsStatus ?? 'uninitialized';
   return render(<Provider store={store}>{ui}</Provider>);
@@ -222,21 +243,26 @@ describe('HomePage: About content wiring (WU-2)', () => {
 // stays store-free (Design C), same shape as every other content field.
 describe('HomePage: stack catalog wiring (WU-3)', () => {
   afterEach(() => {
-    localStorage.removeItem(TECHNOLOGIES_STORAGE_KEY);
     vi.clearAllMocks();
   });
 
-  it('passes the persisted Technology catalog from the store into About', () => {
-    persistTechnologies([{ key: 'rust', url: 'https://example.com/rust.svg' }]);
-    vi.mocked(About).mockClear(); // drop calls from the tests above
+  it('passes the Technology catalog from the store into About and MyWork', () => {
+    vi.mocked(About).mockClear();
+    vi.mocked(MyWork).mockClear();
 
-    renderHome(<HomePage />);
+    renderHome(<HomePage />, {
+      technologies: [{ key: 'rust', url: 'https://example.com/rust.svg' }],
+    });
 
-    const calls = vi.mocked(About).mock.calls;
-    expect(calls.length).toBeGreaterThan(0);
-    const technologies = calls[0]?.[0]?.technologies;
+    const aboutCalls = vi.mocked(About).mock.calls;
+    expect(aboutCalls.length).toBeGreaterThan(0);
+    const technologies = aboutCalls[0]?.[0]?.technologies;
     expect(technologies).toHaveLength(1);
     expect(technologies?.[0]?.key).toBe('rust');
+
+    const myWorkCalls = vi.mocked(MyWork).mock.calls;
+    expect(myWorkCalls.length).toBeGreaterThan(0);
+    expect(myWorkCalls[0]?.[0]?.technologies).toHaveLength(1);
   });
 });
 

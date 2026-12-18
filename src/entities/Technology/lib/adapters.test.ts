@@ -20,16 +20,22 @@ describe('Technology adapters', () => {
     });
   });
 
-  it('normalizes media keys to media URLs and keeps http(s) URLs', () => {
+  it('keeps raw dto.url untouched (no mediaUrl rewrite)', () => {
     const fromKey = adaptTechnology({ key: 'icon', url: UUID_KEY });
-    expect(fromKey.url).toContain('/media/');
-    expect(fromKey.url).toContain(UUID_KEY);
+    expect(fromKey.url).toBe(UUID_KEY);
 
     const fromUrl = adaptTechnology({ key: 'icon', url: 'https://cdn.example/a.svg' });
     expect(fromUrl.url).toBe('https://cdn.example/a.svg');
   });
 
-  it('writes the upsert DTO without name', () => {
+  it('copies invertInDark only when defined', () => {
+    expect(adaptTechnology({ key: 'icon', url: UUID_KEY })).not.toHaveProperty('invertInDark');
+    expect(adaptTechnology({ key: 'icon', url: UUID_KEY, invertInDark: false }).invertInDark).toBe(
+      false
+    );
+  });
+
+  it('writes the upsert DTO without name and keeps the raw url', () => {
     const dto = toTechnologyUpsertDto({
       key: 'react',
       name: 'React',
@@ -44,6 +50,11 @@ describe('Technology adapters', () => {
     expect(dto).not.toHaveProperty('name');
   });
 
+  it('keeps a media key raw in the upsert DTO', () => {
+    const dto = toTechnologyUpsertDto({ key: 'icon', url: UUID_KEY });
+    expect(dto).toEqual({ key: 'icon', url: UUID_KEY });
+  });
+
   it('omits undefined invertInDark', () => {
     const dto = toTechnologyUpsertDto({ key: 'react', url: 'https://cdn.example/react.svg' });
     expect(dto).not.toHaveProperty('invertInDark');
@@ -54,6 +65,7 @@ describe('Technology adapters', () => {
     expect(isTechnologyUrl('https://cdn.example/a.svg')).toBe(true);
     expect(isTechnologyUrl('http://localhost:3000/media/a.png')).toBe(true);
     expect(isTechnologyUrl(UUID_KEY)).toBe(true);
+    expect(isTechnologyUrl(`  ${UUID_KEY}  `)).toBe(true);
     expect(isTechnologyUrl(scriptUrl)).toBe(false);
     expect(isTechnologyUrl('/images/a.png')).toBe(false);
     expect(isTechnologyUrl('')).toBe(false);

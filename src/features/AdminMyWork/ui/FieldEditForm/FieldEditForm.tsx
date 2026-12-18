@@ -80,8 +80,8 @@ export const FieldEditForm: React.FC<FieldEditFormProps> = ({
   'data-testid': testId = 'project-field-form',
 }) => {
   // Live catalog keys (technologies-crud D2/D4): the techIcons toggles and
-  // the membership rule in `schemaFor` both read the store — seed fallback
-  // when the slice is absent (bare tests / Storybook).
+  // the membership rule in `schemaFor` both read the store; the list is
+  // empty until the server-backed `getTechnologies` query resolves.
   const techKeys = useSelector(selectTechnologyKeys);
   const technologies = useSelector(selectAllTechnologies);
   const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
