@@ -4,21 +4,26 @@
 
 // Types
 export type {
-  CreateJobDto,
   EmploymentType,
   Job,
   JobFilters,
   JobItem,
   JobKey,
   JobLevel,
-  UpdateJobDto,
+  JobWriteInput,
 } from './model/types/types';
 
 // Constants
 export { EMPLOYMENT_TYPES, JOB_LEVELS, JOBS } from './model/constants/constants';
 
 // Adapters (public DTO ↔ domain / admin write DTOs)
-export { adaptJob, toJobCreateDto, toJobUpdateDto } from './lib/adapters';
+export {
+  adaptJob,
+  isSafeCompanyUrl,
+  toJobCreateDto,
+  toJobUpdateDto,
+  toSafeCompanyUrl,
+} from './lib/adapters';
 
 // Utils
 export {

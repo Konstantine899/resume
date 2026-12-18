@@ -78,6 +78,12 @@ const noContentBaseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQuer
       status: result.error.status,
       requestId,
     });
+    // `.unwrap()` rejects with `result.error` only (no `meta.response`), so
+    // carry the observed request id on the error itself for callers.
+    if (requestId) {
+      const error: FetchBaseQueryError = Object.assign({}, result.error, { requestId });
+      return { ...result, error };
+    }
     return result;
   }
 

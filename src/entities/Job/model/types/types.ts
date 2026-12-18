@@ -43,41 +43,13 @@ export interface Job {
   current: boolean;
   employmentType: EmploymentType;
   level: JobLevel;
-  companyUrl?: string;
+  /** Normalized by the adapter: a trimmed safe URL or `null` (never ''). */
+  companyUrl?: string | null;
   featured: boolean;
 }
 
-/**
- * DTO for creating a job
- */
-export interface CreateJobDto {
-  company: string;
-  position: {
-    en: string;
-    ru: string;
-  };
-  period: string;
-  startDate: Date;
-  endDate?: Date | null;
-  description: {
-    en: string[];
-    ru: string[];
-  };
-  technologies: string[];
-  location: string;
-  employmentType: EmploymentType;
-  level: JobLevel;
-  companyUrl?: string;
-  featured?: boolean;
-}
-
-/**
- * DTO for updating a job
- */
-export interface UpdateJobDto extends Partial<CreateJobDto> {
-  id: string;
-  current?: boolean;
-}
+/** Domain fields accepted by the write adapters — `id` never rides a body. */
+export type JobWriteInput = Omit<Job, 'id'>;
 
 /**
  * Job filters

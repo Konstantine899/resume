@@ -71,7 +71,8 @@ export type PublicJobDto = {
   current: boolean;
   employmentType: string;
   level: string;
-  companyUrl?: string;
+  /** Widened defensively: the backend may return null for "no link". */
+  companyUrl?: string | null;
   featured: boolean;
 };
 
@@ -127,7 +128,13 @@ export type JobCreateDto = {
   featured: boolean;
 };
 
-export type JobUpdateDto = Partial<JobCreateDto>;
+/**
+ * Update body: same wire shape as create. `companyUrl: null` is the explicit
+ * "clear the link" value; its absence leaves the stored link unchanged.
+ */
+export type JobUpdateDto = Partial<Omit<JobCreateDto, 'companyUrl'>> & {
+  companyUrl?: string | null;
+};
 
 export type SkillCategoryUpsertDto = {
   category: string;

@@ -1,40 +1,68 @@
 // ============================================
-// JobCard tests (jobs-detail-table WU-1, SPEC R-1..R-3)
+// JobCard tests (jobs-detail-table WU-1, E2 §4.4)
 // ============================================
 //
-// RED-first contract: default collapsed (caption outside the Card, no
-// table in the DOM), expand/collapse ARA roundtrip (stable contentId),
-// the record detail table (scalar rows + URL row presence + bullet rows),
-// header/row action callbacks, bullet disabled states, and inline-CRUD
-// persist-THEN-dispatch order (§3) with the persist-fail toast guard.
-// The react-redux store is a mutable holder; useDispatch REALLY applies
-// the updateJob payload, so "the payload matches" is a true assertion.
+// Default collapsed (caption outside the Card, no table in the DOM),
+// expand/collapse ARA roundtrip (stable contentId), the record detail table
+// (scalar rows + URL row presence + bullet rows), header/row action callbacks,
+// bullet disabled states, and inline bullet updates through the RTK Query
+// `updateJob` mutation with an exact `{ id, body: { description } }` payload;
+// a failure toasts adminJobSaveError and logs the x-request-id.
 
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Job } from '@/entities/Job';
 import { JobCard } from './JobCard';
 
-const { persistSpy, addToast, holder, dispatched, calls } = vi.hoisted(() => ({
-  persistSpy: vi.fn((_jobs: unknown[]) => true),
+const { requests, addToast, holder } = vi.hoisted(() => ({
+  requests: {
+    updateCalls: [] as Array<{ id: string; body: Record<string, unknown> }>,
+    updateError: null as unknown,
+  },
   addToast: vi.fn(),
   holder: {
     state: {
       adminJobs: [] as Job[],
     },
   },
-  dispatched: [] as Array<{ type?: string; payload?: unknown }>,
-  calls: [] as string[],
 }));
 
-vi.mock('../../model/services/storage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/services/storage')>()),
-  persistJobs: persistSpy,
-}));
+vi.mock('@/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api')>();
+
+  const okResult = (value: unknown) => {
+    const promise = Promise.resolve(value);
+    return Object.assign(promise, { unwrap: () => promise });
+  };
+
+  const errorResult = (error: unknown) => {
+    const promise = Promise.reject(error);
+    return Object.assign(promise, { unwrap: () => promise });
+  };
+
+  return {
+    ...actual,
+    apiSlice: {
+      ...actual.apiSlice,
+      endpoints: {
+        ...actual.apiSlice.endpoints,
+        updateJob: {
+          ...actual.apiSlice.endpoints.updateJob,
+          initiate: ((arg: { id: string; body: Record<string, unknown> }) => {
+            requests.updateCalls.push(arg);
+            const result =
+              requests.updateError !== null ? errorResult(requests.updateError) : okResult({});
+            return () => result;
+          }) as unknown as typeof actual.apiSlice.endpoints.updateJob.initiate,
+        },
+      },
+    },
+  };
+});
 
 // Deterministic labels: t(key) => key — assertions target raw i18n keys.
-// The `company`/`number` options render as `${key}:${values}` (expand/
-// collapse aria-labels stay addressable).
+// The `company`/`number`/`field` options render as `${key}:${values}`
+// (expand/collapse aria-labels stay addressable).
 vi.mock('@/shared/lib/i18n/hooks', () => ({
   useLanguage: () => ({
     t: (key: string, options?: { company?: string; number?: number; field?: string }) => {
@@ -56,25 +84,35 @@ vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
 }));
 
 // Store holder instead of StoreProvider: `features → app` is a banned FSD
-// hop. Dispatch records the action AND applies the description patch to
-// the holder, so R-3's "payload matches" exercises a real transition.
+// hop. Dispatch executes the RTK Query thunk returned by the mocked initiate.
 vi.mock('react-redux', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-redux')>();
   return {
     ...actual,
     useSelector: (selector: (state: typeof holder.state) => unknown) => selector(holder.state),
-    useDispatch: () => (action: { type?: string; payload?: unknown }) => {
-      dispatched.push(action);
-      calls.push('dispatch');
-      if (action?.type === 'adminJobs/updateJob') {
-        const dto = action.payload as { id: string; description: { en: string[]; ru: string[] } };
-        holder.state.adminJobs = holder.state.adminJobs.map((job) =>
-          job.id === dto.id ? { ...job, description: dto.description } : job
-        );
-      }
-      return action;
-    },
+    useDispatch: () => (action: unknown) =>
+      typeof action === 'function' ? (action as () => unknown)() : action,
   };
+});
+
+/** RFC 7807 error carrying a real Response with x-request-id (log contract). */
+const problemError = (
+  detail = 'Bullet update rejected',
+  status = 422,
+  requestId = 'req-bullet-1'
+) => ({
+  status,
+  data: {
+    title: 'Validation failed',
+    detail,
+    status,
+  },
+  meta: {
+    response: new Response(null, {
+      status,
+      headers: { 'x-request-id': requestId },
+    }),
+  },
 });
 
 const makeJob = (patch: Partial<Job> = {}): Job => ({
@@ -82,8 +120,8 @@ const makeJob = (patch: Partial<Job> = {}): Job => ({
   company: 'Acme',
   position: { en: 'Developer', ru: 'Разработчик' },
   period: '2020 — 2022',
-  startDate: new Date('2020-01-01'),
-  endDate: new Date('2022-01-01'),
+  startDate: new Date(2020, 0, 1),
+  endDate: new Date(2022, 0, 1),
   description: {
     en: ['Shipped the billing rewrite', 'Mentored two juniors', 'Cut p95 latency 30%'],
     ru: ['Переписал биллинг'],
@@ -110,17 +148,19 @@ const renderCard = (job: Job = JOB, props: Partial<React.ComponentProps<typeof J
 const expandCard = (company = JOB.company) =>
   fireEvent.click(screen.getByRole('button', { name: `adminJobExpand:${company}` }));
 
+const updateCall = () => requests.updateCalls[0];
+
 describe('JobCard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    persistSpy.mockReturnValue(true);
+    requests.updateCalls.length = 0;
+    requests.updateError = null;
     holder.state.adminJobs = [JOB];
-    dispatched.length = 0;
-    calls.length = 0;
   });
 
   afterEach(() => {
     vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
   // ---- R-1: collapse chrome ----
@@ -210,6 +250,16 @@ describe('JobCard', () => {
     expect(link).toHaveAttribute('href', 'https://acme.example');
   });
 
+  it('renders an unsafe companyUrl as plain text, never a link', () => {
+    const unsafe = ['java', 'script:alert(1)'].join('');
+    renderCard(makeJob({ companyUrl: unsafe }));
+    expandCard();
+
+    expect(screen.getByText('adminJobCompanyUrl')).toBeInTheDocument();
+    expect(screen.getByText(unsafe)).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
   // ---- R-1/R-2: action callbacks ----
 
   it('fires onEditJob from the header, onEditField from scalar rows, onDeleteJob from Trash2', () => {
@@ -260,13 +310,9 @@ describe('JobCard', () => {
     expect(screen.getByRole('button', { name: 'adminJobRemoveBullet' })).toBeDisabled();
   });
 
-  // ---- R-3: inline-CRUD persist-THEN-dispatch ----
+  // ---- E2 §4.4: inline bullet updates through updateJob ----
 
-  it('moveBullet persists BEFORE dispatch with the reordered array', () => {
-    persistSpy.mockImplementation((_jobs: unknown[]) => {
-      calls.push('persist');
-      return true;
-    });
+  it('moveBullet dispatches { id, body: { description } } with the reordered array', async () => {
     renderCard();
     expandCard();
 
@@ -276,43 +322,20 @@ describe('JobCard', () => {
       })
     );
 
-    expect(persistSpy).toHaveBeenCalledTimes(1);
-    expect(calls).toEqual(['persist', 'dispatch']);
-    // Insertion-order snapshot with the moved text at its new index.
-    expect(persistSpy).toHaveBeenCalledWith([
-      expect.objectContaining({
-        id: 'j1',
-        description: {
-          en: ['Mentored two juniors', 'Shipped the billing rewrite', 'Cut p95 latency 30%'],
-          ru: ['Переписал биллинг'],
-        },
-      }),
-    ]);
-    // The dispatched payload carries the SAME description (R-3).
-    expect(dispatched).toHaveLength(1);
-    expect(dispatched[0]).toMatchObject({
-      type: 'adminJobs/updateJob',
-      payload: {
-        id: 'j1',
+    await waitFor(() => expect(requests.updateCalls).toHaveLength(1));
+    expect(updateCall()).toEqual({
+      id: 'j1',
+      body: {
         description: {
           en: ['Mentored two juniors', 'Shipped the billing rewrite', 'Cut p95 latency 30%'],
           ru: ['Переписал биллинг'],
         },
       },
     });
-    // The holder really applied the patch (true state transition).
-    expect(holder.state.adminJobs[0]?.description.en).toEqual([
-      'Mentored two juniors',
-      'Shipped the billing rewrite',
-      'Cut p95 latency 30%',
-    ]);
+    expect(addToast).not.toHaveBeenCalled();
   });
 
-  it('removeBullet removes the paragraph from storage and the dispatched payload', () => {
-    persistSpy.mockImplementation((_jobs: unknown[]) => {
-      calls.push('persist');
-      return true;
-    });
+  it('removeBullet dispatches { id, body: { description } } without the removed paragraph', async () => {
     renderCard();
     expandCard();
 
@@ -322,38 +345,22 @@ describe('JobCard', () => {
       })
     );
 
-    expect(persistSpy).toHaveBeenCalledTimes(1);
-    expect(calls).toEqual(['persist', 'dispatch']);
-    expect(persistSpy).toHaveBeenCalledWith([
-      expect.objectContaining({
-        id: 'j1',
-        description: {
-          en: ['Shipped the billing rewrite', 'Cut p95 latency 30%'],
-          ru: ['Переписал биллинг'],
-        },
-      }),
-    ]);
-    expect(dispatched[0]).toMatchObject({
-      type: 'adminJobs/updateJob',
-      payload: {
-        id: 'j1',
+    await waitFor(() => expect(requests.updateCalls).toHaveLength(1));
+    expect(updateCall()).toEqual({
+      id: 'j1',
+      body: {
         description: {
           en: ['Shipped the billing rewrite', 'Cut p95 latency 30%'],
           ru: ['Переписал биллинг'],
         },
       },
     });
-    expect(holder.state.adminJobs[0]?.description.en).toEqual([
-      'Shipped the billing rewrite',
-      'Cut p95 latency 30%',
-    ]);
+    expect(addToast).not.toHaveBeenCalled();
   });
 
-  it('persist failure toasts adminJobPersistError and never dispatches', () => {
-    persistSpy.mockImplementation((_jobs: unknown[]) => {
-      calls.push('persist');
-      return false;
-    });
+  it('failure toasts adminJobSaveError, logs x-request-id and leaves the record intact', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    requests.updateError = problemError('Bullet update rejected', 422, 'req-bullet-fail-1');
     renderCard();
     expandCard();
 
@@ -363,10 +370,23 @@ describe('JobCard', () => {
       })
     );
 
-    expect(addToast).toHaveBeenCalledWith({ message: 'adminJobPersistError', type: 'error' });
-    expect(calls).toEqual(['persist']);
-    expect(dispatched).toHaveLength(0);
-    // Store untouched: the snapshot job still has all three bullets.
+    await waitFor(() =>
+      expect(addToast).toHaveBeenCalledWith({ message: 'adminJobSaveError', type: 'error' })
+    );
+    expect(errorSpy).toHaveBeenCalledWith('[AdminJobs] job bullet update failed', {
+      status: 422,
+      requestId: 'req-bullet-fail-1',
+    });
+    expect(requests.updateCalls).toHaveLength(1);
+    expect(updateCall()?.body).toEqual({
+      description: {
+        en: ['Shipped the billing rewrite', 'Cut p95 latency 30%'],
+        ru: ['Переписал биллинг'],
+      },
+    });
+    // No alert and the store record keeps all three bullets.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(holder.state.adminJobs[0]?.description.en).toHaveLength(3);
+    expect(screen.getByText('Mentored two juniors')).toBeInTheDocument();
   });
 });

@@ -33,7 +33,12 @@ export const getRequestId = (value: unknown): string | undefined => {
   } else {
     response = getResponse(value);
   }
-  const id = response?.headers?.get('x-request-id');
+  let id = response?.headers?.get('x-request-id');
+  // `.unwrap()` hands callers the bare error, which has no `meta.response`;
+  // accept an id carried directly on the error object as a fallback.
+  if (typeof id !== 'string' && isRecord(value) && typeof value.requestId === 'string') {
+    id = value.requestId;
+  }
   if (typeof id !== 'string') return undefined;
   const trimmed = id.trim();
   return trimmed.length > 0 ? trimmed : undefined;

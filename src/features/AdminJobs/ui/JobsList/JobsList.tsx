@@ -13,17 +13,14 @@
 // records render all (R-4, deliberate).
 //
 // Invariants:
-// - persist BEFORE dispatch (§3): the next array is rebuilt from the
-//   INSERTION-ORDER snapshot (selectAllJobs — store === storage
-//   byte-for-byte, R-2), then deleteJob is dispatched. Only the RENDER
-//   uses the sorted list; persisting the sorted array would silently
-//   rewrite the stored order on every delete.
+// - Delete goes through the RTK Query `deleteJob` mutation; a failure keeps
+//   the confirm modal OPEN (R-3), surfaces a modal-level RFC 7807 message and
+//   logs the `x-request-id` — the record is refreshed by tag invalidation.
 // - Sorting is local view state; sort never mutates the store array
 //   (useMemo sorts a copy).
-// - persist failure → adminJobPersistError toast, record untouched, the
-//   confirm modal stays open for a retry (R-3).
 // - ALL copy is i18n (i18n-first); `period` renders as stored (A5).
 
+import { apiSlice } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { useConfirmAction } from '@/shared/lib/hooks/useConfirmAction';
@@ -34,14 +31,15 @@ import { EmptyState } from '@/shared/ui/EmptyState';
 import { Heading } from '@/shared/ui/Heading';
 import { Icon } from '@/shared/ui/Icon';
 import { Modal } from '@/shared/ui/Modal';
+import { Paragraph } from '@/shared/ui/Paragraph';
 import { Select } from '@/shared/ui/Select';
 import React, { useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
 import type { SelectOption } from '@/shared/ui/Select';
 import type { Job } from '@/entities/Job';
-import { deleteJob } from '../../model/slices/jobsSlice';
+import { jobProblemMessage, logJobRequestFailure } from '../../model/lib/jobRequests';
 import { selectAllJobs, selectSortedJobs } from '../../model/selectors/selectors';
-import { persistJobs } from '../../model/services/storage';
 import type { EditField } from '../JobForm/lib/fieldSchemas';
 import { JobCard } from '../JobCard/JobCard';
 import styles from './JobsList.module.scss';
@@ -75,40 +73,49 @@ export const JobsList: React.FC<JobsListProps> = ({
   onJobDeleted,
 }) => {
   // Same-feature selector + dispatch — legal inside AdminJobs (§8).
-  // Render is sorted per mode; the persist snapshot stays insertion-order (R-2).
+  // Render is sorted per mode; the store array itself stays server-owned.
   const jobs = useSelector(selectSortedJobs);
   const allJobs = useSelector(selectAllJobs);
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { t, language } = useLanguage();
   const { addToast } = useToast();
   const [sortMode, setSortMode] = useState<SortMode>('recent');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   // Destructive-confirm state machine extracted to the shared hook
-  // (issue #302) — pending/confirming/cancelRef + persist-fail parity:
-  // a failed write keeps the modal OPEN for a retry (R-3).
+  // (issue #302) — pending/confirming/cancelRef; a failed delete keeps the
+  // modal OPEN for a retry (R-3).
   const {
     pending,
     confirming: deleting,
     cancelRef,
-    request: setPending,
-    cancel: closeModal,
+    request: requestDelete,
+    cancel: resetConfirm,
     confirm: handleConfirmDelete,
   } = useConfirmAction<string>({
-    onConfirm: (id) => {
-      // §3 order: persist → dispatch → toast → callback → close.
-      // R-2: rebuild from the INSERTION-ORDER snapshot so storage keeps the
-      // store's byte-for-byte order; the sorted array above is render-only.
-      const next = allJobs.filter((job) => job.id !== id);
-      if (!persistJobs(next)) {
-        // R-3 / Skills OPEN-9 parity: keep the modal OPEN for a retry.
-        addToast({ message: t('adminJobPersistError'), type: 'error' });
+    onConfirm: async (id) => {
+      try {
+        await dispatch(apiSlice.endpoints.deleteJob.initiate(id)).unwrap();
+        addToast({ message: t('adminJobDeleted'), type: 'success' });
+        onJobDeleted?.(id);
+        return true;
+      } catch (error) {
+        logJobRequestFailure('job delete', error);
+        setDeleteError(jobProblemMessage(error, t('adminJobDeleteError')));
+        addToast({ message: t('adminJobDeleteError'), type: 'error' });
         return false;
       }
-      dispatch(deleteJob(id));
-      addToast({ message: t('adminJobDeleted'), type: 'success' });
-      onJobDeleted?.(id);
-      return true;
     },
   });
+
+  const requestDeleteConfirm = (id: string) => {
+    setDeleteError(null);
+    requestDelete(id);
+  };
+
+  const closeModal = () => {
+    setDeleteError(null);
+    resetConfirm();
+  };
 
   // R-4: recent keeps the selector order as-is; company/position alpha-sort
   // a COPY so the store array is never mutated.
@@ -169,7 +176,7 @@ export const JobsList: React.FC<JobsListProps> = ({
           job={job}
           onEditJob={onEditJob}
           onEditField={onEditField}
-          onDeleteJob={(id) => setPending(id)}
+          onDeleteJob={(id) => requestDeleteConfirm(id)}
         />
       ))}
 
@@ -196,7 +203,11 @@ export const JobsList: React.FC<JobsListProps> = ({
           </>
         }
       >
-        {null}
+        {deleteError ? (
+          <Paragraph asChild theme="error" size="s" data-testid="jobs-list-delete-error">
+            <span role="alert">{deleteError}</span>
+          </Paragraph>
+        ) : null}
       </Modal>
     </div>
   );

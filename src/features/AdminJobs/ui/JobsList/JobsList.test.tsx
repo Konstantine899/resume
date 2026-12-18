@@ -1,25 +1,25 @@
 // ============================================
-// JobsList tests (jobs-detail-table WU-2, SPEC R-4/R-5)
+// JobsList tests (jobs-detail-table WU-2, E2 §4.4)
 // ============================================
 //
-// RED-first contract: one collapsed JobCard per record in the current sort
-// order (recent default = selectSortedJobs date-desc; company/position via
-// the header kit Select), the kit EmptyState on an empty list, Add/Edit
-// callbacks for the page-owned form, and Delete through the card's header
-// Trash2 → kit Modal confirm with persist BEFORE dispatch (§3) + Toast
-// feedback. The react-redux store is a mutable holder whose dispatched
-// action REALLY removes the record, so "the card disappears" is a true
-// assertion, not a mocked one. Pagination/PageSizeGroup/sort-column tests
-// are gone BY DESIGN — the DataTable left with WU-2.
+// One collapsed JobCard per record in the current sort order (recent default
+// = selectSortedJobs date-desc; company/position via the header kit Select),
+// the kit EmptyState on an empty list, Add/Edit callbacks for the page-owned
+// form, and Delete through the card's header Trash2 → kit Modal confirm that
+// dispatches the RTK Query `deleteJob` mutation (id in the URL arg only) with
+// Toast feedback. A failure keeps the confirm modal open with a modal-level
+// RFC 7807 message and an x-request-id log.
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Job } from '@/entities/Job';
 import { JobsList } from './JobsList';
 
-const { persistSpy, deleteJobSpy, addToast, holder } = vi.hoisted(() => ({
-  persistSpy: vi.fn((_jobs: unknown[]) => true),
-  deleteJobSpy: vi.fn((id: string) => ({ type: 'adminJobs/deleteJob', payload: id })),
+const { requests, addToast, holder } = vi.hoisted(() => ({
+  requests: {
+    deleteCalls: [] as string[],
+    deleteError: null as unknown,
+  },
   addToast: vi.fn(),
   holder: {
     state: {
@@ -28,15 +28,40 @@ const { persistSpy, deleteJobSpy, addToast, holder } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('../../model/services/storage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/services/storage')>()),
-  persistJobs: persistSpy,
-}));
+vi.mock('@/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api')>();
 
-vi.mock('../../model/slices/jobsSlice', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/slices/jobsSlice')>()),
-  deleteJob: deleteJobSpy,
-}));
+  const okResult = (value: unknown) => {
+    const promise = Promise.resolve(value);
+    return Object.assign(promise, { unwrap: () => promise });
+  };
+
+  const errorResult = (error: unknown) => {
+    const promise = Promise.reject(error);
+    return Object.assign(promise, { unwrap: () => promise });
+  };
+
+  return {
+    ...actual,
+    apiSlice: {
+      ...actual.apiSlice,
+      endpoints: {
+        ...actual.apiSlice.endpoints,
+        deleteJob: {
+          ...actual.apiSlice.endpoints.deleteJob,
+          initiate: ((id: string) => {
+            requests.deleteCalls.push(id);
+            const result =
+              requests.deleteError !== null
+                ? errorResult(requests.deleteError)
+                : okResult(undefined);
+            return () => result;
+          }) as unknown as typeof actual.apiSlice.endpoints.deleteJob.initiate,
+        },
+      },
+    },
+  };
+});
 
 // Deterministic labels: t(key) => key — assertions target raw i18n keys.
 // The `company`/`number` options render as `${key}:${values}` (confirm
@@ -61,21 +86,14 @@ vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
 }));
 
 // Store holder instead of StoreProvider: `features → app` is a banned FSD
-// hop. Dispatch simulates the delete reducer so §3's "record disappears"
-// exercises a real state transition (SkillsEditorList precedent).
+// hop. Dispatch executes the RTK Query thunk returned by the mocked initiate.
 vi.mock('react-redux', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-redux')>();
   return {
     ...actual,
     useSelector: (selector: (state: typeof holder.state) => unknown) => selector(holder.state),
-    useDispatch: () => (action: { type?: string; payload?: string }) => {
-      if (action?.type === 'adminJobs/deleteJob' && typeof action.payload === 'string') {
-        holder.state = {
-          adminJobs: holder.state.adminJobs.filter((job) => job.id !== action.payload),
-        };
-      }
-      return action;
-    },
+    useDispatch: () => (action: unknown) =>
+      typeof action === 'function' ? (action as () => unknown)() : action,
   };
 });
 
@@ -84,8 +102,8 @@ const makeJob = (patch: Partial<Job>): Job => ({
   company: 'Acme',
   position: { en: 'Developer', ru: 'Разработчик' },
   period: '2020 — 2022',
-  startDate: new Date('2020-01-01'),
-  endDate: new Date('2022-01-01'),
+  startDate: new Date(2020, 0, 1),
+  endDate: new Date(2022, 0, 1),
   description: { en: ['Did things'], ru: ['Сделал вещи'] },
   technologies: ['React'],
   location: 'Remote',
@@ -96,13 +114,13 @@ const makeJob = (patch: Partial<Job>): Job => ({
   ...patch,
 });
 
-const OLDER = makeJob({ id: 'older', company: 'Old Co', startDate: new Date('2018-01-01') });
+const OLDER = makeJob({ id: 'older', company: 'Old Co', startDate: new Date(2018, 0, 1) });
 const NEWER = makeJob({
   id: 'newer',
   company: 'New Co',
   position: { en: 'Lead Developer', ru: 'Тимлид' },
   period: '2022 — Present',
-  startDate: new Date('2022-01-01'),
+  startDate: new Date(2022, 0, 1),
   endDate: null,
   current: true,
   featured: true,
@@ -111,8 +129,24 @@ const MIDDLE = makeJob({
   id: 'middle',
   company: 'Mid Co',
   position: { en: 'Architect', ru: 'Архитектор' },
-  startDate: new Date('2020-06-01'),
-  endDate: new Date('2020-12-01'),
+  startDate: new Date(2020, 5, 1),
+  endDate: new Date(2020, 11, 1),
+});
+
+/** RFC 7807 error carrying a real Response with x-request-id (log contract). */
+const problemError = (detail = 'Job is in use', status = 409, requestId = 'req-delete-1') => ({
+  status,
+  data: {
+    title: 'Delete failed',
+    detail,
+    status,
+  },
+  meta: {
+    response: new Response(null, {
+      status,
+      headers: { 'x-request-id': requestId },
+    }),
+  },
 });
 
 const renderList = (props: Partial<React.ComponentProps<typeof JobsList>> = {}) => {
@@ -159,12 +193,14 @@ const makeJobs = (count: number): Job[] =>
 describe('JobsList', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    persistSpy.mockReturnValue(true);
+    requests.deleteCalls.length = 0;
+    requests.deleteError = null;
     holder.state = { adminJobs: [OLDER, NEWER, MIDDLE] };
   });
 
   afterEach(() => {
     vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
   // ---- R-5: cards + header ----
@@ -245,7 +281,7 @@ describe('JobsList', () => {
     expect(captions()).toHaveLength(0);
   });
 
-  // ---- R-5: confirm-modal delete parity (rev.2 tests, card Trash2) ----
+  // ---- R-5: confirm-modal delete parity (E2 §4.4, card Trash2) ----
 
   it('confirm modal names the company in its subtitle and focuses Cancel (R-3)', async () => {
     renderList();
@@ -259,16 +295,7 @@ describe('JobsList', () => {
     await waitFor(() => expect(document.activeElement).toBe(cancel));
   });
 
-  it('deletes through the Modal confirm: persist → dispatch → toast → callback', async () => {
-    const calls: string[] = [];
-    persistSpy.mockImplementation(() => {
-      calls.push('persist');
-      return true;
-    });
-    deleteJobSpy.mockImplementation((id: string) => {
-      calls.push('dispatch');
-      return { type: 'adminJobs/deleteJob', payload: id };
-    });
+  it('deletes through the Modal confirm: deleteJob(id) → toast → callback → close', async () => {
     const { onJobDeleted } = renderList();
 
     expandCard('New Co');
@@ -277,37 +304,15 @@ describe('JobsList', () => {
 
     fireEvent.click(within(modal).getByRole('button', { name: 'adminJobDelete' }));
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    expect(calls).toEqual(['persist', 'dispatch']);
-    // Insertion order [OLDER, NEWER, MIDDLE] minus the deleted record.
-    expect(persistSpy).toHaveBeenCalledWith([OLDER, MIDDLE]);
-    expect(deleteJobSpy).toHaveBeenCalledWith('newer');
-    expect(holder.state.adminJobs.map((job) => job.id)).toEqual(['older', 'middle']);
+    await waitFor(() => expect(requests.deleteCalls).toEqual(['newer']));
     expect(addToast).toHaveBeenCalledWith({ message: 'adminJobDeleted', type: 'success' });
     expect(onJobDeleted).toHaveBeenCalledWith('newer');
-    expect(screen.queryByText('adminJobConfirmDelete')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('persists the deletion in selectAllJobs order, not the sorted render order (R-2)', async () => {
-    // Insertion order [older, newer, middle] ≠ recent render [newer, middle, older].
-    renderList();
-
-    expect(captions()).toEqual(['New Co', 'Mid Co', 'Old Co']);
-
-    // Delete the visually-middle card: a sorted snapshot and an insertion-
-    // snapshot agree on the COMPOSITION here but not on the ORDER.
-    expandCard('Mid Co');
-    openConfirmFromCard('middle');
-    const modal = await screen.findByRole('dialog');
-    fireEvent.click(within(modal).getByRole('button', { name: 'adminJobDelete' }));
-
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    // Insertion order minus the deleted record — NOT the sorted [newer, older].
-    expect(persistSpy).toHaveBeenCalledWith([OLDER, NEWER]);
-  });
-
-  it('persist failure keeps the confirm modal open for retry (R-3)', async () => {
-    persistSpy.mockReturnValue(false);
+  it('failure keeps the confirm modal open with a problem message and logs x-request-id', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    requests.deleteError = problemError('Job is in use', 409, 'req-delete-confirm-1');
     const { onJobDeleted } = renderList();
 
     expandCard('New Co');
@@ -315,33 +320,20 @@ describe('JobsList', () => {
     const modal = await screen.findByRole('dialog');
     fireEvent.click(within(modal).getByRole('button', { name: 'adminJobDelete' }));
 
-    await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith({ message: 'adminJobPersistError', type: 'error' })
+    expect(await screen.findByTestId('jobs-list-delete-error')).toHaveTextContent(
+      'Delete failed: Job is in use (409)'
     );
-    // SkillsEditorList OPEN-9 parity: the modal does NOT close on persist
-    // failure — the user can retry the same delete.
+    expect(addToast).toHaveBeenCalledWith({ message: 'adminJobDeleteError', type: 'error' });
+    expect(errorSpy).toHaveBeenCalledWith('[AdminJobs] job delete failed', {
+      status: 409,
+      requestId: 'req-delete-confirm-1',
+    });
+    expect(requests.deleteCalls).toEqual(['newer']);
+    expect(onJobDeleted).not.toHaveBeenCalled();
+    // The modal stays open for a retry and the confirm button is usable again.
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(within(modal).getByRole('button', { name: 'adminJobDelete' })).toBeEnabled();
-    // §3: no dispatch, no callback, record untouched — the card is still
-    // expanded (its caption is unmounted while expanded, so assert the
-    // Card testid, not the caption).
-    expect(deleteJobSpy).not.toHaveBeenCalled();
     expect(holder.state.adminJobs).toHaveLength(3);
-    expect(onJobDeleted).not.toHaveBeenCalled();
     expect(screen.getByTestId('job-card-newer')).toBeInTheDocument();
-  });
-
-  it('the deleted card actually disappears from the list', async () => {
-    renderList();
-
-    expect(captions()).toContain('New Co');
-
-    expandCard('New Co');
-    openConfirmFromCard('newer');
-    const modal = await screen.findByRole('dialog');
-    fireEvent.click(within(modal).getByRole('button', { name: 'adminJobDelete' }));
-
-    await waitFor(() => expect(captions()).not.toContain('New Co'));
-    expect(captions()).toEqual(['Mid Co', 'Old Co']);
   });
 });

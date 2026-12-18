@@ -54,8 +54,8 @@ export const JobSchema = z.object({
   current: z.boolean(),
   employmentType: employmentTypeEnum,
   level: levelEnum,
-  /** Absolute URL — the form additionally enforces https:// (§7). */
-  companyUrl: z.url().optional(),
+  /** Absolute URL or null (adapter normalizes absent/empty to null). */
+  companyUrl: z.url().nullable().optional(),
   featured: z.boolean(),
 });
 

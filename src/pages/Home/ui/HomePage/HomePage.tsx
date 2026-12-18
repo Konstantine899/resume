@@ -22,7 +22,7 @@ import { About } from '@/features/About';
 import { Contact } from '@/features/Contact';
 import { MyWork, type MyWorkStatus } from '@/features/MyWork';
 import { Skills } from '@/features/Skills';
-import { WorkHistory } from '@/features/WorkHistory';
+import { WorkHistory, type WorkHistoryStatus } from '@/features/WorkHistory';
 import { Nav } from '@/widgets/Nav';
 import { Link } from '@/shared/ui/Link';
 import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
@@ -31,13 +31,25 @@ import { useDispatch, useSelector } from 'react-redux';
 import styles from './HomePage.module.scss';
 
 type ProjectsQueryState = { status?: string; error?: unknown };
+type JobsQueryState = { status?: string; error?: unknown };
 
 type ApiRootState = Parameters<ReturnType<typeof apiSlice.endpoints.getProjects.select>>[0];
 
 const selectProjectsQuery = (state: unknown): ProjectsQueryState =>
   apiSlice.endpoints.getProjects.select()(state as ApiRootState) as ProjectsQueryState;
 
+const selectJobsQuery = (state: unknown): JobsQueryState =>
+  apiSlice.endpoints.getJobs.select()(state as ApiRootState) as JobsQueryState;
+
 const toMyWorkStatus = (status: string | undefined): MyWorkStatus | undefined =>
+  status === 'uninitialized' ||
+  status === 'pending' ||
+  status === 'fulfilled' ||
+  status === 'rejected'
+    ? status
+    : undefined;
+
+const toWorkHistoryStatus = (status: string | undefined): WorkHistoryStatus | undefined =>
   status === 'uninitialized' ||
   status === 'pending' ||
   status === 'fulfilled' ||
@@ -73,9 +85,9 @@ export const HomePage: React.FC = () => {
   // Skills CRUD WU-4 (Design C): pages reads the adminSkills slice; the
   // Skills vitrina falls back to the entity seed without a Provider.
   const skillsContent = useSelector(selectSkillsData);
-  // WorkHistory CRUD WU-4 (Design C): pages reads the adminJobs slice; the
-  // WorkHistory vitrina falls back to the entity seed without a Provider.
+  // E2 §4.4: the getJobs endpoint query state drives skeleton/hide rules.
   const jobsContent = useSelector(selectSortedJobs);
+  const jobsQuery = useSelector((state: unknown) => selectJobsQuery(state));
   // Stack badges WU-3 (Design C): the vitrina stays store-free and receives
   // the catalog as a prop, exactly like every other content field.
   const technologies = useSelector(selectAllTechnologies);
@@ -114,7 +126,7 @@ export const HomePage: React.FC = () => {
             status={toMyWorkStatus(projectsQuery.status)}
             onRetry={handleProjectsRetry}
           />
-          <WorkHistory content={jobsContent} />
+          <WorkHistory content={jobsContent} status={toWorkHistoryStatus(jobsQuery.status)} />
           <Contact content={contactContent} />
         </main>
       </div>

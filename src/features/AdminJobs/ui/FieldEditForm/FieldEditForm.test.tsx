@@ -1,21 +1,23 @@
 // ============================================
-// FieldEditForm tests (job-field-edit WU-1 — SPEC R-2 r4)
+// FieldEditForm tests (job-field-edit WU-1 / E2 §4.4)
 // ============================================
 //
-// RED-first contract: one field at a time (no foreign inputs leak in),
-// per-field zod from the SHARED lib slices, Save disabled while pristine,
-// persist BEFORE dispatch of a ONE-field partial (period recompute rides
-// applyJobUpdate — A5), persist failure keeps the form open with a toast,
-// technologies chips parity, current ⇄ endDate (A6).
+// One field at a time (no foreign inputs leak in), per-field zod from the
+// SHARED lib slices, Save disabled while pristine, updateJob mutation with a
+// ONE-field partial ({ id, body } — id in the URL arg only), period recompute
+// with ISO dates (A5), current ⇄ endDate (A6), RFC 7807 failure keeps the form
+// open with a toast + x-request-id log, technologies chips parity.
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Job } from '@/entities/Job';
 import { FieldEditForm } from './FieldEditForm';
 
-const { persistSpy, updateJobSpy, addToast, holder } = vi.hoisted(() => ({
-  persistSpy: vi.fn((_jobs: unknown[]) => true),
-  updateJobSpy: vi.fn((payload: unknown) => ({ type: 'adminJobs/updateJob', payload })),
+const { requests, addToast, holder } = vi.hoisted(() => ({
+  requests: {
+    updateCalls: [] as Array<{ id: string; body: Record<string, unknown> }>,
+    updateError: null as unknown,
+  },
   addToast: vi.fn(),
   holder: {
     state: {
@@ -24,15 +26,38 @@ const { persistSpy, updateJobSpy, addToast, holder } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('../../model/services/storage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/services/storage')>()),
-  persistJobs: persistSpy,
-}));
+vi.mock('@/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api')>();
 
-vi.mock('../../model/slices/jobsSlice', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/slices/jobsSlice')>()),
-  updateJob: updateJobSpy,
-}));
+  const okResult = (value: unknown) => {
+    const promise = Promise.resolve(value);
+    return Object.assign(promise, { unwrap: () => promise });
+  };
+
+  const errorResult = (error: unknown) => {
+    const promise = Promise.reject(error);
+    return Object.assign(promise, { unwrap: () => promise });
+  };
+
+  return {
+    ...actual,
+    apiSlice: {
+      ...actual.apiSlice,
+      endpoints: {
+        ...actual.apiSlice.endpoints,
+        updateJob: {
+          ...actual.apiSlice.endpoints.updateJob,
+          initiate: ((arg: { id: string; body: Record<string, unknown> }) => {
+            requests.updateCalls.push(arg);
+            const result =
+              requests.updateError !== null ? errorResult(requests.updateError) : okResult({});
+            return () => result;
+          }) as unknown as typeof actual.apiSlice.endpoints.updateJob.initiate,
+        },
+      },
+    },
+  };
+});
 
 vi.mock('@/shared/lib/i18n/hooks', () => ({
   useLanguage: () => ({
@@ -49,20 +74,15 @@ vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
   useToast: () => ({ addToast, removeToast: vi.fn() }),
 }));
 
+// Store holder instead of StoreProvider: `features → app` is a banned FSD
+// hop. Dispatch executes the RTK Query thunk returned by the mocked initiate.
 vi.mock('react-redux', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-redux')>();
   return {
     ...actual,
     useSelector: (selector: (state: typeof holder.state) => unknown) => selector(holder.state),
-    useDispatch: () => (action: { type?: string; payload?: { id: string } & Partial<Job> }) => {
-      if (action?.type === 'adminJobs/updateJob' && action.payload) {
-        const payload = action.payload;
-        holder.state.adminJobs = holder.state.adminJobs.map((job) =>
-          job.id === payload.id ? { ...job, ...payload } : job
-        );
-      }
-      return action;
-    },
+    useDispatch: () => (action: unknown) =>
+      typeof action === 'function' ? (action as () => unknown)() : action,
   };
 });
 
@@ -71,8 +91,8 @@ const EXISTING: Job = {
   company: 'Acme Corp',
   position: { en: 'Developer', ru: 'Разработчик' },
   period: '2020 — 2022',
-  startDate: new Date('2020-01-01'),
-  endDate: new Date('2022-01-01'),
+  startDate: new Date(2020, 4, 1),
+  endDate: new Date(2022, 4, 1),
   description: { en: ['Built things'], ru: ['Строил вещи'] },
   technologies: ['React'],
   location: 'Remote',
@@ -83,15 +103,36 @@ const EXISTING: Job = {
   featured: false,
 };
 
+/** RFC 7807 error carrying a real Response with x-request-id (log contract). */
+const problemError = (detail = 'Location is denied', status = 422, requestId = 'req-field-1') => ({
+  status,
+  data: {
+    title: 'Validation failed',
+    detail,
+    status,
+  },
+  meta: {
+    response: new Response(null, {
+      status,
+      headers: { 'x-request-id': requestId },
+    }),
+  },
+});
+
+const updateCall = () => requests.updateCalls[0];
+const updateBody = () => requests.updateCalls[0]?.body;
+
 describe('FieldEditForm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    persistSpy.mockReturnValue(true);
+    requests.updateCalls.length = 0;
+    requests.updateError = null;
     holder.state.adminJobs = [EXISTING];
   });
 
   afterEach(() => {
     vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
   // ---- R-2 r4: scope honesty (one field at a time) ----------------------
@@ -146,13 +187,12 @@ describe('FieldEditForm', () => {
     expect(screen.getByRole('button', { name: 'adminJobCancel' })).toBeInTheDocument();
   });
 
-  it('location: a 1-char value surfaces adminJobErrLocation and skips persist', async () => {
+  it('location: a 1-char value surfaces adminJobErrLocation and skips update', async () => {
     render(<FieldEditForm job={EXISTING} field="location" />);
     fireEvent.change(screen.getByLabelText('adminJobLocation'), { target: { value: 'X' } });
     fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
     await waitFor(() => expect(screen.getByText('adminJobErrLocation')).toBeInTheDocument());
-    expect(persistSpy).not.toHaveBeenCalled();
-    expect(updateJobSpy).not.toHaveBeenCalled();
+    expect(requests.updateCalls).toHaveLength(0);
   });
 
   it('position: a 2-char EN value surfaces adminJobErrPosition', async () => {
@@ -160,7 +200,7 @@ describe('FieldEditForm', () => {
     fireEvent.change(screen.getByLabelText('adminJobPositionEn'), { target: { value: 'Ab' } });
     fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
     await waitFor(() => expect(screen.getByText('adminJobErrPosition')).toBeInTheDocument());
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(requests.updateCalls).toHaveLength(0);
   });
 
   it('period: a non-current record with a cleared end date surfaces adminJobErrEndDate', async () => {
@@ -168,7 +208,7 @@ describe('FieldEditForm', () => {
     fireEvent.change(screen.getByLabelText('adminJobEndDate'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
     await waitFor(() => expect(screen.getByText('adminJobErrEndDate')).toBeInTheDocument());
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(requests.updateCalls).toHaveLength(0);
   });
 
   // ---- A6: current ⇄ endDate -------------------------------------------
@@ -181,28 +221,22 @@ describe('FieldEditForm', () => {
     expect(endDate).toBeDisabled();
   });
 
-  // ---- save pipeline (persist THEN dispatch, one-field partial) ---------
+  // ---- save pipeline (updateJob mutation with ONE-field partial) -------
 
-  it('location save: persist FIRST with only {id, location}, then dispatch + toast + exit', async () => {
+  it('location save: dispatches exact { id, body:{location} }, toast + exit', async () => {
     const onExitEdit = vi.fn();
     render(<FieldEditForm job={EXISTING} field="location" onExitEdit={onExitEdit} />);
 
     fireEvent.change(screen.getByLabelText('adminJobLocation'), { target: { value: 'Berlin' } });
     fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = persistSpy.mock.calls[0]?.[0] as Job[];
-    expect(persisted).toHaveLength(1);
-    expect(persisted[0]?.location).toBe('Berlin');
-    // untouched fields survive
-    expect(persisted[0]?.company).toBe('Acme Corp');
-    expect(persisted[0]?.position.en).toBe('Developer');
-    expect(updateJobSpy).toHaveBeenCalledWith({ id: 'job-1', location: 'Berlin' });
+    await waitFor(() => expect(requests.updateCalls).toHaveLength(1));
+    expect(updateCall()).toEqual({ id: 'job-1', body: { location: 'Berlin' } });
     expect(addToast).toHaveBeenCalledWith({ message: 'adminJobSaved', type: 'success' });
     expect(onExitEdit).toHaveBeenCalledTimes(1);
   });
 
-  it('period save: applyJobUpdate recomputes period from the new dates (A5)', async () => {
+  it('period save: recomputes period and sends ISO dates (A5)', async () => {
     const onExitEdit = vi.fn();
     render(<FieldEditForm job={EXISTING} field="period" onExitEdit={onExitEdit} />);
 
@@ -211,13 +245,16 @@ describe('FieldEditForm', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = persistSpy.mock.calls[0]?.[0] as Job[];
-    expect(persisted[0]?.startDate.getFullYear()).toBe(2021);
-    expect(persisted[0]?.period).toBe('2021 — 2022');
-    expect(updateJobSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'job-1', startDate: expect.any(Date) })
-    );
+    await waitFor(() => expect(requests.updateCalls).toHaveLength(1));
+    expect(updateCall()).toEqual({
+      id: 'job-1',
+      body: {
+        startDate: new Date('2021-05-01').toISOString(),
+        endDate: new Date('2022-05-01').toISOString(),
+        current: false,
+        period: '2021 — 2022',
+      },
+    });
     expect(onExitEdit).toHaveBeenCalledTimes(1);
   });
 
@@ -226,24 +263,25 @@ describe('FieldEditForm', () => {
     fireEvent.click(screen.getByLabelText('adminJobCurrent'));
     fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = persistSpy.mock.calls[0]?.[0] as Job[];
-    expect(persisted[0]?.current).toBe(true);
-    expect(persisted[0]?.endDate).toBeNull();
-    expect(updateJobSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'job-1', current: true, endDate: null })
-    );
+    await waitFor(() => expect(requests.updateCalls).toHaveLength(1));
+    expect(updateCall()).toEqual({
+      id: 'job-1',
+      body: {
+        startDate: new Date('2020-05-01').toISOString(),
+        endDate: null,
+        current: true,
+        period: '2020 — Present',
+      },
+    });
   });
 
-  it('companyUrl save: blank input dispatches companyUrl undefined (DTO parity)', async () => {
+  it('companyUrl save: blank input dispatches companyUrl: null', async () => {
     render(<FieldEditForm job={EXISTING} field="companyUrl" />);
     fireEvent.change(screen.getByLabelText('adminJobCompanyUrl'), { target: { value: '  ' } });
     fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    expect(updateJobSpy).toHaveBeenCalledWith({ id: 'job-1', companyUrl: undefined });
-    const persisted = persistSpy.mock.calls[0]?.[0] as Job[];
-    expect(persisted[0]?.companyUrl).toBeUndefined();
+    await waitFor(() => expect(requests.updateCalls).toHaveLength(1));
+    expect(updateCall()).toEqual({ id: 'job-1', body: { companyUrl: null } });
   });
 
   it('technologies save: chips ride the partial in order', async () => {
@@ -254,10 +292,10 @@ describe('FieldEditForm', () => {
     fireEvent.click(screen.getByRole('button', { name: 'adminJobAddTech' }));
     fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    expect(updateJobSpy).toHaveBeenCalledWith({
+    await waitFor(() => expect(requests.updateCalls).toHaveLength(1));
+    expect(updateCall()).toEqual({
       id: 'job-1',
-      technologies: ['React', 'TypeScript'],
+      body: { technologies: ['React', 'TypeScript'] },
     });
   });
 
@@ -272,33 +310,37 @@ describe('FieldEditForm', () => {
 
     fireEvent.click(within(chips).getByRole('button', { name: 'adminJobRemoveTech-TypeScript' }));
     expect(within(chips).queryByText('TypeScript')).not.toBeInTheDocument();
-    // removal back to the record value keeps Save disabled? No — isDirty
-    // flips on any setValue, including a roundtrip; assert chips only.
   });
 
-  it('persist failure: error toast, no dispatch, form stays open with values', async () => {
-    persistSpy.mockReturnValue(false);
+  it('failure: RFC 7807 error, toast, log, no exit, form stays open with values', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    requests.updateError = problemError('Location is denied', 422, 'req-field-update-1');
     const onExitEdit = vi.fn();
     render(<FieldEditForm job={EXISTING} field="location" onExitEdit={onExitEdit} />);
 
     fireEvent.change(screen.getByLabelText('adminJobLocation'), { target: { value: 'Berlin' } });
     fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
 
-    await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith({ message: 'adminJobPersistError', type: 'error' })
+    expect(await screen.findByTestId('job-field-form-error')).toHaveTextContent(
+      'Validation failed: Location is denied (422)'
     );
-    expect(updateJobSpy).not.toHaveBeenCalled();
+    expect(addToast).toHaveBeenCalledWith({ message: 'adminJobSaveError', type: 'error' });
+    expect(errorSpy).toHaveBeenCalledWith('[AdminJobs] job field update (location) failed', {
+      status: 422,
+      requestId: 'req-field-update-1',
+    });
+    expect(requests.updateCalls).toHaveLength(1);
+    expect(updateBody()).toEqual({ location: 'Berlin' });
     expect(onExitEdit).not.toHaveBeenCalled();
     expect(screen.getByLabelText('adminJobLocation')).toHaveValue('Berlin');
     expect(holder.state.adminJobs[0]?.location).toBe('Remote');
   });
 
-  it('Cancel exits without touching storage or the store', () => {
+  it('Cancel exits without dispatching an update', () => {
     const onExitEdit = vi.fn();
     render(<FieldEditForm job={EXISTING} field="location" onExitEdit={onExitEdit} />);
     fireEvent.click(screen.getByRole('button', { name: 'adminJobCancel' }));
     expect(onExitEdit).toHaveBeenCalledTimes(1);
-    expect(persistSpy).not.toHaveBeenCalled();
-    expect(updateJobSpy).not.toHaveBeenCalled();
+    expect(requests.updateCalls).toHaveLength(0);
   });
 });

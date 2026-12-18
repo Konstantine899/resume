@@ -15,13 +15,12 @@ import {
   persistContactContent,
   removeContactContent,
 } from '@/features/AdminContact';
-import { createJobsSeed, persistJobs } from '@/features/AdminJobs';
 import { persistSkills, removeSkills } from '@/features/AdminSkills';
 import { MyWork } from '@/features/MyWork';
 import { Skills } from '@/features/Skills';
 import { WorkHistory } from '@/features/WorkHistory';
 import { apiSlice, PUBLIC_QUERY_SUBSCRIPTION_OPTIONS } from '@/shared/api';
-import type { PublicProjectDto } from '@/shared/api';
+import type { PublicJobDto, PublicProjectDto } from '@/shared/api';
 import { storeReducers } from '@/storeReducers';
 import { HomePage } from './HomePage';
 import styles from './HomePage.module.scss';
@@ -48,12 +47,15 @@ const apiMocks = vi.hoisted(() => ({
   // Return a thunk so HomePage's `dispatch(initiate(...))` is a no-op
   // without touching the network.
   initiate: vi.fn(() => () => undefined),
+  jobsInitiate: vi.fn(() => () => undefined),
   projectsQueryState: { status: 'uninitialized' as string | undefined },
+  jobsQueryState: { status: 'uninitialized' as string | undefined },
 }));
 
 vi.mock('@/shared/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api')>();
   const getProjects = actual.apiSlice.endpoints.getProjects;
+  const getJobs = actual.apiSlice.endpoints.getJobs;
   return {
     ...actual,
     apiSlice: {
@@ -64,6 +66,11 @@ vi.mock('@/shared/api', async (importOriginal) => {
           ...getProjects,
           select: () => () => apiMocks.projectsQueryState,
           initiate: apiMocks.initiate as unknown as typeof getProjects.initiate,
+        },
+        getJobs: {
+          ...getJobs,
+          select: () => () => apiMocks.jobsQueryState,
+          initiate: apiMocks.jobsInitiate as unknown as typeof getJobs.initiate,
         },
       },
     },
@@ -109,15 +116,42 @@ const seedProjects = (store: HomeStore, projects: PublicProjectDto[]) => {
   });
 };
 
+// Seed the adminJobs read model through the same fulfilled action the real
+// getJobs query produces (api/executeQuery/fulfilled + endpointName).
+const seedJobs = (store: HomeStore, jobs: PublicJobDto[]) => {
+  store.dispatch({
+    type: 'api/executeQuery/fulfilled',
+    payload: jobs,
+    meta: {
+      arg: {
+        endpointName: 'getJobs',
+        originalArgs: undefined,
+        queryCacheKey: 'getJobs(undefined)',
+        type: 'query',
+      },
+      requestId: 'home-page-jobs-test',
+      requestStatus: 'fulfilled',
+      fulfilledTimeStamp: Date.now(),
+    },
+  });
+};
+
 // HomePage reads the redux store (About/Contact/Projects/Skills/Jobs/
 // Technologies) — every render needs a real store with the root reducers.
 const renderHome = (
   ui: ReactElement,
-  options: { projects?: PublicProjectDto[]; status?: string } = {}
+  options: {
+    projects?: PublicProjectDto[];
+    status?: string;
+    jobs?: PublicJobDto[];
+    jobsStatus?: string;
+  } = {}
 ) => {
   const store = createHomeStore();
   if (options.projects) seedProjects(store, options.projects);
+  if (options.jobs) seedJobs(store, options.jobs);
   apiMocks.projectsQueryState.status = options.status ?? 'uninitialized';
+  apiMocks.jobsQueryState.status = options.jobsStatus ?? 'uninitialized';
   return render(<Provider store={store}>{ui}</Provider>);
 };
 
@@ -363,42 +397,71 @@ describe('HomePage: recruiter section order (§8)', () => {
   });
 });
 
-// WorkHistory CRUD WU-4 (plan §12, store-aware cases): HomePage is the only
-// useSelector owner — the store value must land in the WorkHistory `content`
-// prop untouched ([] stays [], corrupt storage hydrates to the seed).
-describe('HomePage: WorkHistory store read-path (WU-4)', () => {
-  it('passes the persisted jobs from the store into WorkHistory', () => {
-    // Two seed records are enough to prove wiring + selector sorting.
-    persistJobs(createJobsSeed().slice(0, 2));
+// E2 §4.4 (Design C): HomePage is the only useSelector owner — getJobs query
+// DTOs land in the WorkHistory `content` prop via the entity seed/read model
+// selector sorted date-desc, and query status maps into WorkHistory `status`.
+const makeJobDto = (id: string, company: string, startDate: string): PublicJobDto => ({
+  id,
+  company,
+  position: { en: 'Developer', ru: 'Разработчик' },
+  period: '2020 — Present',
+  startDate,
+  endDate: null,
+  description: { en: ['Built things'], ru: ['Строил вещи'] },
+  technologies: ['React'],
+  location: 'Remote',
+  current: true,
+  employmentType: 'full-time',
+  level: 'middle',
+  companyUrl: 'https://acme.example',
+  featured: false,
+});
+
+const JOB_DTOS: PublicJobDto[] = [
+  makeJobDto('older', 'Old Co', '2018-05-01T00:00:00.000Z'),
+  makeJobDto('newer', 'New Co', '2024-05-01T00:00:00.000Z'),
+  makeJobDto('middle', 'Mid Co', '2020-05-01T00:00:00.000Z'),
+];
+
+describe('HomePage: WorkHistory getJobs wiring (E2 §4.4)', () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('passes the getJobs jobs sorted date-desc from the store into WorkHistory', () => {
     vi.mocked(WorkHistory).mockClear();
 
-    renderHome(<HomePage />);
+    renderHome(<HomePage />, { jobs: JOB_DTOS, jobsStatus: 'fulfilled' });
 
     const calls = vi.mocked(WorkHistory).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
-    const content = calls[calls.length - 1]?.[0]?.content;
-    expect(content?.map((job) => job.id)).toEqual(['1', '2']);
+    const props = calls[calls.length - 1]?.[0];
+    expect(props?.content?.map((job) => job.id)).toEqual(['newer', 'middle', 'older']);
+    expect(props?.status).toBe('fulfilled');
+    expect(props).not.toHaveProperty('onRetry');
   });
+
+  it.each(['uninitialized', 'pending', 'fulfilled', 'rejected'] as const)(
+    'maps getJobs status %s into the WorkHistory status prop',
+    (status) => {
+      vi.mocked(WorkHistory).mockClear();
+
+      renderHome(<HomePage />, { jobsStatus: status });
+
+      const calls = vi.mocked(WorkHistory).mock.calls;
+      const props = calls[calls.length - 1]?.[0];
+      expect(props?.status).toBe(status);
+      expect(props).not.toHaveProperty('onRetry');
+    }
+  );
 
   it('passes an empty collection through as [] (empty state, NOT seed)', () => {
-    persistJobs([]);
     vi.mocked(WorkHistory).mockClear();
 
-    renderHome(<HomePage />);
+    renderHome(<HomePage />, { jobs: [], jobsStatus: 'fulfilled' });
 
     const calls = vi.mocked(WorkHistory).mock.calls;
-    const content = calls[calls.length - 1]?.[0]?.content;
-    expect(content).toEqual([]);
-  });
-
-  it('hydrates the seed when the envelope is corrupt', () => {
-    localStorage.setItem('resume.jobs', '{broken');
-    vi.mocked(WorkHistory).mockClear();
-
-    renderHome(<HomePage />);
-
-    const calls = vi.mocked(WorkHistory).mock.calls;
-    const content = calls[calls.length - 1]?.[0]?.content;
-    expect(content?.map((job) => job.id)).toEqual(['1', '2', '3']);
+    const props = calls[calls.length - 1]?.[0];
+    expect(props?.content).toEqual([]);
   });
 });

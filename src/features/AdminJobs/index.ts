@@ -1,4 +1,3 @@
-// ============================================
 // AdminJobs (WorkHistory CRUD admin side) — Public API
 // ============================================
 //
@@ -13,23 +12,15 @@
 // instantiated only by the lazy `/admin/jobs` route (lesson
 // resume-lazy-rhf-chunk).
 //
-// WU-8 (SPEC R-8): this barrel only carries what `src/` actually imports —
-// six dead re-exports (toggleCurrent, applyJobToggle, resetToDefaults,
-// removeJobs, selectJobById, selectCurrentJob) were dropped. The
-// implementations and their unit tests are untouched; `index.test.ts` pins
-// both halves of that contract.
+// E2 §4.4: the slice is server-backed (read model populated by `getJobs`
+// or `setAll`); the legacy localStorage persistence service and client-side
+// CRUD helpers were removed with the RTK Query migration. `createJobsSeed`
+// stays as a test/Storybook fixture only (never imported by the slice or
+// production paths).
 
-export {
-  addJob,
-  applyJobUpdate,
-  deleteJob,
-  jobsReducer,
-  makeJobRecord,
-  updateJob,
-} from './model/slices/jobsSlice';
+export { jobsReducer, setAll } from './model/slices/jobsSlice';
 export { createJobsSeed } from './model/services/seed';
 export { selectAllJobs, selectSortedJobs } from './model/selectors/selectors';
-export { JOBS_STORAGE_KEY, persistJobs, readJobs } from './model/services/storage';
 export type { JobsRootState } from './model/types/types';
 
 // WU-5: the editor UI — consumed by the lazy /admin/jobs page only

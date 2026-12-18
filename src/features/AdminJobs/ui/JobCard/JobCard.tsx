@@ -14,16 +14,15 @@
 // description[language] paragraph.
 //
 // Invariants:
-// - Inline bullet CRUD (↑ ↓ Trash2) persists BEFORE dispatch (R-3): the
-//   next array is rebuilt from the INSERTION-ORDER `selectAllJobs` snapshot
-//   via `applyJobUpdate`, `persistJobs` runs first, and only a successful
-//   persist dispatches `updateJob` — store === storage.
-// - persist failure → `adminJobPersistError` toast, store untouched.
+// - Inline bullet CRUD (↑ ↓ Trash2) saves through the RTK Query `updateJob`
+//   mutation with a partial `{ description }` body (id in the URL arg);
+//   failure surfaces a toast + x-request-id log, the card keeps its data.
 // - Bullet disabled parity with JobForm ×: ↑ first, ↓ last, Trash2 when
 //   `description[lang].length <= 1`; no confirm on remove (inline parity).
 // - ALL copy is i18n (i18n-first); `period` renders as stored (A5).
 // - Collapse state is INTERNAL (no persistence) and keyed per job.id.
 
+import { apiSlice } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
@@ -38,13 +37,12 @@ import { Paragraph } from '@/shared/ui/Paragraph';
 import { Table } from '@/shared/ui/Table';
 import { Tooltip } from '@/shared/ui/Tooltip';
 import React, { useState } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch } from 'react-redux';
 import type { ReactNode } from 'react';
 import type { Column } from '@/shared/ui/Table';
-import type { Job } from '@/entities/Job';
-import { applyJobUpdate, updateJob } from '../../model/slices/jobsSlice';
-import { selectAllJobs } from '../../model/selectors/selectors';
-import { persistJobs } from '../../model/services/storage';
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
+import { toSafeCompanyUrl, type Job } from '@/entities/Job';
+import { logJobRequestFailure } from '../../model/lib/jobRequests';
 import type { EditField } from '../JobForm/lib/fieldSchemas';
 import styles from './JobCard.module.scss';
 
@@ -88,10 +86,8 @@ export const JobCard: React.FC<JobCardProps> = ({
   onEditField,
   onDeleteJob,
 }) => {
-  // Same-feature selector + dispatch — legal inside AdminJobs (§8). The
-  // snapshot stays INSERTION-ORDER so the persisted array keeps it (R-2).
-  const snapshot = useSelector(selectAllJobs);
-  const dispatch = useDispatch();
+  // Same-feature dispatch — legal inside AdminJobs (§8).
+  const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { t, language } = useLanguage();
   const { addToast } = useToast();
   // Internal collapse state, absent = COLLAPSED (owner directive 2026-10-13).
@@ -114,21 +110,19 @@ export const JobCard: React.FC<JobCardProps> = ({
     ...(language === 'ru' ? { ru: list } : { en: list }),
   });
 
-  /** R-3 order: snapshot → applyJobUpdate → persist → dispatch. */
+  /** E2 §4.4: partial description update through the updateJob mutation. */
   const updateBullets = (nextList: string[]) => {
-    const nextSnapshot = snapshot.map((entry) =>
-      entry.id === job.id
-        ? applyJobUpdate(entry, {
-            id: entry.id,
-            description: descriptionWith(entry.description, nextList),
-          })
-        : entry
-    );
-    if (!persistJobs(nextSnapshot)) {
-      addToast({ message: t('adminJobPersistError'), type: 'error' });
-      return;
-    }
-    dispatch(updateJob({ id: job.id, description: descriptionWith(job.description, nextList) }));
+    const description = descriptionWith(job.description, nextList);
+    void (async () => {
+      try {
+        await dispatch(
+          apiSlice.endpoints.updateJob.initiate({ id: job.id, body: { description } })
+        ).unwrap();
+      } catch (error) {
+        logJobRequestFailure('job bullet update', error);
+        addToast({ message: t('adminJobSaveError'), type: 'error' });
+      }
+    })();
   };
 
   /** JobForm move parity: splice out, splice in at index + delta (guarded). */
@@ -177,15 +171,18 @@ export const JobCard: React.FC<JobCardProps> = ({
     });
   }
   if (job.companyUrl) {
+    const safeCompanyUrl = toSafeCompanyUrl(job.companyUrl);
     rows.push({
       kind: 'field',
       key: 'companyUrl',
       fieldKey: 'companyUrl',
       label: t('adminJobCompanyUrl'),
-      value: (
-        <Link href={job.companyUrl} external>
+      value: safeCompanyUrl ? (
+        <Link href={safeCompanyUrl} external>
           {job.companyUrl}
         </Link>
+      ) : (
+        <span>{job.companyUrl}</span>
       ),
     });
   }
