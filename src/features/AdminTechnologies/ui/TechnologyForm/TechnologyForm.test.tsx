@@ -24,7 +24,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TechnologyForm } from './TechnologyForm';
 
-const UPLOADED_KEY = '2f1c9a7e-4b3d-4c8f-9a1b-7d6e5f4a3b2c.svg';
+// Fixture media key (UUID-shaped, zero-padded on purpose: no secret-like
+// entropy, so secret scanners do not flag a fake test upload).
+const uploadedMediaKey = '00000000-0000-4000-8000-000000000001.svg';
 
 const { requests, addToast, holder, dirMocks, uploadMocks } = vi.hoisted(() => ({
   requests: {
@@ -51,7 +53,7 @@ const { requests, addToast, holder, dirMocks, uploadMocks } = vi.hoisted(() => (
   uploadMocks: {
     upload: vi.fn(async (_params: { blob: Blob; name: string }): Promise<ImageUploadOutcome> => ({
       ok: true,
-      file: { key: UPLOADED_KEY, width: 24, height: 24, variants: [] },
+      file: { key: uploadedMediaKey, width: 24, height: 24, variants: [] },
     })),
     remove: vi.fn(async (_key: string) => true),
   },
@@ -188,7 +190,7 @@ describe('TechnologyForm', () => {
     uploadMocks.remove.mockResolvedValue(true);
     uploadMocks.upload.mockImplementation(async (_params: { blob: Blob; name: string }) => ({
       ok: true as const,
-      file: { key: UPLOADED_KEY, width: 24, height: 24, variants: [] },
+      file: { key: uploadedMediaKey, width: 24, height: 24, variants: [] },
     }));
   });
 
@@ -268,7 +270,7 @@ describe('TechnologyForm', () => {
     expect(requests.upsertCalls).toEqual([
       {
         key: 'vue',
-        url: UPLOADED_KEY,
+        url: uploadedMediaKey,
         invertInDark: true,
       },
     ]);
@@ -340,13 +342,13 @@ describe('TechnologyForm', () => {
       <TechnologyForm
         technology={{
           key: 'react',
-          url: UPLOADED_KEY,
+          url: uploadedMediaKey,
         }}
       />
     );
 
     const preview = screen.getByAltText('');
-    expect(preview).toHaveAttribute('src', `${MEDIA_BASE}/${UPLOADED_KEY}`);
+    expect(preview).toHaveAttribute('src', `${MEDIA_BASE}/${uploadedMediaKey}`);
     expect(screen.getByText('adminTechIconCurrent')).toBeInTheDocument();
   });
 
@@ -432,7 +434,7 @@ describe('TechnologyForm', () => {
     expect(requests.upsertCalls).toEqual([
       {
         key: 'react',
-        url: UPLOADED_KEY,
+        url: uploadedMediaKey,
         invertInDark: false,
       },
     ]);
@@ -465,7 +467,7 @@ describe('TechnologyForm', () => {
     fireEvent.click(submitButton());
 
     expect(await screen.findByTestId('technology-form-error')).toBeInTheDocument();
-    expect(uploadMocks.remove).toHaveBeenCalledWith(UPLOADED_KEY);
+    expect(uploadMocks.remove).toHaveBeenCalledWith(uploadedMediaKey);
     expect(dirMocks.remove).not.toHaveBeenCalled();
     expect(keyInput()).toHaveValue('vue');
   });
@@ -495,13 +497,13 @@ describe('TechnologyForm', () => {
     fireEvent.click(submitButton());
 
     expect(await screen.findByTestId('technology-form-error')).toBeInTheDocument();
-    expect(uploadMocks.remove).toHaveBeenCalledWith(UPLOADED_KEY);
+    expect(uploadMocks.remove).toHaveBeenCalledWith(uploadedMediaKey);
   });
 
   it('edit mode: mutation failure does NOT remove a same-name overwrite (record still points at it)', async () => {
     requests.upsertError = problemError();
 
-    render(<TechnologyForm technology={{ key: 'react', url: UPLOADED_KEY }} />);
+    render(<TechnologyForm technology={{ key: 'react', url: uploadedMediaKey }} />);
     await uploadSvg('react-19.svg');
 
     fireEvent.click(submitButton());

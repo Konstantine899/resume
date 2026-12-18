@@ -27,7 +27,9 @@ import { renderAdminPage } from '@/shared/tests';
 import { storeReducers } from '@/storeReducers';
 import { AdminTechnologiesPage } from './AdminTechnologiesPage';
 
-const UPLOADED_KEY = '2f1c9a7e-4b3d-4c8f-9a1b-7d6e5f4a3b2c.svg';
+// Fixture media key (UUID-shaped, zero-padded on purpose: no secret-like
+// entropy, so secret scanners do not flag a fake test upload).
+const uploadedMediaKey = '00000000-0000-4000-8000-000000000001.svg';
 
 const { requests, addToast, uploadMocks, state, holder } = vi.hoisted(() => ({
   requests: {
@@ -39,7 +41,7 @@ const { requests, addToast, uploadMocks, state, holder } = vi.hoisted(() => ({
   uploadMocks: {
     upload: vi.fn(async (_params: { blob: Blob; name: string }) => ({
       ok: true as const,
-      file: { key: UPLOADED_KEY, width: 24, height: 24, variants: [] },
+      file: { key: uploadedMediaKey, width: 24, height: 24, variants: [] },
     })),
     remove: vi.fn(async (_key: string) => true),
   },
@@ -269,7 +271,7 @@ beforeEach(() => {
   );
   uploadMocks.upload.mockImplementation(async (_params: { blob: Blob; name: string }) => ({
     ok: true as const,
-    file: { key: UPLOADED_KEY, width: 24, height: 24, variants: [] },
+    file: { key: uploadedMediaKey, width: 24, height: 24, variants: [] },
   }));
 });
 
@@ -326,11 +328,11 @@ describe('AdminTechnologiesPage — form modal (A7/A8/A12)', () => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
     expect(requests.upsertCalls).toEqual([
-      { key: 'svelte', url: UPLOADED_KEY, invertInDark: false },
+      { key: 'svelte', url: uploadedMediaKey, invertInDark: false },
     ]);
     expect(requests.upsertCalls[0]).not.toHaveProperty('name');
     expect(catalogOf(store).some((tech) => tech.key === 'svelte')).toBe(true);
-    expect(catalogOf(store).find((tech) => tech.key === 'svelte')?.url).toBe(UPLOADED_KEY);
+    expect(catalogOf(store).find((tech) => tech.key === 'svelte')?.url).toBe(uploadedMediaKey);
     expect(addToast).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'adminTechSaved', type: 'success' })
     );
@@ -405,9 +407,11 @@ describe('AdminTechnologiesPage — edit mode (D7)', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
-    expect(requests.upsertCalls).toEqual([{ key: 'react', url: UPLOADED_KEY, invertInDark: true }]);
+    expect(requests.upsertCalls).toEqual([
+      { key: 'react', url: uploadedMediaKey, invertInDark: true },
+    ]);
     const react = catalogOf(store).find((tech) => tech.key === 'react');
-    expect(react?.url).toBe(UPLOADED_KEY);
+    expect(react?.url).toBe(uploadedMediaKey);
     // No duplicate record was created under a new key.
     expect(catalogOf(store).filter((tech) => tech.key === 'react')).toHaveLength(1);
   });
