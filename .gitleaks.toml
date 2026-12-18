@@ -14,9 +14,13 @@ paths = [
   '''^src/entities/Skill/lib/adapters\.test\.ts$''',
   '''^src/features/AdminMyWork/ui/ProjectCard/ProjectCard\.test\.tsx$''',
   '''^src/features/AdminMyWork/ui/ProjectForm/ProjectForm\.test\.tsx$''',
+  '''^src/pages/Admin/ui/AdminTechnologiesPage/AdminTechnologiesPage\.test\.tsx$''',
+  '''^src/features/AdminTechnologies/ui/TechnologyForm/TechnologyForm\.test\.tsx$''',
 ]
 regexes = [
   '''const UUID_KEY = ''',
   '''const key = ''',
   '''const mediaKey = ''',
+  '''const UPLOADED_KEY = ''',
+  '''const uploadedMediaKey = ''',
 ]
