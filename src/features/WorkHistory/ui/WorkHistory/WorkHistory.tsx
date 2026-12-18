@@ -1,6 +1,6 @@
 'use client';
 
-import { Job, JOBS, sortJobsByDate } from '@/entities/Job';
+import { Job, JOBS, sortJobsByDate, toSafeCompanyUrl } from '@/entities/Job';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
 import { AnimatedSection } from '@/shared/ui/AnimatedSection';
@@ -9,6 +9,7 @@ import { Container } from '@/shared/ui/Container';
 import { Heading } from '@/shared/ui/Heading';
 import { Paragraph } from '@/shared/ui/Paragraph';
 import { Section } from '@/shared/ui/Section';
+import { Skeleton } from '@/shared/ui/Skeleton';
 import React, { memo } from 'react';
 import type { WorkHistoryProps } from '../../model/types/types';
 import styles from './WorkHistory.module.scss';
@@ -20,19 +21,32 @@ import styles from './WorkHistory.module.scss';
  * Pixel-perfect match to original Tailwind design.
  * Follows FSD architecture - features layer.
  *
- * WorkHistory CRUD WU-4 (Design C): store-free — HomePage feeds the sorted
- * store value through `content`; bare renders fall back to the seed via
- * nullish `??` (an explicit [] reaches the empty state, never the seed).
+ * E2 §4.4 (Design C): store-free — HomePage feeds the getJobs read model and
+ * query status through props. A bare render (neither content nor status)
+ * falls back to the seed via nullish `??`; an explicit [] reaches the empty
+ * state, never the seed. First load only (`pending` + no data) shows skeleton
+ * rows; a rejected/fulfilled/uninitialized empty result hides the section;
+ * loaded data keeps rendering even during a background refetch or rejection.
  */
 const WorkHistoryInner: React.FC<WorkHistoryProps> = ({
   className = '',
   content,
+  status,
   'data-testid': testId = 'work-history',
 }) => {
   const { t, language } = useLanguage();
 
+  const usesSeed = content === undefined && status === undefined;
   // WU-4: content ?? seed — nullish, never length-based (resume-shared-key-splitbrain).
-  const jobs = content ?? sortJobsByDate(JOBS);
+  const jobs = usesSeed ? sortJobsByDate(JOBS) : (content ?? []);
+
+  const isFirstLoad = status === 'pending' && jobs.length === 0;
+  // A settled empty query is hidden entirely — including uninitialized.
+  // An explicit [] without status (bare content prop) still shows empty state.
+  const hideSection =
+    !usesSeed && jobs.length === 0 && status !== undefined && status !== 'pending';
+
+  if (hideSection) return null;
 
   // Get description based on current language
   const getDescription = (job: Job): string[] => {
@@ -59,8 +73,18 @@ const WorkHistoryInner: React.FC<WorkHistoryProps> = ({
         </AnimatedSection>
 
         <div className={styles.timeline}>
-          {/* Empty state (WU-4, i18n R-7: no hardcoded copy) */}
-          {jobs.length === 0 ? (
+          {isFirstLoad ? (
+            <div
+              data-testid="work-history-skeleton"
+              aria-busy="true"
+              aria-label={t('workHistoryLoading')}
+            >
+              {[0, 1, 2].map((index) => (
+                <Skeleton key={index} variant="rounded" width="100%" height={140} />
+              ))}
+            </div>
+          ) : jobs.length === 0 ? (
+            // Empty state (WU-4, i18n R-7: no hardcoded copy)
             <Paragraph theme="muted" align="center">
               {t('workHistoryEmpty')}
             </Paragraph>
@@ -70,7 +94,7 @@ const WorkHistoryInner: React.FC<WorkHistoryProps> = ({
                 <WorkHistoryCard
                   title={getPosition(job)}
                   company={job.company}
-                  companyUrl={job.companyUrl}
+                  companyUrl={toSafeCompanyUrl(job.companyUrl) ?? undefined}
                   period={job.period}
                   periodBadge={job.current ? t(`present`) : undefined}
                   location={job.location}

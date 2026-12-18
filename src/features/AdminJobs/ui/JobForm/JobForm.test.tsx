@@ -1,22 +1,26 @@
 // ============================================
-// JobForm tests (WorkHistory CRUD — plan §12 WU-5/§7/§3)
+// JobForm tests (E2 §4.4: RTK Query mutation-backed CRUD)
 // ============================================
 //
-// RED-first contract: field labels are i18n keys, §7 errors surface inline
-// as keys, current ⇄ endDate (disabled input while current), the bullet
-// and chip editors, and the §3 save order (persist BEFORE dispatch) for
-// both create and edit — edit recomputes `period` through applyJobUpdate
-// (A5: the form never enters it by hand).
+// Field labels are i18n keys, §7 errors surface inline as keys, current ⇄
+// endDate (disabled input while current), bullet/chip editors, and the WIRE
+// contracts:
+// - create sends a flat create DTO (no id/timestamps, empty companyUrl omitted),
+// - update sends `{ id, body }` (period recomputed, endDate null while current),
+// - a problem surfaces at form level with an x-request-id log and keeps values.
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Job } from '@/entities/Job';
 import { JobForm } from './JobForm';
 
-const { persistSpy, addJobSpy, updateJobSpy, addToast, holder } = vi.hoisted(() => ({
-  persistSpy: vi.fn((_jobs: unknown[]) => true),
-  addJobSpy: vi.fn((payload: unknown) => ({ type: 'adminJobs/addJob', payload })),
-  updateJobSpy: vi.fn((payload: unknown) => ({ type: 'adminJobs/updateJob', payload })),
+const { requests, addToast, holder } = vi.hoisted(() => ({
+  requests: {
+    createCalls: [] as unknown[],
+    updateCalls: [] as Array<{ id: string; body: Record<string, unknown> }>,
+    createError: null as unknown,
+    updateError: null as unknown,
+  },
   addToast: vi.fn(),
   holder: {
     state: {
@@ -25,18 +29,50 @@ const { persistSpy, addJobSpy, updateJobSpy, addToast, holder } = vi.hoisted(() 
   },
 }));
 
-vi.mock('../../model/services/storage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/services/storage')>()),
-  persistJobs: persistSpy,
-}));
+vi.mock('@/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api')>();
 
-// Only the ACTIONS are spied — makeJobRecord/applyJobUpdate stay real so
-// the persisted array carries the real period recomputation (A5).
-vi.mock('../../model/slices/jobsSlice', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/slices/jobsSlice')>()),
-  addJob: addJobSpy,
-  updateJob: updateJobSpy,
-}));
+  const okResult = (value: unknown) => {
+    const promise = Promise.resolve(value);
+    return Object.assign(promise, { unwrap: () => promise });
+  };
+
+  const errorResult = (error: unknown) => {
+    const promise = Promise.reject(error);
+    return Object.assign(promise, { unwrap: () => promise });
+  };
+
+  const createResult = () =>
+    requests.createError !== null ? errorResult(requests.createError) : okResult({});
+  const updateResult = () =>
+    requests.updateError !== null ? errorResult(requests.updateError) : okResult({});
+
+  return {
+    ...actual,
+    apiSlice: {
+      ...actual.apiSlice,
+      endpoints: {
+        ...actual.apiSlice.endpoints,
+        createJob: {
+          ...actual.apiSlice.endpoints.createJob,
+          initiate: ((arg: unknown) => {
+            requests.createCalls.push(arg);
+            const result = createResult();
+            return () => result;
+          }) as unknown as typeof actual.apiSlice.endpoints.createJob.initiate,
+        },
+        updateJob: {
+          ...actual.apiSlice.endpoints.updateJob,
+          initiate: ((arg: { id: string; body: Record<string, unknown> }) => {
+            requests.updateCalls.push(arg);
+            const result = updateResult();
+            return () => result;
+          }) as unknown as typeof actual.apiSlice.endpoints.updateJob.initiate,
+        },
+      },
+    },
+  };
+});
 
 // Deterministic labels: t(key) => key — assertions target raw i18n keys.
 vi.mock('@/shared/lib/i18n/hooks', () => ({
@@ -55,25 +91,14 @@ vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
 }));
 
 // Store holder instead of StoreProvider: `features → app` is a banned FSD
-// hop. Dispatch simulates the add/update reducers for real state checks.
+// hop. Dispatch executes the RTK Query thunk returned by the mocked initiate.
 vi.mock('react-redux', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-redux')>();
   return {
     ...actual,
     useSelector: (selector: (state: typeof holder.state) => unknown) => selector(holder.state),
-    useDispatch:
-      () => (action: { type?: string; payload?: Job | ({ id: string } & Partial<Job>) }) => {
-        if (action?.type === 'adminJobs/addJob' && action.payload) {
-          holder.state.adminJobs = [...holder.state.adminJobs, action.payload as Job];
-        }
-        if (action?.type === 'adminJobs/updateJob' && action.payload) {
-          const payload = action.payload as { id: string } & Partial<Job>;
-          holder.state.adminJobs = holder.state.adminJobs.map((job) =>
-            job.id === payload.id ? { ...job, ...payload } : job
-          );
-        }
-        return action;
-      },
+    useDispatch: () => (action: unknown) =>
+      typeof action === 'function' ? (action as () => unknown)() : action,
   };
 });
 
@@ -82,8 +107,8 @@ const EXISTING: Job = {
   company: 'Acme Corp',
   position: { en: 'Developer', ru: 'Разработчик' },
   period: '2020 — 2022',
-  startDate: new Date('2020-01-01'),
-  endDate: new Date('2022-01-01'),
+  startDate: new Date(2020, 4, 1),
+  endDate: new Date(2022, 4, 1),
   description: { en: ['Built things'], ru: ['Строил вещи'] },
   technologies: ['React'],
   location: 'Remote',
@@ -93,6 +118,22 @@ const EXISTING: Job = {
   companyUrl: 'https://acme.example',
   featured: false,
 };
+
+/** RFC 7807 error carrying a real Response with x-request-id (log contract). */
+const problemError = (detail = 'Company is taken', status = 422, requestId = 'req-job-1') => ({
+  status,
+  data: {
+    title: 'Validation failed',
+    detail,
+    status,
+  },
+  meta: {
+    response: new Response(null, {
+      status,
+      headers: { 'x-request-id': requestId },
+    }),
+  },
+});
 
 /** Fill the create form with a §7-valid record. */
 const fillValidForm = () => {
@@ -113,15 +154,22 @@ const fillValidForm = () => {
   // description defaults to one empty bullet per locale — §7-valid already.
 };
 
+const createdBody = () => requests.createCalls[0] as Record<string, unknown>;
+const updateCall = () => requests.updateCalls[0];
+
 describe('JobForm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    persistSpy.mockReturnValue(true);
+    requests.createCalls.length = 0;
+    requests.updateCalls.length = 0;
+    requests.createError = null;
+    requests.updateError = null;
     holder.state.adminJobs = [EXISTING];
   });
 
   afterEach(() => {
     vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('renders every field group with its i18n label', () => {
@@ -157,7 +205,8 @@ describe('JobForm', () => {
 
     // zodResolver validates asynchronously — wait for the inline error.
     await waitFor(() => expect(screen.getByText('adminJobErrCompany')).toBeInTheDocument());
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(requests.createCalls).toHaveLength(0);
+    expect(requests.updateCalls).toHaveLength(0);
   });
 
   it('disables endDate while the status select is current (A6)', () => {
@@ -270,7 +319,38 @@ describe('JobForm', () => {
     });
   }
 
-  it('persists the selected status flags on create (R-1)', async () => {
+  it('creates: flat DTO with recomputed period, ISO dates, empty companyUrl omitted', async () => {
+    const onExitEdit = vi.fn();
+    render(<JobForm onExitEdit={onExitEdit} />);
+    fillValidForm();
+
+    fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
+
+    await waitFor(() => expect(requests.createCalls).toHaveLength(1));
+    const body = createdBody();
+    expect(body).toEqual({
+      company: 'New Co',
+      position: { en: 'Senior Developer', ru: 'Старший разработчик' },
+      period: '2023 — 2024',
+      startDate: new Date('2023-05-01').toISOString(),
+      endDate: new Date('2024-05-01').toISOString(),
+      description: { en: [''], ru: [''] },
+      technologies: [],
+      location: 'Berlin',
+      current: false,
+      employmentType: 'full-time',
+      level: 'middle',
+      featured: false,
+    });
+    expect(body).not.toHaveProperty('id');
+    expect(body).not.toHaveProperty('companyUrl');
+    expect(addToast).toHaveBeenCalledWith({ message: 'adminJobSaved', type: 'success' });
+    expect(onExitEdit).toHaveBeenCalledTimes(1);
+    // Create mode resets to a blank pristine form after save.
+    await waitFor(() => expect(screen.getByLabelText('adminJobCompany')).toHaveValue(''));
+  });
+
+  it('create sends the selected featured flag and current=false (R-1)', async () => {
     render(<JobForm />);
     fillValidForm();
     fireEvent.change(screen.getByLabelText('adminJobStatus'), {
@@ -278,70 +358,16 @@ describe('JobForm', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = persistSpy.mock.calls[0]?.[0] as Job[];
-    const created = persisted[1];
-    expect(created?.featured).toBe(true);
-    expect(created?.current).toBe(false);
-  });
-
-  it('normalizes a both-flags record to current-only on save (R-2)', async () => {
-    const onExitEdit = vi.fn();
-    render(
-      <JobForm job={{ ...EXISTING, current: true, featured: true }} onExitEdit={onExitEdit} />
-    );
-    // Variant A: the select shows 'current'; Save must drop `featured`, so
-    // the displayed state and the persisted record can never diverge.
-    expect(screen.getByLabelText('adminJobStatus')).toHaveValue('current');
-
-    fireEvent.change(screen.getByLabelText('adminJobLocation'), {
-      target: { value: 'Berlin' },
+    await waitFor(() => expect(requests.createCalls).toHaveLength(1));
+    expect(createdBody()).toMatchObject({
+      company: 'New Co',
+      period: '2023 — 2024',
+      featured: true,
+      current: false,
     });
-    fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
-
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = persistSpy.mock.calls[0]?.[0] as Job[];
-    expect(persisted).toHaveLength(1);
-    expect(persisted[0]?.current).toBe(true);
-    expect(persisted[0]?.featured).toBe(false);
-    expect(onExitEdit).toHaveBeenCalledTimes(1);
   });
 
-  it('creates: persist FIRST, then dispatch, toast, reset', async () => {
-    render(<JobForm />);
-    fillValidForm();
-
-    fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
-
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = persistSpy.mock.calls[0]?.[0] as Job[];
-    expect(persisted).toHaveLength(2); // seed + created
-    const created = persisted[1];
-    expect(created?.company).toBe('New Co');
-    expect(created?.period).toBe('2023 — 2024'); // A5: recomputed, never entered
-    expect(created?.current).toBe(false);
-    expect(created?.endDate).toBeInstanceOf(Date);
-    expect(addJobSpy).toHaveBeenCalledTimes(1);
-    expect(addToast).toHaveBeenCalledWith({ message: 'adminJobSaved', type: 'success' });
-    expect(holder.state.adminJobs).toHaveLength(2);
-  });
-
-  it('keeps the form and skips dispatch when persist fails (§3)', async () => {
-    persistSpy.mockReturnValue(false);
-    render(<JobForm />);
-    fillValidForm();
-
-    fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
-
-    await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith({ message: 'adminJobPersistError', type: 'error' })
-    );
-    expect(addJobSpy).not.toHaveBeenCalled();
-    expect(holder.state.adminJobs).toHaveLength(1);
-    expect(screen.getByLabelText('adminJobCompany')).toHaveValue('New Co');
-  });
-
-  it('edits: applyJobUpdate recomputes period, dispatch + exit', async () => {
+  it('edits: update sends { id, body }, recomputes period and exits', async () => {
     const onExitEdit = vi.fn();
     render(<JobForm job={EXISTING} onExitEdit={onExitEdit} />);
 
@@ -351,15 +377,108 @@ describe('JobForm', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = persistSpy.mock.calls[0]?.[0] as Job[];
-    expect(persisted).toHaveLength(1);
-    expect(persisted[0]?.startDate.getFullYear()).toBe(2021);
-    expect(persisted[0]?.period).toBe('2021 — 2022');
-    expect(updateJobSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'job-1', startDate: expect.any(Date) })
-    );
+    await waitFor(() => expect(requests.updateCalls).toHaveLength(1));
+    const call = updateCall();
+    expect(call?.id).toBe('job-1');
+    expect(call?.body).toEqual({
+      company: 'Acme Corp',
+      position: { en: 'Developer', ru: 'Разработчик' },
+      period: '2021 — 2022',
+      startDate: new Date('2021-05-01').toISOString(),
+      endDate: new Date('2022-05-01').toISOString(),
+      description: { en: ['Built things'], ru: ['Строил вещи'] },
+      technologies: ['React'],
+      location: 'Remote',
+      current: false,
+      employmentType: 'full-time',
+      level: 'middle',
+      companyUrl: 'https://acme.example',
+      featured: false,
+    });
+    expect(call?.body).not.toHaveProperty('id');
+    expect(addToast).toHaveBeenCalledWith({ message: 'adminJobSaved', type: 'success' });
     expect(onExitEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it('normalizes a both-flags record to current-only on update (R-2)', async () => {
+    const onExitEdit = vi.fn();
+    render(
+      <JobForm job={{ ...EXISTING, current: true, featured: true }} onExitEdit={onExitEdit} />
+    );
+    // Variant A: the select shows 'current'; Save must drop `featured`, so
+    // the displayed state and the posted record can never diverge.
+    expect(screen.getByLabelText('adminJobStatus')).toHaveValue('current');
+
+    fireEvent.change(screen.getByLabelText('adminJobLocation'), {
+      target: { value: 'Berlin' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
+
+    await waitFor(() => expect(requests.updateCalls).toHaveLength(1));
+    const call = updateCall();
+    expect(call?.id).toBe('job-1');
+    expect(call?.body).toMatchObject({
+      location: 'Berlin',
+      current: true,
+      featured: false,
+      endDate: null,
+      period: '2020 — Present',
+    });
+    expect(onExitEdit).toHaveBeenCalledTimes(1);
+  });
+
+  it('update sends companyUrl: null when the link is cleared', async () => {
+    render(<JobForm job={EXISTING} />);
+    fireEvent.change(screen.getByLabelText('adminJobCompanyUrl'), { target: { value: '  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
+
+    await waitFor(() => expect(requests.updateCalls).toHaveLength(1));
+    expect(updateCall()?.body).toMatchObject({ companyUrl: null });
+  });
+
+  it('surfaces an RFC 7807 failure at form level, logs x-request-id and keeps values', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    requests.createError = problemError('Company is taken', 422, 'req-job-save-1');
+    const onExitEdit = vi.fn();
+    render(<JobForm onExitEdit={onExitEdit} />);
+    fillValidForm();
+
+    fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
+
+    expect(await screen.findByTestId('job-form-error')).toHaveTextContent(
+      'Validation failed: Company is taken (422)'
+    );
+    expect(addToast).toHaveBeenCalledWith({ message: 'adminJobSaveError', type: 'error' });
+    expect(errorSpy).toHaveBeenCalledWith('[AdminJobs] job save failed', {
+      status: 422,
+      requestId: 'req-job-save-1',
+    });
+    expect(requests.createCalls).toHaveLength(1);
+    expect(onExitEdit).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('adminJobCompany')).toHaveValue('New Co');
+  });
+
+  it('update failure surfaces a problem, logs x-request-id and keeps the form open', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    requests.updateError = problemError('Record is stale', 409, 'req-job-update-1');
+    const onExitEdit = vi.fn();
+    render(<JobForm job={EXISTING} onExitEdit={onExitEdit} />);
+
+    fireEvent.change(screen.getByLabelText('adminJobLocation'), {
+      target: { value: 'Berlin' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
+
+    expect(await screen.findByTestId('job-form-error')).toHaveTextContent(
+      'Validation failed: Record is stale (409)'
+    );
+    expect(addToast).toHaveBeenCalledWith({ message: 'adminJobSaveError', type: 'error' });
+    expect(errorSpy).toHaveBeenCalledWith('[AdminJobs] job save failed', {
+      status: 409,
+      requestId: 'req-job-update-1',
+    });
+    expect(onExitEdit).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('adminJobLocation')).toHaveValue('Berlin');
   });
 
   it('supports add/remove/reorder of description bullets', () => {

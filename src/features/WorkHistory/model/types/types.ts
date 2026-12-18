@@ -1,15 +1,20 @@
 import type { Job } from '@/entities/Job';
 
+/** E2 §4.4 query lifecycle states the HomePage maps from `getJobs`. */
+export type WorkHistoryStatus = 'uninitialized' | 'pending' | 'fulfilled' | 'rejected';
+
 export interface WorkHistoryProps {
   className?: string;
 
   /**
-   * WorkHistory CRUD WU-4 (Design C): HomePage owns the sole useSelector and
-   * feeds the store value through this prop; a bare render keeps the seed
-   * fallback (nullish `??`, never length-based — an explicit [] must render
-   * the empty state, not the seed).
+   * E2 §4.4 Design C: HomePage owns the sole useSelector and feeds the
+   * getJobs read model + query status through props; a bare render keeps the
+   * seed fallback (nullish `??`, never length-based — an explicit [] must
+   * render the empty state, not the seed).
    */
   content?: Job[];
+  /** Query lifecycle state: first-load skeleton and empty-result hide rules. */
+  status?: WorkHistoryStatus;
 
   'data-testid'?: string;
 }

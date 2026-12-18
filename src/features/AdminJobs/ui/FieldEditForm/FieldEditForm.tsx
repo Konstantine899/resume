@@ -1,23 +1,26 @@
 // ============================================
-// FieldEditForm — one-field edit modal form (job-field-edit WU-1)
+// FieldEditForm — one-field edit modal form (job-field-edit WU-1 / E2 §4.4)
 // ============================================
 //
 // SPEC R-2 r4: the field-scoped counterpart of JobForm. Renders ONLY the
 // inputs of the given `field` (scope honesty — the row Pencil's promise),
 // validates through the SHARED per-field slices (./JobForm/lib/fieldSchemas,
 // D2 — no second source of truth) and saves a ONE-field partial through the
-// §3 pipeline: snapshot → applyJobUpdate → persistJobs → dispatch.
+// RTK Query `updateJob` mutation ({ id, body } — id in the URL arg only).
 //
 // Notes:
-// - `period` is never collected: the partial carries startDate/endDate/
-//   current and applyJobUpdate recomputes `period` (A5).
+// - `period` is never collected: the period field partial carries the
+//   recomputed `period` from startDate/endDate/current (A5) and Dates are ISO
+//   strings on the wire (E2 §4.4 boundary).
 // - current ⇄ endDate (A6): checking the box disables the end DatePicker
 //   and clears it; the shared periodCrossRules require an end date when
 //   current=false.
-// - Save is disabled while pristine (JobForm parity); persist failure
-//   toasts adminJobPersistError and keeps the modal open.
+// - companyUrl: blank → `null` on update (explicit clear).
+// - Save is disabled while pristine (JobForm parity); a problem keeps the
+//   modal open, surfaces at form level and logs the x-request-id.
 // - The PAGE modal owns the title/aria-dialog-name (A12) — no h2 here.
 
+import { apiSlice, type JobUpdateDto } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
@@ -31,11 +34,14 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import React, { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import type { Resolver } from 'react-hook-form';
-import { useDispatch, useSelector } from 'react-redux';
-import type { Job, UpdateJobDto } from '@/entities/Job';
-import { applyJobUpdate, updateJob } from '../../model/slices/jobsSlice';
-import { selectAllJobs } from '../../model/selectors/selectors';
-import { persistJobs } from '../../model/services/storage';
+import { useDispatch } from 'react-redux';
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
+import { formatJobPeriod, type Job } from '@/entities/Job';
+import {
+  jobProblemMessage,
+  logJobRequestFailure,
+  sanitizeJobUpdateDto,
+} from '../../model/lib/jobRequests';
 import { fieldEditSchemas, toDateInput, type EditField } from '../JobForm/lib/fieldSchemas';
 import styles from './FieldEditForm.module.scss';
 
@@ -87,8 +93,8 @@ const defaultValuesFor = (field: EditField, job: Job): FieldFormValues => {
   }
 };
 
-/** Resolver output → ONE-field partial (id rides only at the call site). */
-const toUpdateDto = (field: EditField, data: FieldFormOutput): Omit<UpdateJobDto, 'id'> => {
+/** Resolver output → ONE-field partial (id rides only in the URL arg). */
+const toUpdateDto = (field: EditField, data: FieldFormOutput): JobUpdateDto => {
   switch (field) {
     case 'position': {
       const { position } = data as { position: { en: string; ru: string } };
@@ -100,7 +106,12 @@ const toUpdateDto = (field: EditField, data: FieldFormOutput): Omit<UpdateJobDto
         endDate: Date | null;
         current: boolean;
       };
-      return { startDate, endDate, current };
+      return {
+        startDate: startDate.toISOString(),
+        endDate: endDate ? endDate.toISOString() : null,
+        current,
+        period: formatJobPeriod(startDate, endDate, current),
+      };
     }
     case 'location': {
       const { location } = data as { location: string };
@@ -108,7 +119,7 @@ const toUpdateDto = (field: EditField, data: FieldFormOutput): Omit<UpdateJobDto
     }
     case 'companyUrl': {
       const { companyUrl } = data as { companyUrl: string | undefined };
-      return { companyUrl };
+      return { companyUrl: companyUrl ?? null };
     }
     case 'technologies': {
       const { technologies } = data as { technologies: string[] };
@@ -124,11 +135,11 @@ export const FieldEditForm: React.FC<FieldEditFormProps> = ({
   className = '',
   'data-testid': testId = 'job-field-form',
 }) => {
-  const jobs = useSelector(selectAllJobs);
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { t } = useLanguage();
   const { addToast } = useToast();
   const [techDraft, setTechDraft] = useState('');
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const {
     register,
@@ -150,19 +161,19 @@ export const FieldEditForm: React.FC<FieldEditFormProps> = ({
   const message = (error?: { message?: string }): string | undefined =>
     error?.message ? t(error.message) : undefined;
 
-  /** §3 order: persist → dispatch → toast → exit. ONE-field partial. */
-  const handleSave = handleSubmit((data) => {
-    const partial = toUpdateDto(field, data);
-    const next = jobs.map((entry) =>
-      entry.id === job.id ? applyJobUpdate(entry, { id: job.id, ...partial }) : entry
-    );
-    if (!persistJobs(next)) {
-      addToast({ message: t('adminJobPersistError'), type: 'error' });
-      return; // form keeps the values; store unchanged
+  /** E2 §4.4: updateJob mutation with the ONE-field partial. */
+  const handleSave = handleSubmit(async (data) => {
+    setSaveError(null);
+    const body = sanitizeJobUpdateDto(toUpdateDto(field, data));
+    try {
+      await dispatch(apiSlice.endpoints.updateJob.initiate({ id: job.id, body })).unwrap();
+      addToast({ message: t('adminJobSaved'), type: 'success' });
+      onExitEdit?.();
+    } catch (error) {
+      logJobRequestFailure(`job field update (${field})`, error);
+      setSaveError(jobProblemMessage(error, t('adminJobSaveError')));
+      addToast({ message: t('adminJobSaveError'), type: 'error' });
     }
-    dispatch(updateJob({ id: job.id, ...partial }));
-    addToast({ message: t('adminJobSaved'), type: 'success' });
-    onExitEdit?.();
   });
 
   const handleCancel = () => onExitEdit?.();
@@ -334,6 +345,12 @@ export const FieldEditForm: React.FC<FieldEditFormProps> = ({
       onSubmit={handleSave}
     >
       {renderFields()}
+
+      {saveError ? (
+        <Paragraph asChild theme="error" size="s" data-testid="job-field-form-error">
+          <span role="alert">{saveError}</span>
+        </Paragraph>
+      ) : null}
 
       <div className={styles.actions}>
         <Button type="submit" variant="primary" loading={isSubmitting} disabled={!isDirty}>

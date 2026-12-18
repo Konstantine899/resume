@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { JOBS } from '@/entities/Job';
+import { JOBS, type Job } from '@/entities/Job';
 import { WorkHistory } from './WorkHistory';
 
 // Mutable language switch: the factory closes over the binding lazily (read
@@ -157,5 +157,69 @@ describe('WorkHistory: content prop, empty state, memo (WU-4)', () => {
   it('is memoized with React.memo', () => {
     const memoType = (WorkHistory as unknown as { $$typeof?: symbol }).$$typeof;
     expect(memoType).toBe(Symbol.for('react.memo'));
+  });
+});
+
+// E2 §4.4 (Design C): query lifecycle status drives first-load skeleton and
+// the settled-empty hide rule; data already loaded keeps rendering.
+describe('WorkHistory: getJobs query status (E2 §4.4)', () => {
+  it('shows the skeleton on first load (pending + no data)', () => {
+    render(<WorkHistory content={[]} status="pending" />);
+
+    expect(screen.getByTestId('work-history')).toBeInTheDocument();
+    const skeleton = screen.getByTestId('work-history-skeleton');
+    expect(skeleton).toHaveAttribute('aria-busy', 'true');
+    expect(skeleton).toHaveAttribute('aria-label', 'workHistoryLoading');
+    expect(screen.queryByText('workHistoryEmpty')).not.toBeInTheDocument();
+    expect(screen.queryAllByRole('heading', { level: 3 })).toHaveLength(0);
+  });
+
+  it.each(['pending', 'rejected'] as const)(
+    'keeps rendering loaded data while status=%s (no skeleton)',
+    (status) => {
+      const custom: Job[] = [{ ...(JOBS[0] as Job), company: 'Store Corp' }];
+      render(<WorkHistory content={custom} status={status} />);
+
+      expect(screen.getByText('Store Corp')).toBeInTheDocument();
+      expect(screen.queryByTestId('work-history-skeleton')).not.toBeInTheDocument();
+      expect(screen.queryByText('workHistoryEmpty')).not.toBeInTheDocument();
+    }
+  );
+
+  it.each(['fulfilled', 'uninitialized', 'rejected'] as const)(
+    'hides the section for a settled empty result (status=%s)',
+    (status) => {
+      render(<WorkHistory content={[]} status={status} />);
+
+      expect(screen.queryByTestId('work-history')).not.toBeInTheDocument();
+      expect(screen.queryByText('workHistoryEmpty')).not.toBeInTheDocument();
+    }
+  );
+});
+
+// E2 §4.4: only http(s), mailto and tel links may become hrefs; unsafe URL
+// values fall back to the plain company name.
+describe('WorkHistory: safe companyUrl rendering (E2 §4.4)', () => {
+  it.each([
+    'https://acme.example',
+    'http://acme.example',
+    'mailto:jobs@acme.example',
+    'tel:+123456789',
+  ])('renders %s as a link', (companyUrl) => {
+    const custom: Job[] = [{ ...(JOBS[0] as Job), company: 'Acme Co', companyUrl }];
+    render(<WorkHistory content={custom} />);
+
+    const link = screen.getByRole('link');
+    expect(link).toHaveAttribute('href', companyUrl);
+    expect(link).toHaveTextContent('Acme Co');
+  });
+
+  it('renders an unsafe companyUrl as plain text, never an anchor', () => {
+    const unsafe = ['java', 'script:alert(1)'].join('');
+    const custom: Job[] = [{ ...(JOBS[0] as Job), company: 'Unsafe Co', companyUrl: unsafe }];
+    render(<WorkHistory content={custom} />);
+
+    expect(screen.getByText('Unsafe Co')).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
 });

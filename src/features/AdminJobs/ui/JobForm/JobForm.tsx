@@ -25,9 +25,12 @@
 //   display; minDate(endDate) = startDate is a UX bound, the zod schema
 //   remains the only validator (A7 — no Date objects in the UI layer).
 //
-// Invariants: persist BEFORE dispatch (§3) — persist failure toasts
-// adminJobPersistError and the form keeps its values; ALL copy is i18n.
+// Invariants: writes go through RTK Query mutations (createJob / updateJob)
+// with a DTO built by the entities adapters (ISO dates, recomputed period,
+// no id/timestamps); a problem keeps the form values and surfaces at form
+// level along with an x-request-id log; ALL copy is i18n.
 
+import { apiSlice } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
@@ -42,14 +45,25 @@ import { Label } from '@/shared/ui/Label';
 import { Paragraph } from '@/shared/ui/Paragraph';
 import { Select } from '@/shared/ui/Select';
 import { Tooltip } from '@/shared/ui/Tooltip';
-import { EMPLOYMENT_TYPES, JOB_LEVELS, type Job } from '@/entities/Job';
+import {
+  EMPLOYMENT_TYPES,
+  JOB_LEVELS,
+  formatJobPeriod,
+  toJobCreateDto,
+  toJobUpdateDto,
+  type Job,
+  type JobWriteInput,
+} from '@/entities/Job';
 import { zodResolver } from '@hookform/resolvers/zod';
 import React, { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
-import { useDispatch, useSelector } from 'react-redux';
-import { addJob, applyJobUpdate, makeJobRecord, updateJob } from '../../model/slices/jobsSlice';
-import { selectAllJobs } from '../../model/selectors/selectors';
-import { persistJobs } from '../../model/services/storage';
+import { useDispatch } from 'react-redux';
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
+import {
+  jobProblemMessage,
+  logJobRequestFailure,
+  sanitizeJobUpdateDto,
+} from '../../model/lib/jobRequests';
 import {
   emptyJobFormValues,
   jobFormSchema,
@@ -86,12 +100,14 @@ export const JobForm: React.FC<JobFormProps> = ({
   onExitEdit,
   'data-testid': testId = 'job-form',
 }) => {
-  // Same-feature selector + dispatch — legal inside AdminJobs (§8).
-  const jobs = useSelector(selectAllJobs);
-  const dispatch = useDispatch();
+  // Same-feature dispatch — legal inside AdminJobs (§8).
+  const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { t } = useLanguage();
   const { addToast } = useToast();
   const [techDraft, setTechDraft] = useState('');
+  // E2 §4.4: RFC 7807 failure surfaced at form level (backend has no
+  // field-level problem map — see jobRequests.ts).
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const {
     register,
@@ -112,8 +128,9 @@ export const JobForm: React.FC<JobFormProps> = ({
   const message = (error?: { message?: string }): string | undefined =>
     error?.message ? t(error.message) : undefined;
 
-  /** §3 order: persist → dispatch → toast → pristine form / exit. */
-  const handleSave = handleSubmit((raw) => {
+  /** E2 §4.4: RTK Query mutation → tag invalidation refetch; surface problems. */
+  const handleSave = handleSubmit(async (raw) => {
+    setSaveError(null);
     // R-2 submit rule: the status select is the visible truth — a
     // both-flags record prefilled as 'current' must NOT save featured=true.
     const status = raw.current ? 'current' : raw.featured ? 'featured' : '';
@@ -122,33 +139,38 @@ export const JobForm: React.FC<JobFormProps> = ({
       current: status === 'current',
       featured: status === 'featured',
     };
-    const { current, ...dto } = data;
-    if (job) {
-      const next = jobs.map((entry) =>
-        entry.id === job.id ? applyJobUpdate(entry, { id: job.id, ...dto, current }) : entry
-      );
-      if (!persistJobs(next)) {
-        addToast({ message: t('adminJobPersistError'), type: 'error' });
-        return; // form keeps the values; store unchanged (§7)
+    const writeInput: JobWriteInput = {
+      company: data.company,
+      position: data.position,
+      period: formatJobPeriod(data.startDate, data.endDate, data.current),
+      startDate: data.startDate,
+      endDate: data.endDate,
+      description: data.description,
+      technologies: data.technologies,
+      location: data.location,
+      current: data.current,
+      employmentType: data.employmentType,
+      level: data.level,
+      companyUrl: data.companyUrl ?? null,
+      featured: data.featured,
+    };
+    try {
+      if (job) {
+        const body = sanitizeJobUpdateDto(toJobUpdateDto(writeInput));
+        await dispatch(apiSlice.endpoints.updateJob.initiate({ id: job.id, body })).unwrap();
+        reset(toJobFormValues({ ...job, ...writeInput }));
+      } else {
+        const body = toJobCreateDto(writeInput);
+        await dispatch(apiSlice.endpoints.createJob.initiate(body)).unwrap();
+        reset(emptyJobFormValues());
       }
-      dispatch(updateJob({ id: job.id, ...dto, current }));
       addToast({ message: t('adminJobSaved'), type: 'success' });
       onExitEdit?.();
-      return;
+    } catch (error) {
+      logJobRequestFailure('job save', error);
+      setSaveError(jobProblemMessage(error, t('adminJobSaveError')));
+      addToast({ message: t('adminJobSaveError'), type: 'error' });
     }
-    // `period` placeholder: makeJobRecord recomputes it from the dates
-    // (A5) — the form never collects it (§7).
-    const record = makeJobRecord({ ...dto, period: '' }, current);
-    if (!persistJobs([...jobs, record])) {
-      addToast({ message: t('adminJobPersistError'), type: 'error' });
-      return;
-    }
-    dispatch(addJob(record));
-    addToast({ message: t('adminJobSaved'), type: 'success' });
-    reset(emptyJobFormValues());
-    // A7 (admin-jobs-refactor): the page-owned modal closes on create Save;
-    // standalone usage without a page callback keeps the reset above.
-    onExitEdit?.();
   });
 
   const handleCancel = () => {
@@ -476,6 +498,12 @@ export const JobForm: React.FC<JobFormProps> = ({
           )}
         </div>
       </div>
+
+      {saveError ? (
+        <Paragraph asChild theme="error" size="s" data-testid="job-form-error">
+          <span role="alert">{saveError}</span>
+        </Paragraph>
+      ) : null}
 
       <div className={styles.actions}>
         <Button type="submit" variant="primary" loading={isSubmitting} disabled={!isDirty}>
