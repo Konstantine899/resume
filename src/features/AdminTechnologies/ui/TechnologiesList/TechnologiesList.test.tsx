@@ -1,17 +1,17 @@
 // ============================================
-// TechnologiesList tests (technologies-crud SPEC, WU-3)
+// TechnologiesList tests (E2 §4.1: RTK Query delete mutation)
 // ============================================
 //
-// RED-first contract (gold standard: SkillsEditorList + plan D6):
-// - flat rows from the store, windowed by the container (technologies-
-//   pagination: sizes 5/10/20, default 5 — owner directive 2026-10-17;
-//   MyWork pilot rule);
+// Contract:
+// - flat rows from the store, windowed by the container (sizes 5/10/20,
+//   default 5 — owner directive 2026-10-17; MyWork pilot rule);
 // - row actions: Pencil → onEditTechnology(key), Trash2 → confirm modal
 //   whose subtitle NAMES the key (OPEN-10 parity);
-// - D6 guard: a key in `usedKeys` (any project references it) CANNOT be
-//   deleted — `adminTechDeleteInUse` renders INSIDE the still-open modal,
-//   nothing is persisted or dispatched;
-// - storage failure keeps the modal open (OPEN-9 parity);
+// - D6 guard: a key in `usedKeys` CANNOT be deleted — `adminTechDeleteInUse`
+//   renders INSIDE the still-open modal, nothing is sent;
+// - delete goes through `deleteTechnology.initiate(key)`; failure keeps the
+//   modal open with the RFC 7807 message and logs x-request-id;
+// - row icon renders only when the url passes `isTechnologyUrl`;
 // - empty catalog → EmptyState.
 
 import type { Technology } from '@/entities/Technology';
@@ -19,9 +19,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TechnologiesList } from './TechnologiesList';
 
-const { persistSpy, removeSpy, addToast, holder } = vi.hoisted(() => ({
-  persistSpy: vi.fn((_data: unknown[]) => true),
-  removeSpy: vi.fn((key: string) => ({ type: 'technologies/removeTechnology', payload: key })),
+const { requests, addToast, holder } = vi.hoisted(() => ({
+  requests: {
+    deleteCalls: [] as string[],
+    deleteError: null as unknown,
+  },
   addToast: vi.fn(),
   holder: {
     state: {
@@ -40,11 +42,43 @@ const { persistSpy, removeSpy, addToast, holder } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('@/entities/Technology', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/entities/Technology')>()),
-  persistTechnologies: persistSpy,
-  removeTechnology: removeSpy,
-}));
+const okResult = (value: unknown) => {
+  const promise = Promise.resolve(value);
+  return Object.assign(promise, { unwrap: () => promise });
+};
+
+const errorResult = (error: unknown) => {
+  const promise = Promise.reject(error);
+  return Object.assign(promise, { unwrap: () => promise });
+};
+
+vi.mock('@/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api')>();
+  return {
+    ...actual,
+    apiSlice: {
+      ...actual.apiSlice,
+      endpoints: {
+        ...actual.apiSlice.endpoints,
+        deleteTechnology: {
+          ...actual.apiSlice.endpoints.deleteTechnology,
+          initiate: ((key: string) => {
+            requests.deleteCalls.push(key);
+            const result =
+              requests.deleteError !== null ? errorResult(requests.deleteError) : okResult({});
+            if (requests.deleteError === null) {
+              // Mirror the tag-invalidation refetch the real query performs.
+              holder.state.technologies = holder.state.technologies.filter(
+                (tech: Technology) => tech.key !== key
+              );
+            }
+            return () => result;
+          }) as unknown as typeof actual.apiSlice.endpoints.deleteTechnology.initiate,
+        },
+      },
+    },
+  };
+});
 
 // Identity t with options — the confirm subtitle must name the key.
 vi.mock('@/shared/lib/i18n/hooks', () => ({
@@ -63,24 +97,35 @@ vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
   useToast: () => ({ addToast, removeToast: vi.fn() }),
 }));
 
+// Dispatch executes the RTK Query thunk returned by the mocked initiate.
 vi.mock('react-redux', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-redux')>();
   return {
     ...actual,
     useSelector: (selector: (state: typeof holder.state) => unknown) => selector(holder.state),
-    // Gotcha resume-projects-crud: the mock MUST mutate the holder for
-    // removeTechnology — otherwise the delete-then-clamp tests observe a
-    // frozen catalog (the re-render comes from closeModal's setState).
-    useDispatch: () => (action: { type?: string; payload?: string }) => {
-      if (action?.type === 'technologies/removeTechnology' && typeof action.payload === 'string') {
-        const key = action.payload;
-        holder.state.technologies = holder.state.technologies.filter(
-          (tech: Technology) => tech.key !== key
-        );
-      }
-      return action;
-    },
+    useDispatch: () => (action: unknown) =>
+      typeof action === 'function' ? (action as () => unknown)() : action,
   };
+});
+
+/** RFC 7807 error carrying a real Response with x-request-id (log contract). */
+const problemError = (
+  detail = 'Technology is in use',
+  status = 409,
+  requestId = 'req-tech-del-1'
+) => ({
+  status,
+  data: {
+    title: 'Conflict',
+    detail,
+    status,
+  },
+  meta: {
+    response: new Response(null, {
+      status,
+      headers: { 'x-request-id': requestId },
+    }),
+  },
 });
 
 const rowActions = (key: string) => screen.getByTestId(`tech-actions-${key}`);
@@ -89,7 +134,8 @@ const confirmModal = () => screen.getByRole('dialog');
 describe('TechnologiesList', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    persistSpy.mockReturnValue(true);
+    requests.deleteCalls.length = 0;
+    requests.deleteError = null;
     holder.state.technologies = [
       {
         key: 'react',
@@ -105,6 +151,7 @@ describe('TechnologiesList', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('renders one row per store record with the icon url', () => {
@@ -116,6 +163,17 @@ describe('TechnologiesList', () => {
       'src',
       'https://cdn.jsdelivr.net/gh/devicons/devicon/icons/react/react-original.svg'
     );
+  });
+
+  it('does not render an image for a row whose url fails isTechnologyUrl', () => {
+    holder.state.technologies = [
+      { key: 'unsafe', url: 'javascript' + ':alert(1)' } as Technology,
+      { key: 'react', url: 'https://cdn.example/react.svg' },
+    ];
+    render(<TechnologiesList />);
+
+    expect(screen.queryByTestId('tech-icon-unsafe')).not.toBeInTheDocument();
+    expect(screen.getByTestId('tech-icon-react')).toBeInTheDocument();
   });
 
   it('«Add» calls onAddTechnology', () => {
@@ -148,16 +206,7 @@ describe('TechnologiesList', () => {
     expect(within(confirmModal()).getByText('adminTechConfirmDelete:react')).toBeInTheDocument();
   });
 
-  it('confirm delete: persist BEFORE dispatch, toast, modal closes, callback fires', async () => {
-    const calls: string[] = [];
-    persistSpy.mockImplementation(() => {
-      calls.push('persist');
-      return true;
-    });
-    removeSpy.mockImplementation((key: string) => {
-      calls.push('dispatch');
-      return { type: 'technologies/removeTechnology', payload: key };
-    });
+  it('confirm delete: dispatches deleteTechnology(key), toasts, closes, fires callback', async () => {
     const onTechnologyDeleted = vi.fn();
 
     render(<TechnologiesList onTechnologyDeleted={onTechnologyDeleted} />);
@@ -173,14 +222,12 @@ describe('TechnologiesList', () => {
         expect.objectContaining({ message: 'adminTechDeleted' })
       )
     );
-    expect(calls).toEqual(['persist', 'dispatch']);
-    expect(persistSpy).toHaveBeenCalledWith([expect.objectContaining({ key: 'nextjs' })]);
-    expect(removeSpy).toHaveBeenCalledWith('react');
+    expect(requests.deleteCalls).toEqual(['react']);
     expect(onTechnologyDeleted).toHaveBeenCalledWith('react');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('D6 guard: a used key cannot be deleted — error INSIDE the open modal, nothing touched', async () => {
+  it('D6 guard: a used key cannot be deleted — error INSIDE the open modal, nothing sent', async () => {
     render(<TechnologiesList usedKeys={new Set(['react'])} />);
 
     fireEvent.click(
@@ -194,8 +241,7 @@ describe('TechnologiesList', () => {
       'adminTechDeleteInUse'
     );
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(persistSpy).not.toHaveBeenCalled();
-    expect(removeSpy).not.toHaveBeenCalled();
+    expect(requests.deleteCalls).toHaveLength(0);
     expect(addToast).not.toHaveBeenCalled();
   });
 
@@ -214,13 +260,15 @@ describe('TechnologiesList', () => {
         expect.objectContaining({ message: 'adminTechDeleted' })
       )
     );
-    expect(removeSpy).toHaveBeenCalledWith('nextjs');
+    expect(requests.deleteCalls).toEqual(['nextjs']);
   });
 
-  it('storage failure keeps the modal open and skips dispatch', async () => {
-    persistSpy.mockReturnValue(false);
+  it('mutation failure keeps the modal open with the RFC 7807 message and logs x-request-id', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    requests.deleteError = problemError('Technology is in use', 409, 'req-tech-del-log');
+    const onTechnologyDeleted = vi.fn();
 
-    render(<TechnologiesList />);
+    render(<TechnologiesList onTechnologyDeleted={onTechnologyDeleted} />);
     fireEvent.click(
       within(rowActions('react')).getByRole('button', { name: 'adminTechnologiesDelete' })
     );
@@ -228,13 +276,20 @@ describe('TechnologiesList', () => {
       within(confirmModal()).getByRole('button', { name: 'adminTechnologiesDelete' })
     );
 
-    await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'adminTechPersistError', type: 'error' })
-      )
+    expect(await screen.findByTestId('technologies-list-delete-error')).toHaveTextContent(
+      'Conflict: Technology is in use (409)'
     );
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'adminTechDeleteError', type: 'error' })
+    );
+    expect(errorSpy).toHaveBeenCalledWith('[AdminTechnologies] technology delete failed', {
+      status: 409,
+      requestId: 'req-tech-del-log',
+    });
+    expect(requests.deleteCalls).toEqual(['react']);
+    expect(onTechnologyDeleted).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(removeSpy).not.toHaveBeenCalled();
+    expect(holder.state.technologies).toHaveLength(2);
   });
 
   it('Cancel closes the confirm modal without deleting', () => {
@@ -246,7 +301,7 @@ describe('TechnologiesList', () => {
     fireEvent.click(within(confirmModal()).getByRole('button', { name: 'adminTechCancel' }));
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(requests.deleteCalls).toHaveLength(0);
   });
 
   it('empty catalog renders the EmptyState', () => {

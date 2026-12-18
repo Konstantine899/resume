@@ -13,11 +13,14 @@
 // structural here — a single `form` state renders ONE dialog, and in a
 // real browser the overlay blocks the list behind an open form.
 
+import { configureStore } from '@reduxjs/toolkit';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SkillCategoryData } from '@/entities/Skill';
+import { seedTechnologies, setAll } from '@/entities/Technology';
 import { renderAdminPage } from '@/shared/tests';
+import { storeReducers } from '@/storeReducers';
 import { AdminSkillsPage } from './AdminSkillsPage';
 
 const { persistSpy, addToast } = vi.hoisted(() => ({
@@ -54,13 +57,17 @@ vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
 }));
 
 const renderPage = () => {
-  const store = renderAdminPage(<AdminSkillsPage />);
+  // E2 §4.1: Technologies is a server-backed read model whose slice starts
+  // empty; seed the catalog the technology form's Select reads.
+  const store = configureStore({ reducer: storeReducers });
+  store.dispatch(setAll(seedTechnologies()));
+  const renderedStore = renderAdminPage(<AdminSkillsPage />, { store });
   // Owner directive 2026-10-13: cards are COLLAPSED by default — this
   // page suite exercises forms/rows, so expand every block first.
   screen
     .getAllByRole('button', { name: /skillsExpandCategory/ })
     .forEach((control) => fireEvent.click(control));
-  return store;
+  return renderedStore;
 };
 
 const categoriesOf = (store: ReturnType<typeof renderPage>): SkillCategoryData[] =>

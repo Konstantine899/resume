@@ -108,7 +108,7 @@ vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
 vi.mock('react-redux', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-redux')>();
   const { createProjectsSeed: seed } = await import('../../model/services/seed');
-  const state = { myWork: seed() };
+  const state = { myWork: seed(), technologies: TECHNOLOGIES_SEED };
   return {
     ...actual,
     useSelector: (selector: (s: typeof state) => unknown) => selector(state),

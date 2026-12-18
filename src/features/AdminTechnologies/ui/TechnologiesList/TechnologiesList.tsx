@@ -21,17 +21,20 @@
 // preserved verbatim from the DataTable WU-5 decoration.
 //
 // Invariants:
-// - persist BEFORE dispatch (§3): the next array is rebuilt from the
-//   `catalog` snapshot, then the action is dispatched — store === storage.
-// - D6 guard: `usedKeys` (keys referenced by ANY project — the page
-//   builds it from selectAllProjects) blocks deletion; the error renders
-//   INSIDE the still-open confirm modal, nothing is persisted/dispatched.
-// - Storage failure keeps the modal OPEN for a retry (OPEN-9 parity).
+// - E2 §4.1: deletes go through the RTK Query `deleteTechnology` mutation;
+//   success relies on tag invalidation/refetch.
+// - D6 guard: `usedKeys` (keys referenced by ANY project or the About
+//   section stack — the page builds it from selectAllProjects +
+//   selectAboutContent) blocks deletion; the error renders INSIDE the
+//   still-open confirm modal, nothing is sent.
+// - Mutation failure keeps the modal OPEN with the RFC 7807 message and an
+//   `x-request-id` log for a retry (OPEN-9 parity).
 // - The confirm subtitle NAMES the deleting key (OPEN-10 parity);
 //   initialFocusRef lands on «Отмена»; the body is {null} unless the
 //   guard fired (kit ModalProps.children is required).
 // - ALL copy is i18n (i18n-first).
 
+import { apiSlice } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
@@ -47,15 +50,16 @@ import { PageSizeGroup } from '@/shared/ui/PageSizeGroup';
 import { Paragraph } from '@/shared/ui/Paragraph';
 import { Table } from '@/shared/ui/Table';
 import { Tooltip } from '@/shared/ui/Tooltip';
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
 import React, { useMemo, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import type { SortState } from '@/shared/ui/DataTable';
 import type { Column } from '@/shared/ui/Table';
+import { isTechnologyUrl, selectAllTechnologies } from '@/entities/Technology';
 import {
-  persistTechnologies,
-  removeTechnology,
-  selectAllTechnologies,
-} from '@/entities/Technology';
+  logTechnologyRequestFailure,
+  technologyProblemMessage,
+} from '../../model/lib/technologyRequests';
 import styles from './TechnologiesList.module.scss';
 
 /** Sizes 5/10/20, default 5 — owner directive 2026-10-17. */
@@ -95,7 +99,7 @@ export const TechnologiesList: React.FC<TechnologiesListProps> = ({
   onTechnologyDeleted,
 }) => {
   const catalog = useSelector(selectAllTechnologies);
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { t } = useLanguage();
   const { addToast } = useToast();
   const [pendingKey, setPendingKey] = useState<string | null>(null);
@@ -141,28 +145,29 @@ export const TechnologiesList: React.FC<TechnologiesListProps> = ({
     setGuardError(null);
   };
 
-  /** §3 order: guard → persist → dispatch → toast → callback → close. */
-  const handleConfirmDelete = () => {
+  /** E2 §4.1 order: guard → deleteTechnology mutation → toast → callback → close. */
+  const handleConfirmDelete = async () => {
     if (pendingKey === null) return;
 
-    // D6: a key any project references is off-limits — error in-modal.
+    // D6: a key any project or the About stack references is off-limits — error in-modal.
     if (usedKeys?.has(pendingKey)) {
       setGuardError(t('adminTechDeleteInUse'));
       return;
     }
 
     setDeleting(true);
-    const next = catalog.filter((tech) => tech.key !== pendingKey);
-    if (!persistTechnologies(next)) {
+    try {
+      await dispatch(apiSlice.endpoints.deleteTechnology.initiate(pendingKey)).unwrap();
+      addToast({ message: t('adminTechDeleted'), type: 'success' });
+      onTechnologyDeleted?.(pendingKey);
+      closeModal();
+    } catch (error) {
       // Failure keeps the modal OPEN for a retry (unified with the forms).
-      addToast({ message: t('adminTechPersistError'), type: 'error' });
+      logTechnologyRequestFailure('technology delete', error);
+      setGuardError(technologyProblemMessage(error, t('adminTechDeleteError')));
+      addToast({ message: t('adminTechDeleteError'), type: 'error' });
       setDeleting(false);
-      return;
     }
-    dispatch(removeTechnology(pendingKey));
-    addToast({ message: t('adminTechDeleted'), type: 'success' });
-    onTechnologyDeleted?.(pendingKey);
-    closeModal();
   };
 
   // Sort decoration moved from the kit DataTable (kit Table is markup-only):
@@ -174,14 +179,15 @@ export const TechnologiesList: React.FC<TechnologiesListProps> = ({
     {
       key: 'icon',
       header: t('adminTechTableIcon'),
-      render: (row) => (
-        <img
-          className={classNames(styles.icon, row.invertInDark && styles.iconInvert)}
-          data-testid={`tech-icon-${row.key}`}
-          src={mediaUrl(row.url)}
-          alt=""
-        />
-      ),
+      render: (row) =>
+        isTechnologyUrl(row.url) ? (
+          <img
+            className={classNames(styles.icon, row.invertInDark && styles.iconInvert)}
+            data-testid={`tech-icon-${row.key}`}
+            src={mediaUrl(row.url)}
+            alt=""
+          />
+        ) : null,
     },
     {
       key: 'key',
@@ -292,14 +298,19 @@ export const TechnologiesList: React.FC<TechnologiesListProps> = ({
             <Button ref={cancelRef} type="button" variant="outline" onClick={closeModal}>
               {t('adminTechCancel')}
             </Button>
-            <Button type="button" variant="danger" loading={deleting} onClick={handleConfirmDelete}>
+            <Button
+              type="button"
+              variant="danger"
+              loading={deleting}
+              onClick={() => void handleConfirmDelete()}
+            >
               {t('adminTechnologiesDelete')}
             </Button>
           </>
         }
       >
         {guardError !== null ? (
-          <Paragraph asChild theme="error" size="s">
+          <Paragraph asChild theme="error" size="s" data-testid="technologies-list-delete-error">
             <span role="alert">{guardError}</span>
           </Paragraph>
         ) : null}

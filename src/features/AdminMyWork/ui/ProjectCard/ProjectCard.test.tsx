@@ -15,6 +15,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '@/entities/Project';
+import { TECHNOLOGIES_SEED } from '@/entities/Technology';
 import { MEDIA_BASE } from '@/shared/lib/media';
 import { ProjectCard } from './ProjectCard';
 
@@ -77,7 +78,8 @@ vi.mock('react-redux', () => ({
     () =>
     (action: unknown): unknown =>
       typeof action === 'function' ? (action as () => unknown)() : action,
-  useSelector: (selector: (state: unknown) => unknown) => selector({ myWork: [] }),
+  useSelector: (selector: (state: unknown) => unknown) =>
+    selector({ myWork: [], technologies: TECHNOLOGIES_SEED }),
 }));
 
 vi.mock('@/shared/lib/contexts/ToastContext', () => ({

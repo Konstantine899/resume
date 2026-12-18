@@ -14,15 +14,17 @@
 // (A8) and a successful Save (A7 — TechnologyForm calls `onExitEdit`)
 // close via `closeForm`.
 //
-// D6 wiring: `usedKeys` (keys referenced by ANY project's techIcons) is
-// built here — pages may import features legally — and passed to the
-// list, which refuses to delete those records (error inside the modal).
+// D6 wiring (E2 §4.1): `usedKeys` is the union of every project's techIcons
+// AND the About section's stack — pages may import features legally — and
+// passed to the list, which refuses to delete those records (error inside
+// the modal).
 //
 // Design C key-remount: the form is keyed by its record
 // (`key={record key ?? 'create'}`), so Edit ↔ create remounts it with
 // fresh defaultValues instead of patching RHF state in place.
 
 import { TechnologyForm, TechnologiesList } from '@/features/AdminTechnologies';
+import { selectAboutContent } from '@/features/AdminAbout/model/selectors/selectors';
 import { selectAllProjects } from '@/features/AdminMyWork';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { ErrorBoundary } from '@/shared/ui/ErrorBoundary';
@@ -38,13 +40,19 @@ type TechnologyFormState = { mode: 'create' } | { mode: 'edit'; key: string } | 
 export const AdminTechnologiesPage: React.FC = () => {
   const catalog = useSelector(selectAllTechnologies);
   const projects = useSelector(selectAllProjects);
+  const aboutContent = useSelector(selectAboutContent);
   const { t } = useLanguage();
   const [form, setForm] = useState<TechnologyFormState>(null);
 
-  // D6: keys referenced by ANY project — the list blocks deleting them.
+  // D6: keys referenced by ANY project or the About section stack — the list
+  // blocks deleting them.
   const usedKeys = useMemo(
-    () => new Set(projects.flatMap((project) => project.techIcons)),
-    [projects]
+    () =>
+      new Set([
+        ...projects.flatMap((project) => project.techIcons),
+        ...(aboutContent?.stack ?? []),
+      ]),
+    [projects, aboutContent]
   );
 
   const closeForm = () => setForm(null);

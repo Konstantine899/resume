@@ -2,18 +2,22 @@
 // resolveTechIcons — keys → TechIcon[] (moved from entities/Project, D3)
 // ============================================
 //
-// Same signature as before the epic: the vitrina keeps rendering the same
-// icons; the catalog now comes from localStorage with a seed fallback, so
-// admin edits surface without a rebuild. Unknown keys are skipped with a
-// defensive console.warn, exactly like the old TECH_ICONS implementation.
+// Production callers pass the catalog from the store (`selectAllTechnologies`
+// through `pages`); the seed default exists only for bare tests/Storybook.
+// Unknown keys are skipped with a defensive console.warn, exactly like the
+// old TECH_ICONS implementation; entries whose URL fails `isTechnologyUrl`
+// are skipped too (never feed an unsafe URL into an <img>).
 
 import type { TechIcon } from '@/shared/ui/Card';
 
 import { seedTechnologies } from '../model/constants/constants';
-import { readTechnologies } from '../model/services/storage';
+import type { Technology } from '../model/types/types';
+import { isTechnologyUrl } from './adapters';
 
-export const resolveTechIcons = (keys: string[]): TechIcon[] => {
-  const catalog = readTechnologies() ?? seedTechnologies();
+export const resolveTechIcons = (
+  keys: string[],
+  catalog: readonly Technology[] = seedTechnologies()
+): TechIcon[] => {
   const table = new Map(catalog.map((tech) => [tech.key, tech]));
   const icons: TechIcon[] = [];
   for (const key of keys) {
@@ -23,8 +27,9 @@ export const resolveTechIcons = (keys: string[]): TechIcon[] => {
       console.warn(`[Technology] Unknown techIcons key "${key}" skipped`);
       continue;
     }
+    if (!isTechnologyUrl(tech.url)) continue;
     // Strip the storage `key` — TechIcon output stays byte-identical to the
-    // old TECH_ICONS entries ({ url, invertInDark? }).
+    // old TECH_ICONS entries ({ name, url, invertInDark? }).
     const { key: _key, ...icon } = tech;
     void _key;
     icons.push(icon);

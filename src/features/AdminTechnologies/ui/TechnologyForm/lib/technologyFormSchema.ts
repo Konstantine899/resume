@@ -16,10 +16,12 @@
 //   a PROVISIONAL marker (the picked file's name, set by onFileSelect) or
 //   the record's stored url (edit-mode default). Create REQUIRES a file
 //   (non-empty → `adminTechIconRequired`); edit accepts any string — the
-//   REAL `/images/technologies/<name>` path is resolved from the pending
-//   FileUploadSelection at save time, and the keep-current semantics
-//   (url unchanged without a new file) live in the component.
+//   REAL media key is resolved from the pending FileUploadSelection at
+//   save time, and the keep-current semantics (url unchanged without a new
+//   file) live in the component.
 // - `invertInDark`: boolean (kit Select maps 'true'/'false' strings).
+// - E2 §4.1: `name` is gone from the form/write contract — the server
+//   derives it from `key`.
 //
 // Every refine carries its i18n key as the message — the form maps
 // failures to `t()` (i18n-first, no kit copy).
@@ -34,7 +36,6 @@ export const makeTechnologyFormSchema = (
   originalKey?: string
 ) =>
   z.object({
-    name: z.string().trim().max(80).optional(),
     key: z
       .string()
       .trim()
@@ -47,7 +48,7 @@ export const makeTechnologyFormSchema = (
       ),
     // A1: create needs a picked file; edit keeps the stored url until a
     // replacement is chosen (the marker never reaches the record — the
-    // component resolves the real path or falls back to the record).
+    // component resolves the real media key or falls back to the record).
     iconUrl: z
       .string()
       .trim()
@@ -59,7 +60,6 @@ export const makeTechnologyFormSchema = (
 
 /** Form values — no transforms (input === output), plain and stable. */
 export interface TechnologyFormValues {
-  name?: string;
   key: string;
   iconUrl: string;
   invertInDark: boolean;
@@ -67,7 +67,6 @@ export interface TechnologyFormValues {
 
 /** Fresh blank values (never share one mutable object across mounts). */
 export const emptyTechnologyFormValues = (): TechnologyFormValues => ({
-  name: '',
   key: '',
   iconUrl: '',
   invertInDark: false,
@@ -76,11 +75,9 @@ export const emptyTechnologyFormValues = (): TechnologyFormValues => ({
 /** Record → form values (edit-mode defaults; false for the absent flag). */
 export const toTechnologyFormValues = (technology: {
   key: string;
-  name?: string;
   url: string;
   invertInDark?: boolean;
 }): TechnologyFormValues => ({
-  name: technology.name,
   key: technology.key,
   iconUrl: technology.url,
   invertInDark: technology.invertInDark ?? false,

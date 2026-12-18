@@ -3,6 +3,7 @@
 // ============================================
 
 import { Project } from '@/entities/Project';
+import type { Technology } from '@/entities/Technology';
 
 export type MyWorkStatus = 'uninitialized' | 'pending' | 'fulfilled' | 'rejected';
 
@@ -16,6 +17,8 @@ export interface MyWorkProps {
   content?: Project[];
   /** E2 §4.2: query state drives first-load skeleton and error states. */
   status?: MyWorkStatus;
+  /** E2 §4.1: Technology catalog for techIcons resolution (Design C). */
+  technologies?: readonly Technology[];
   /** Retry callback for the error state (pages dispatches the query again). */
   onRetry?: () => void;
   onProjectClick?: (projectId: string) => void;

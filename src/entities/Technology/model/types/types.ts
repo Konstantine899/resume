@@ -18,19 +18,9 @@ export interface Technology {
 }
 
 /**
- * Edit patch — the record key is immutable in edit mode (SPEC D7):
- * only display fields can change.
- */
-export interface TechnologyUpdatePatch {
-  name?: string;
-  url: string;
-  invertInDark?: boolean;
-}
-
-/**
- * The slice key may be ABSENT from state (SPEC D4): bare tests and
- * Storybook render without a StoreProvider — selectors fall back to the
- * seed instead of throwing.
+ * The slice key may be ABSENT from state (bare tests, Storybook without a
+ * StoreProvider): selectors read an empty catalog until the server-backed
+ * `getTechnologies` query populates the slice.
  */
 export interface TechnologyRootState {
   technologies?: Technology[];
