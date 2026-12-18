@@ -5,7 +5,7 @@
 [extend]
 useDefault = true
 
-[[allowlists]]
+[allowlist]
 description = "PR #387: fake media-key literals in four test files (generic-api-key false positives)"
 condition = "AND"
 regexTarget = "line"
