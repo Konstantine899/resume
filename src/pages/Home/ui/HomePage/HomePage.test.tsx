@@ -1,3 +1,4 @@
+/* eslint-disable no-script-url */
 import { configureStore } from '@reduxjs/toolkit';
 import type { Middleware } from '@reduxjs/toolkit';
 import { render, screen } from '@testing-library/react';
@@ -8,16 +9,13 @@ import { PROJECTS } from '@/entities/Project';
 import { About } from '@/features/About';
 import { Contact } from '@/features/Contact';
 import { createAboutSeed, persistAboutContent, removeAboutContent } from '@/features/AdminAbout';
-import {
-  createContactSeed,
-  persistContactContent,
-  removeContactContent,
-} from '@/features/AdminContact';
+import { createContactSeed } from '@/features/AdminContact';
 import { MyWork } from '@/features/MyWork';
 import { Skills } from '@/features/Skills';
 import { WorkHistory } from '@/features/WorkHistory';
 import { apiSlice, PUBLIC_QUERY_SUBSCRIPTION_OPTIONS } from '@/shared/api';
 import type {
+  ContactContentDto,
   PublicJobDto,
   PublicProjectDto,
   PublicSkillCategoryDto,
@@ -50,14 +48,17 @@ const apiMocks = vi.hoisted(() => ({
   // without touching the network.
   initiate: vi.fn(() => () => undefined),
   jobsInitiate: vi.fn(() => () => undefined),
+  contactInitiate: vi.fn(() => () => undefined),
   projectsQueryState: { status: 'uninitialized' as string | undefined },
   jobsQueryState: { status: 'uninitialized' as string | undefined },
+  contactQueryState: { status: 'uninitialized' as string | undefined },
 }));
 
 vi.mock('@/shared/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api')>();
   const getProjects = actual.apiSlice.endpoints.getProjects;
   const getJobs = actual.apiSlice.endpoints.getJobs;
+  const getContactContent = actual.apiSlice.endpoints.getContactContent;
   return {
     ...actual,
     apiSlice: {
@@ -73,6 +74,11 @@ vi.mock('@/shared/api', async (importOriginal) => {
           ...getJobs,
           select: () => () => apiMocks.jobsQueryState,
           initiate: apiMocks.jobsInitiate as unknown as typeof getJobs.initiate,
+        },
+        getContactContent: {
+          ...getContactContent,
+          select: () => () => apiMocks.contactQueryState,
+          initiate: apiMocks.contactInitiate as unknown as typeof getContactContent.initiate,
         },
       },
     },
@@ -178,6 +184,26 @@ const seedSkills = (store: HomeStore, skills: PublicSkillCategoryDto[]) => {
   });
 };
 
+// Seed the contactContent read model through the same fulfilled action the
+// real getContactContent query produces (E2 §4.5).
+const seedContact = (store: HomeStore, contact: ContactContentDto | null) => {
+  store.dispatch({
+    type: 'api/executeQuery/fulfilled',
+    payload: contact,
+    meta: {
+      arg: {
+        endpointName: 'getContactContent',
+        originalArgs: undefined,
+        queryCacheKey: 'getContactContent(undefined)',
+        type: 'query',
+      },
+      requestId: 'home-page-contact-test',
+      requestStatus: 'fulfilled',
+      fulfilledTimeStamp: Date.now(),
+    },
+  });
+};
+
 const seedSkillsRejected = (store: HomeStore) => {
   store.dispatch({
     type: 'api/executeQuery/rejected',
@@ -211,6 +237,8 @@ const renderHome = (
     technologies?: PublicTechnologyDto[];
     skills?: PublicSkillCategoryDto[];
     skillsRejected?: boolean;
+    contact?: ContactContentDto | null;
+    contactStatus?: string;
   } = {}
 ) => {
   const store = createHomeStore();
@@ -219,8 +247,10 @@ const renderHome = (
   if (options.technologies) seedTechnologies(store, options.technologies);
   if (options.skills) seedSkills(store, options.skills);
   if (options.skillsRejected) seedSkillsRejected(store);
+  if (options.contact !== undefined) seedContact(store, options.contact);
   apiMocks.projectsQueryState.status = options.status ?? 'uninitialized';
   apiMocks.jobsQueryState.status = options.jobsStatus ?? 'uninitialized';
+  apiMocks.contactQueryState.status = options.contactStatus ?? 'uninitialized';
   return render(<Provider store={store}>{ui}</Provider>);
 };
 
@@ -314,35 +344,112 @@ describe('HomePage: stack catalog wiring (WU-3)', () => {
   });
 });
 
-// Contact CRUD stage-1 (plan_contact_crud §10 WU-4): the same wiring for
-// the Contact vitrina — store → prop, the vitrina itself stays store-free.
-describe('HomePage: Contact content wiring (WU-4)', () => {
+// E2 §4.5 (Design C): HomePage reads the server-backed contactContent slice
+// and the getContactContent query state and passes content (nullable),
+// status and onRetry into Contact — the vitrina itself stays store-free.
+describe('HomePage: Contact content wiring (E2 §4.5)', () => {
   afterEach(() => {
-    removeContactContent();
     vi.clearAllMocks();
   });
 
-  it('passes the persisted Contact content from the store into Contact', () => {
-    const seeded = createContactSeed();
-    seeded.email = 'wired@example.com';
-    persistContactContent(seeded);
-    vi.mocked(Contact).mockClear(); // drop calls from the tests above
+  const CONTACT_DTO: ContactContentDto = createContactSeed();
 
-    renderHome(<HomePage />);
+  it('passes the getContactContent content, status and onRetry into Contact', () => {
+    vi.mocked(Contact).mockClear();
+
+    renderHome(<HomePage />, { contact: CONTACT_DTO, contactStatus: 'fulfilled' });
 
     const calls = vi.mocked(Contact).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
-    expect(calls[0]?.[0]?.content?.email).toBe('wired@example.com');
+    const props = calls[calls.length - 1]?.[0];
+    expect(props?.content?.email).toBe(CONTACT_DTO.email);
+    expect(props?.status).toBe('fulfilled');
+    expect(typeof props?.onRetry).toBe('function');
   });
 
-  it('falls back to the seed when localStorage is empty', () => {
+  it('passes null content (no seed) when the query is uninitialized', () => {
     vi.mocked(Contact).mockClear();
 
     renderHome(<HomePage />);
 
     const calls = vi.mocked(Contact).mock.calls;
-    expect(calls.length).toBeGreaterThan(0);
-    expect(calls[0]?.[0]?.content?.email).toBe(createContactSeed().email);
+    const props = calls[calls.length - 1]?.[0];
+    expect(props?.content).toBeNull();
+    expect(props?.status).toBe('uninitialized');
+  });
+
+  it('passes null content (no seed) when the query is rejected without data', () => {
+    vi.mocked(Contact).mockClear();
+
+    renderHome(<HomePage />, { contactStatus: 'rejected' });
+
+    const calls = vi.mocked(Contact).mock.calls;
+    const props = calls[calls.length - 1]?.[0];
+    expect(props?.content).toBeNull();
+    expect(props?.status).toBe('rejected');
+  });
+
+  it('retains loaded content when a background refetch is rejected', () => {
+    vi.mocked(Contact).mockClear();
+
+    renderHome(<HomePage />, { contact: CONTACT_DTO, contactStatus: 'rejected' });
+
+    const calls = vi.mocked(Contact).mock.calls;
+    const props = calls[calls.length - 1]?.[0];
+    expect(props?.content?.email).toBe(CONTACT_DTO.email);
+    expect(props?.status).toBe('rejected');
+  });
+
+  it.each(['uninitialized', 'pending', 'fulfilled', 'rejected'] as const)(
+    'maps getContactContent status %s into the Contact status prop',
+    (status) => {
+      vi.mocked(Contact).mockClear();
+
+      renderHome(<HomePage />, { contactStatus: status });
+
+      const calls = vi.mocked(Contact).mock.calls;
+      const props = calls[calls.length - 1]?.[0];
+      expect(props?.status).toBe(status);
+    }
+  );
+
+  it('retry initiates getContactContent with forceRefetch and public subscription options', () => {
+    vi.mocked(Contact).mockClear();
+    apiMocks.contactInitiate.mockClear();
+
+    renderHome(<HomePage />, { contactStatus: 'rejected' });
+
+    const calls = vi.mocked(Contact).mock.calls;
+    const props = calls[calls.length - 1]?.[0];
+    props?.onRetry?.();
+
+    expect(apiMocks.contactInitiate).toHaveBeenCalledWith(undefined, {
+      forceRefetch: true,
+      subscriptionOptions: PUBLIC_QUERY_SUBSCRIPTION_OPTIONS,
+    });
+  });
+
+  it('filters unsafe social links from the DTO before passing content to Contact', () => {
+    vi.mocked(Contact).mockClear();
+
+    renderHome(<HomePage />, {
+      contact: {
+        ...CONTACT_DTO,
+        socialLinks: {
+          github: CONTACT_DTO.socialLinks['github'] ?? {
+            name: 'GitHub',
+            href: 'https://github.com/x',
+          },
+          xss: { name: 'XSS', href: 'javascript:alert(1)' },
+        },
+      },
+      contactStatus: 'fulfilled',
+    });
+
+    const calls = vi.mocked(Contact).mock.calls;
+    const props = calls[calls.length - 1]?.[0];
+    expect(props?.content?.socialLinks['github']).toBeDefined();
+    expect(props?.content?.socialLinks['xss']).toBeUndefined();
   });
 });
 

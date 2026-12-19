@@ -1,10 +1,12 @@
+/* eslint-disable no-script-url */
 // Contact read-path via the `content` prop (plan Contact CRUD §10 WU-2).
 //
-// The 3 social/integration cases in `Contact.test.tsx` stay untouched and
+// The 4 social/integration cases in `Contact.test.tsx` stay untouched and
 // keep rendering WITHOUT `content` (fallback branch, §11). This file
 // covers the store-fed branch: every editable value comes from the prop,
-// the `contact` heading stays i18n-owned (§2), and the resolved
-// `formTexts` reach the Create toasts (R-11).
+// the `contact` heading stays i18n-owned (§2), safe server social links
+// render while unsafe schemes stay hidden, and the resolved `formTexts`
+// reach the Create toasts (R-11).
 
 import type { ContactContent } from '@/entities/ContactContent';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -69,7 +71,17 @@ const STORE_CONTENT: ContactContent = {
     contactFormError: { en: 'store error en', ru: 'STORE_ERROR_RU' },
     contactFormConfigError: { en: 'store config en', ru: 'STORE_CONFIG_RU' },
   },
-  socialLinks: {},
+  socialLinks: {
+    github: { name: 'GitHub', href: 'https://github.com/store' },
+    site: { name: 'Site', href: 'http://example.com' },
+    emailLink: { name: 'Email', href: 'mailto:store@example.com' },
+    phone: { name: 'Phone', href: 'tel:+123456' },
+    xss: { name: 'XSS', href: 'javascript:alert(1)' },
+    data: { name: 'Data', href: 'data:text/html,hi' },
+    ftp: { name: 'FTP', href: 'ftp://example.com/file' },
+    relative: { name: 'Relative', href: '/relative' },
+    protocolRelative: { name: 'Proto', href: '//example.com' },
+  },
 };
 
 describe('Contact: read-path via the content prop (WU-2)', () => {
@@ -165,7 +177,7 @@ describe('Contact: read-path via the content prop (WU-2)', () => {
     });
   });
 
-  it('keeps SOCIAL_LINKS untouched (outside the store, decision B)', () => {
+  it('renders only safe server social links and hides unsafe schemes', () => {
     render(
       <Provider
         store={configureStore({
@@ -177,12 +189,70 @@ describe('Contact: read-path via the content prop (WU-2)', () => {
       </Provider>
     );
 
-    const external = screen
-      .getAllByRole('link')
-      .filter((link) => !link.getAttribute('href')?.startsWith('mailto:'));
-    expect(external).toHaveLength(3);
-    for (const link of external) {
-      expect(link).toHaveAttribute('target', '_blank');
+    const github = screen.getByRole('link', { name: 'GitHub' });
+    expect(github).toHaveAttribute('href', 'https://github.com/store');
+    expect(github).toHaveAttribute('target', '_blank');
+    expect(screen.getByRole('link', { name: 'Site' })).toHaveAttribute(
+      'href',
+      'http://example.com'
+    );
+    expect(screen.getByRole('link', { name: 'Email' })).toHaveAttribute(
+      'href',
+      'mailto:store@example.com'
+    );
+    expect(screen.getByRole('link', { name: 'Phone' })).toHaveAttribute('href', 'tel:+123456');
+
+    // The primary mailto plus the four safe server rows; unsafe entries hidden.
+    expect(screen.getAllByRole('link')).toHaveLength(5);
+    for (const name of ['XSS', 'Data', 'FTP', 'Relative', 'Proto']) {
+      expect(screen.queryByRole('link', { name })).not.toBeInTheDocument();
+      expect(screen.queryByText(name)).not.toBeInTheDocument();
+    }
+  });
+
+  it('shows the store-edited formTexts error toast when the API rejects', async () => {
+    const previousFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        return new Response(JSON.stringify({ title: 'Bad request', status: 400 }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      })
+    );
+    try {
+      render(
+        <Provider
+          store={configureStore({
+            reducer: storeReducers,
+            middleware: (g) => g().concat(apiSlice.middleware),
+          })}
+        >
+          <Contact content={STORE_CONTENT} />
+        </Provider>
+      );
+
+      fireEvent.change(screen.getByPlaceholderText('STORE_NAME_PH_RU'), {
+        target: { value: 'John' },
+      });
+      fireEvent.change(screen.getByPlaceholderText('STORE_EMAIL_PH_RU'), {
+        target: { value: 'john@example.com' },
+      });
+      fireEvent.change(screen.getByPlaceholderText('STORE_MESSAGE_PH_RU'), {
+        target: { value: 'Hello, this is a test message' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'STORE_SEND_RU' }));
+
+      await waitFor(() => {
+        expect(addToast).toHaveBeenCalledWith({
+          message: 'STORE_ERROR_RU',
+          type: 'error',
+          duration: 5000,
+        });
+      });
+    } finally {
+      vi.stubGlobal('fetch', previousFetch);
     }
   });
 });

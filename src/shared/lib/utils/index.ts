@@ -6,7 +6,10 @@ export {
   getExternalLinkProps,
   hasSafeUrlScheme,
   isExternalLink,
+  isSafeHref,
+  SAFE_HREF_SCHEMES,
   sanitizeHref,
+  toSafeHref,
 } from './externalLink';
 export { getInitials } from './getInitials';
 export { mergeRefs, useMergeRefs } from './mergeRefs';

@@ -370,7 +370,7 @@ export const apiSlice = createApi({
 
     // Contact ingestion (plan-contact-crm, Variant A).
     createContactMessage: builder.mutation<{ id: string }, CreateContactMessageInput>({
-      query: (body) => ({ url: '/contact/messages', method: 'POST', body }),
+      query: (body) => ({ url: '/public/contact/messages', method: 'POST', body }),
       transformResponse: (response: unknown) => response as { id: string },
     }),
     // Site settings (Phase A backend): global resume download URL.

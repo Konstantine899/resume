@@ -19,7 +19,7 @@ import { selectAllProjects } from '@/features/AdminMyWork/model/selectors/select
 import { selectSkillsData } from '@/features/AdminSkills/model/selectors/selectors';
 import { apiSlice, PUBLIC_QUERY_SUBSCRIPTION_OPTIONS } from '@/shared/api';
 import { About } from '@/features/About';
-import { Contact } from '@/features/Contact';
+import { Contact, type ContactStatus } from '@/features/Contact';
 import { MyWork, type MyWorkStatus } from '@/features/MyWork';
 import { Skills } from '@/features/Skills';
 import { WorkHistory, type WorkHistoryStatus } from '@/features/WorkHistory';
@@ -32,6 +32,7 @@ import styles from './HomePage.module.scss';
 
 type ProjectsQueryState = { status?: string; error?: unknown };
 type JobsQueryState = { status?: string; error?: unknown };
+type ContactQueryState = { status?: string; error?: unknown };
 
 type ApiRootState = Parameters<ReturnType<typeof apiSlice.endpoints.getProjects.select>>[0];
 
@@ -40,6 +41,9 @@ const selectProjectsQuery = (state: unknown): ProjectsQueryState =>
 
 const selectJobsQuery = (state: unknown): JobsQueryState =>
   apiSlice.endpoints.getJobs.select()(state as ApiRootState) as JobsQueryState;
+
+const selectContactQuery = (state: unknown): ContactQueryState =>
+  apiSlice.endpoints.getContactContent.select()(state as ApiRootState) as ContactQueryState;
 
 const toMyWorkStatus = (status: string | undefined): MyWorkStatus | undefined =>
   status === 'uninitialized' ||
@@ -50,6 +54,14 @@ const toMyWorkStatus = (status: string | undefined): MyWorkStatus | undefined =>
     : undefined;
 
 const toWorkHistoryStatus = (status: string | undefined): WorkHistoryStatus | undefined =>
+  status === 'uninitialized' ||
+  status === 'pending' ||
+  status === 'fulfilled' ||
+  status === 'rejected'
+    ? status
+    : undefined;
+
+const toContactStatus = (status: string | undefined): ContactStatus | undefined =>
   status === 'uninitialized' ||
   status === 'pending' ||
   status === 'fulfilled' ||
@@ -89,6 +101,16 @@ export const HomePage: React.FC = () => {
   // E2 §4.4: the getJobs endpoint query state drives skeleton/hide rules.
   const jobsContent = useSelector(selectSortedJobs);
   const jobsQuery = useSelector((state: unknown) => selectJobsQuery(state));
+  // E2 §4.5: the getContactContent query state drives loading/error/retry.
+  const contactQuery = useSelector((state: unknown) => selectContactQuery(state));
+  const handleContactRetry = useCallback(() => {
+    void dispatch(
+      apiSlice.endpoints.getContactContent.initiate(undefined, {
+        forceRefetch: true,
+        subscriptionOptions: PUBLIC_QUERY_SUBSCRIPTION_OPTIONS,
+      })
+    );
+  }, [dispatch]);
   // Stack badges WU-3 (Design C): the vitrina stays store-free and receives
   // the catalog as a prop, exactly like every other content field.
   const technologies = useSelector(selectAllTechnologies);
@@ -129,7 +151,11 @@ export const HomePage: React.FC = () => {
             onRetry={handleProjectsRetry}
           />
           <WorkHistory content={jobsContent} status={toWorkHistoryStatus(jobsQuery.status)} />
-          <Contact content={contactContent} />
+          <Contact
+            content={contactContent}
+            status={toContactStatus(contactQuery.status)}
+            onRetry={handleContactRetry}
+          />
         </main>
       </div>
     </>

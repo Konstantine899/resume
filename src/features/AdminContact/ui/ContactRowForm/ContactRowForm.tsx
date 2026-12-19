@@ -7,33 +7,42 @@
 // it read-only (TechnologyForm immutability precedent — enforced again by the
 // schema refine against `originalKey`).
 //
+// E2 §4.5 (server-backed): a save sends the full flat document via the RTK
+// Query `updateContactContent` mutation (`PUT /contact`); tag invalidation
+// refetches the slice. No localStorage and no local slice write.
+//
 // The parent (`ContactEditorForm`) owns the Modal and its title/aria (A12).
-// Save pipeline is the golden standard of the CRUD chain: snapshot → mutate →
-// persist → dispatch → toast → exit. A persist failure toasts
-// `contactSaveError` and keeps the form open (state untouched).
+// A failed mutation keeps the form/modal open with the RFC 7807 message
+// (`contact-row-form-error`), logs `x-request-id`, and toasts `contactSaveError`.
 //
 // contact-row-textarea (issue #289, plan rev.6 §10.1): the long EN/RU
 // values render as kit Textarea (rows=3, autoResize, table cap as
 // maxLength) — owner directive «long text in modals = Textarea»; the short
 // slug key stays a kit Input.
 
+import { ContactContentSchema } from '@/entities/ContactContent';
 import type { ContactContent, LocalizedText } from '@/entities/ContactContent';
+import { apiSlice } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { Button } from '@/shared/ui/Button';
 import { Form } from '@/shared/ui/Form';
 import { Input } from '@/shared/ui/Input';
+import { Paragraph } from '@/shared/ui/Paragraph';
 import { Textarea } from '@/shared/ui/Textarea';
 import { zodResolver } from '@hookform/resolvers/zod';
-import React, { useMemo } from 'react';
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
+import React, { useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useDispatch } from 'react-redux';
 import { z } from 'zod';
-import { persistContactContent } from '../../model/services/storage';
 import {
-  upsertContactTableRow,
-  type ContactTextTableRow,
-} from '../../model/slices/contactContentSlice';
+  contactContentViolation,
+  contactProblemMessage,
+  logContactRequestFailure,
+  toContactContentDto,
+} from '../../model/lib/contactRequests';
+import type { ContactTextTableRow } from '../../model/slices/contactContentSlice';
 import { withTableRows } from './lib/withTableRows';
 import styles from './ContactRowForm.module.scss';
 
@@ -68,9 +77,13 @@ const rowFormSchema = (
       .min(1, { message: 'adminContactRowKeyInvalid' })
       .max(64, { message: 'adminContactRowKeyInvalid' })
       .regex(/^[a-zA-Z][a-zA-Z0-9_-]*$/, { message: 'adminContactRowKeyInvalid' })
-      .refine((value) => value === originalKey || !existingKeys.includes(value), {
-        message: 'adminContactRowKeyExists',
-      }),
+      .refine(
+        (value) =>
+          originalKey !== undefined ? value === originalKey : !existingKeys.includes(value),
+        {
+          message: 'adminContactRowKeyExists',
+        }
+      ),
     en: z
       .string()
       .min(1, { message: 'adminContactRowValueRequired' })
@@ -89,9 +102,10 @@ export const ContactRowForm: React.FC<ContactRowFormProps> = ({
   row,
   onExitEdit,
 }) => {
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { t } = useLanguage();
   const { addToast } = useToast();
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const schema = useMemo(
     () => rowFormSchema(table, existingKeys, row?.key),
@@ -102,7 +116,8 @@ export const ContactRowForm: React.FC<ContactRowFormProps> = ({
     register,
     handleSubmit,
     control,
-    formState: { errors, isDirty },
+    reset,
+    formState: { errors, isDirty, isSubmitting },
   } = useForm<RowFormValues>({
     resolver: zodResolver(schema),
     defaultValues: row
@@ -117,17 +132,34 @@ export const ContactRowForm: React.FC<ContactRowFormProps> = ({
 
   const max = MAX_CHARS[table];
 
-  /** Snapshot → mutate → persist → dispatch → toast → exit. */
-  const handleSave = handleSubmit((data) => {
+  /** Full-document PUT → success toast/reset/exit; failure keeps form open. */
+  const handleSave = handleSubmit(async (data) => {
+    setSaveError(null);
+    const keyCollision = row ? data.key !== row.key : existingKeys.includes(data.key);
+    if (keyCollision) {
+      setSaveError(t('adminContactRowKeyExists'));
+      return;
+    }
     const value: LocalizedText = { en: data.en, ru: data.ru };
     const next = withTableRows(content, table, { ...content[table], [data.key]: value });
-    if (!persistContactContent(next)) {
-      addToast({ message: t('contactSaveError'), type: 'error' });
-      return; // form keeps the values; store unchanged
+    const validated = ContactContentSchema.safeParse(next);
+    if (!validated.success) {
+      const violation = contactContentViolation(validated.error);
+      setSaveError(violation.options ? t(violation.key, violation.options) : t(violation.key));
+      return;
     }
-    dispatch(upsertContactTableRow({ table, key: data.key, value }));
-    addToast({ message: t('contactSaved'), type: 'success' });
-    onExitEdit?.();
+    try {
+      await dispatch(
+        apiSlice.endpoints.updateContactContent.initiate(toContactContentDto(next))
+      ).unwrap();
+      addToast({ message: t('contactSaved'), type: 'success' });
+      reset(data);
+      onExitEdit?.();
+    } catch (error) {
+      logContactRequestFailure(`${table} row save`, error);
+      setSaveError(contactProblemMessage(error, t('contactSaveError')));
+      addToast({ message: t('contactSaveError'), type: 'error' });
+    }
   });
 
   return (
@@ -165,8 +197,13 @@ export const ContactRowForm: React.FC<ContactRowFormProps> = ({
         error={errors.ru?.message ? t(errors.ru.message, { max }) : undefined}
         {...register('ru')}
       />
+      {saveError ? (
+        <Paragraph asChild theme="error" size="s" data-testid="contact-row-form-error">
+          <span role="alert">{saveError}</span>
+        </Paragraph>
+      ) : null}
       <div className={styles.actions}>
-        <Button type="submit" variant="primary" disabled={!isDirty}>
+        <Button type="submit" variant="primary" loading={isSubmitting} disabled={!isDirty}>
           {t('contactSave')}
         </Button>
         <Button type="button" variant="outline" onClick={() => onExitEdit?.()}>

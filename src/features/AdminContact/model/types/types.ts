@@ -4,5 +4,5 @@ import type { ContactContent } from '@/entities/ContactContent';
 
 /** Root-state shape for this slice — selectors are typed against it. */
 export interface ContactContentRootState {
-  contactContent: ContactContent;
+  contactContent: ContactContent | null;
 }

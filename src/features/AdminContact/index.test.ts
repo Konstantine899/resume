@@ -1,22 +1,8 @@
-// Public-API hygiene (admin-contact-refactor WU-3 / SPEC R-3).
+// Public-API hygiene (admin-contact-refactor WU-3 / SPEC R-3, E2 §4.5).
 //
-// The barrel may only re-export symbols that have a production consumer
-// at the BARREL level. Seven values below were dead there (the feature's
-// own tests / storeReducers / HomePage deep-import their modules directly),
-// so they are gone from `index.ts`. Their IMPLEMENTATIONS stay where they
-// are — the slice/selector/storage unit tests import the modules directly
-// and keep covering them.
-//
-// `createContactSeed` / `persistContactContent` / `removeContactContent`
-// STAY: `fsd-imports/tests-public-api-only` forces `HomePage.test` to
-// consume them through the barrel (AdminAbout/AdminMyWork index.ts carry
-// the identical trio — SPEC R-3 follows that precedent, the deep-import
-// variant is an ESLint error, verified by probe).
-//
-// Precedent: `src/features/AdminAbout/index.test.ts` (admin-about-refactor
-// WU-3) and `src/features/AdminMyWork/index.test.ts` (WU-6). Types are
-// erased at runtime, so `ContactEditorFormProps` (kept by SPEC R-3) and
-// `ContactContentRootState` (removed) are not assertable here.
+// E2 §4.5 retired the localStorage persistence surface and the legacy
+// client-side document actions: only the test/Storybook seed factory and
+// the editor form remain consumer-facing barrel exports.
 
 import { describe, expect, it } from 'vitest';
 
@@ -26,20 +12,20 @@ const DEAD_EXPORTS = [
   'selectContactContent',
   'CONTACT_CONTENT_STORAGE_KEY',
   'readContactContent',
+  'persistContactContent',
+  'removeContactContent',
   'contactContentReducer',
   'resetToDefaults',
   'updateContactContent',
+  'upsertContactTableRow',
+  'removeContactTableRow',
+  'resetContactTable',
   'ContactContentRootState',
 ] as const;
 
-const LIVE_EXPORTS = [
-  'createContactSeed',
-  'persistContactContent',
-  'removeContactContent',
-  'ContactEditorForm',
-] as const;
+const LIVE_EXPORTS = ['createContactSeed', 'ContactEditorForm'] as const;
 
-describe('AdminContact public API (SPEC R-3)', () => {
+describe('AdminContact public API (SPEC R-3, E2 §4.5)', () => {
   it.each(DEAD_EXPORTS)('%s is no longer exported (zero barrel consumers)', (name) => {
     expect(publicApi).not.toHaveProperty(name);
   });

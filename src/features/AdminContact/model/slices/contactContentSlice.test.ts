@@ -1,50 +1,77 @@
-// Slice/selector tests (plan Contact CRUD §4: lazy hydration, full replace,
-// reset→seed; §5: injection into storeReducers).
+// Slice tests — server-backed Contact read model (E2 §4.5).
 
 import { configureStore } from '@reduxjs/toolkit';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { ContactContent } from '@/entities/ContactContent';
+import type { ContactContentDto } from '@/shared/api';
 import { storeReducers } from '@/storeReducers';
-import {
-  removeContactTableRow,
-  resetContactTable,
-  updateContactContent,
-  upsertContactTableRow,
-} from './contactContentSlice';
-import { createContactSeed } from '../services/seed';
-import { selectContactContent } from '../selectors/selectors';
-import { CONTACT_CONTENT_STORAGE_KEY, persistContactContent } from '../services/storage';
 
-const SEED = createContactSeed();
+import * as sliceModule from './contactContentSlice';
+import { contactContentReducer, contactTableField, setDocument } from './contactContentSlice';
 
-const CHANGED: ContactContent = {
-  email: 'other@example.com',
+const DOC: ContactContent = {
+  email: 'loaded@example.com',
   texts: {
-    contactDescription: { en: 'Edited description.', ru: 'Описано.' },
-    responseTimeHint: { en: 'ASAP', ru: 'Сразу' },
-    nameField: { en: 'Your name', ru: 'Ваше имя' },
-    email: { en: 'Your email', ru: 'Ваша почта' },
-    message: { en: 'Your message', ru: 'Ваше сообщение' },
-    namePlaceholder: { en: 'name', ru: 'имя' },
-    emailPlaceholder: { en: 'email', ru: 'почта' },
-    messagePlaceholder: { en: 'message', ru: 'сообщение' },
-    sendMessage: { en: 'Go', ru: 'Погнали' },
-    sending: { en: 'Working…', ru: 'Работаем…' },
+    contactDescription: { en: 'Loaded description.', ru: 'Загруженное описание.' },
   },
   formTexts: {
-    contactFormRequired: { en: 'Fill everything', ru: 'Заполните всё' },
-    contactFormSent: { en: 'Done!', ru: 'Готово!' },
-    contactFormError: { en: 'Try again', ru: 'Попробуйте снова' },
-    contactFormConfigError: { en: 'Misconfigured', ru: 'Нет конфига' },
+    contactFormSent: { en: 'Sent!', ru: 'Отправлено!' },
   },
-  socialLinks: {},
+  socialLinks: {
+    github: { name: 'GitHub', href: 'https://github.com/example' },
+  },
+};
+
+const DTO: ContactContentDto = {
+  email: 'loaded@example.com',
+  texts: {
+    contactDescription: { en: 'Loaded description.', ru: 'Загруженное описание.' },
+  },
+  formTexts: {
+    contactFormSent: { en: 'Sent!', ru: 'Отправлено!' },
+  },
+  socialLinks: {
+    github: { name: 'GitHub', href: 'https://github.com/example' },
+    unsafe: { name: 'Unsafe', href: 'ftp://example.com' },
+  },
 };
 
 const makeStore = () => configureStore({ reducer: storeReducers });
 
-beforeEach(() => {
-  localStorage.clear();
+const fulfilledAction = (payload: ContactContentDto | null) => ({
+  type: 'api/executeQuery/fulfilled',
+  payload,
+  meta: {
+    arg: {
+      endpointName: 'getContactContent',
+      originalArgs: undefined,
+      queryCacheKey: 'getContactContent(undefined)',
+      type: 'query',
+    },
+    requestId: 'slice-test',
+    requestStatus: 'fulfilled',
+    fulfilledTimeStamp: 0,
+  },
+});
+
+const rejectedAction = () => ({
+  type: 'api/executeQuery/rejected',
+  error: { message: 'network error' },
+  meta: {
+    arg: {
+      endpointName: 'getContactContent',
+      originalArgs: undefined,
+      queryCacheKey: 'getContactContent(undefined)',
+      type: 'query',
+    },
+    requestId: 'slice-test-rejected',
+    requestStatus: 'rejected',
+    rejectedWithValue: false,
+    requestState: 'complete',
+    aborted: false,
+    condition: false,
+  },
 });
 
 describe('storeReducers injection', () => {
@@ -53,190 +80,106 @@ describe('storeReducers injection', () => {
   });
 });
 
-describe('lazy hydration (first reducer call = configureStore)', () => {
-  it('hydrates from a stored document', () => {
-    persistContactContent(CHANGED);
-    const store = makeStore();
-    expect(selectContactContent(store.getState())).toEqual(CHANGED);
+describe('initial state and server hydration (E2 §4.5)', () => {
+  beforeEach(() => {
+    localStorage.clear();
   });
 
-  it('falls back to seed on an empty store', () => {
+  it('starts null — no seed fallback and no localStorage hydration', () => {
+    localStorage.setItem('resume.contact.content', JSON.stringify({ v: 1, content: DOC }));
     const store = makeStore();
-    expect(selectContactContent(store.getState())).toEqual(SEED);
+    expect(store.getState().contactContent).toBeNull();
   });
 
-  it('falls back to seed on corrupt storage (vitrina never crashes, §7)', () => {
-    localStorage.setItem(CONTACT_CONTENT_STORAGE_KEY, '{broken');
+  it('setDocument replaces the document and accepts null', () => {
     const store = makeStore();
-    expect(selectContactContent(store.getState())).toEqual(SEED);
-  });
-});
-
-describe('reducers', () => {
-  it('updateContactContent replaces the WHOLE document (no merge, §4)', () => {
-    const store = makeStore();
-    store.dispatch(updateContactContent(CHANGED));
-    expect(selectContactContent(store.getState())).toEqual(CHANGED);
+    store.dispatch(setDocument(DOC));
+    expect(store.getState().contactContent).toEqual(DOC);
+    store.dispatch(setDocument(null));
+    expect(store.getState().contactContent).toBeNull();
   });
 
-  it('state is immutable after dispatch (payload cannot be mutated from outside)', () => {
+  it('adapts a getContactContent fulfilled DTO and filters unsafe socials', () => {
     const store = makeStore();
-    const doc: ContactContent = JSON.parse(JSON.stringify(CHANGED));
-    store.dispatch(updateContactContent(doc));
-    // RTK auto-freezes: the stored document (and the caller's object) is
-    // read-only, so no later mutation can leak into the state.
-    expect(() => {
-      doc.email = 'mutated-later@example.com';
-    }).toThrow();
-    expect(selectContactContent(store.getState()).email).toBe('other@example.com');
-  });
-});
+    store.dispatch(fulfilledAction(DTO));
 
-describe('row operations (contact-rows-crud R-2)', () => {
-  it('upsertContactTableRow appends a custom row to texts', () => {
+    expect(store.getState().contactContent).toEqual(DOC);
+    expect(store.getState().contactContent?.socialLinks).not.toHaveProperty('unsafe');
+  });
+
+  it('keeps the loaded document when a getContactContent query rejects', () => {
     const store = makeStore();
+    store.dispatch(setDocument(DOC));
+    store.dispatch(rejectedAction());
+
+    expect(store.getState().contactContent).toEqual(DOC);
+  });
+
+  it('does not seed a rejected unloaded query', () => {
+    const store = makeStore();
+    store.dispatch(rejectedAction());
+
+    expect(store.getState().contactContent).toBeNull();
+  });
+
+  it('stores null when getContactContent fulfilled carries null', () => {
+    const store = makeStore();
+    store.dispatch(setDocument(DOC));
+    store.dispatch(fulfilledAction(null));
+
+    expect(store.getState().contactContent).toBeNull();
+  });
+
+  it('ignores legacy client-side CRUD/reset action types', () => {
+    const store = makeStore();
+    store.dispatch({ type: 'contactContent/updateContactContent', payload: DOC });
+    store.dispatch({ type: 'contactContent/upsertContactTableRow', payload: DOC });
+    store.dispatch({ type: 'contactContent/removeContactTableRow', payload: { key: 'x' } });
+    store.dispatch({ type: 'contactContent/resetContactTable', payload: { table: 'texts' } });
+    store.dispatch({ type: 'contactContent/resetToDefaults' });
+
+    expect(store.getState().contactContent).toBeNull();
+  });
+
+  it('does not expose the removed CRUD/reset actions or storage surface', () => {
+    const exported = sliceModule as unknown as Record<string, unknown>;
+    for (const name of [
+      'updateContactContent',
+      'upsertContactTableRow',
+      'removeContactTableRow',
+      'resetContactTable',
+      'resetToDefaults',
+    ]) {
+      expect(exported).not.toHaveProperty(name);
+    }
+  });
+
+  it('replaces the whole document on setDocument (full replace, no merge)', () => {
+    const store = makeStore();
+    store.dispatch(setDocument(DOC));
     store.dispatch(
-      upsertContactTableRow({
-        table: 'texts',
-        key: 'customRow',
-        value: { en: 'Hi', ru: 'Привет' },
-      })
+      setDocument({ email: 'next@example.com', texts: {}, formTexts: {}, socialLinks: {} })
     );
-    const doc = selectContactContent(store.getState());
-    expect(doc.texts['customRow']).toEqual({ en: 'Hi', ru: 'Привет' });
-    expect(Object.keys(doc.texts)).toHaveLength(Object.keys(SEED.texts).length + 1);
-  });
 
-  it('upsertContactTableRow replaces an existing row in place (key order kept)', () => {
-    const store = makeStore();
-    store.dispatch(
-      upsertContactTableRow({ table: 'texts', key: 'sending', value: { en: 'New', ru: 'Новое' } })
-    );
-    const doc = selectContactContent(store.getState());
-    expect(Object.keys(doc.texts)).toEqual(Object.keys(SEED.texts));
-    expect(doc.texts['sending']).toEqual({ en: 'New', ru: 'Новое' });
-    expect(doc.texts['sendMessage']).toEqual(SEED.texts['sendMessage']);
-  });
-
-  it('upsert targets ONLY the given table', () => {
-    const store = makeStore();
-    store.dispatch(
-      upsertContactTableRow({
-        table: 'formTexts',
-        key: 'customToast',
-        value: { en: 'Toast', ru: 'Тост' },
-      })
-    );
-    const doc = selectContactContent(store.getState());
-    expect(doc.formTexts['customToast']).toEqual({ en: 'Toast', ru: 'Тост' });
-    expect(doc.texts).toEqual(SEED.texts);
-    expect(doc.email).toBe(SEED.email);
-  });
-
-  it('removeContactTableRow deletes the row from the given table only', () => {
-    const store = makeStore();
-    store.dispatch(removeContactTableRow({ table: 'texts', key: 'sending' }));
-    const doc = selectContactContent(store.getState());
-    expect(doc.texts['sending']).toBeUndefined();
-    expect(Object.keys(doc.texts)).toHaveLength(Object.keys(SEED.texts).length - 1);
-    expect(doc.formTexts).toEqual(SEED.formTexts);
-    expect(doc.email).toBe(SEED.email);
-  });
-
-  it('removeContactTableRow is a safe no-op for an unknown key', () => {
-    const store = makeStore();
-    store.dispatch(removeContactTableRow({ table: 'texts', key: 'ghost' }));
-    expect(selectContactContent(store.getState())).toEqual(SEED);
-  });
-
-  it('resetContactTable restores only that table to the seed', () => {
-    const store = makeStore();
-    store.dispatch(
-      upsertContactTableRow({
-        table: 'texts',
-        key: 'customRow',
-        value: { en: 'Hi', ru: 'Привет' },
-      })
-    );
-    store.dispatch(
-      upsertContactTableRow({
-        table: 'formTexts',
-        key: 'customToast',
-        value: { en: 'Toast', ru: 'Тост' },
-      })
-    );
-    store.dispatch(resetContactTable({ table: 'texts' }));
-    const doc = selectContactContent(store.getState());
-    expect(doc.texts).toEqual(SEED.texts);
-    // The other table and email survive a per-table reset.
-    expect(doc.formTexts['customToast']).toEqual({ en: 'Toast', ru: 'Тост' });
-    expect(doc.email).toBe(SEED.email);
-  });
-});
-
-describe('socials row operations (contact-social-crud R-3)', () => {
-  it('upsertContactTableRow adds a social row without touching the text tables', () => {
-    const store = makeStore();
-    store.dispatch(
-      upsertContactTableRow({
-        table: 'socials',
-        key: 'website',
-        value: { name: 'Site', href: 'https://example.com' },
-      })
-    );
-    const doc = selectContactContent(store.getState());
-    expect(doc.socialLinks['website']).toEqual({ name: 'Site', href: 'https://example.com' });
-    expect(doc.texts).toEqual(SEED.texts);
-    // Seed rows survive an addition.
-    expect(doc.socialLinks['github']).toEqual({
-      name: 'GitHub',
-      href: 'https://github.com/konstantin-atroshchenko',
+    expect(store.getState().contactContent).toEqual({
+      email: 'next@example.com',
+      texts: {},
+      formTexts: {},
+      socialLinks: {},
     });
   });
+});
 
-  it('upsertContactTableRow replaces an existing social row in place', () => {
-    const store = makeStore();
-    store.dispatch(
-      upsertContactTableRow({
-        table: 'socials',
-        key: 'github',
-        value: { name: 'GH', href: 'https://gh.io' },
-      })
-    );
-    const doc = selectContactContent(store.getState());
-    expect(Object.keys(doc.socialLinks)).toEqual(Object.keys(SEED.socialLinks));
-    expect(doc.socialLinks['github']).toEqual({ name: 'GH', href: 'https://gh.io' });
-  });
-
-  it('removeContactTableRow deletes a social row only', () => {
-    const store = makeStore();
-    store.dispatch(removeContactTableRow({ table: 'socials', key: 'github' }));
-    const doc = selectContactContent(store.getState());
-    expect(doc.socialLinks['github']).toBeUndefined();
-    expect(Object.keys(doc.socialLinks)).toHaveLength(Object.keys(SEED.socialLinks).length - 1);
-    expect(doc.formTexts).toEqual(SEED.formTexts);
-  });
-
-  it('resetContactTable restores the socials seed and leaves texts alone', () => {
-    const store = makeStore();
-    store.dispatch(removeContactTableRow({ table: 'socials', key: 'github' }));
-    store.dispatch(
-      upsertContactTableRow({
-        table: 'socials',
-        key: 'website',
-        value: { name: 'Site', href: 'https://example.com' },
-      })
-    );
-    store.dispatch(resetContactTable({ table: 'socials' }));
-    const doc = selectContactContent(store.getState());
-    expect(doc.socialLinks).toEqual(SEED.socialLinks);
-    expect(doc.texts).toEqual(SEED.texts);
+describe('contactTableField', () => {
+  it('maps table ids to domain document fields', () => {
+    expect(contactTableField('texts')).toBe('texts');
+    expect(contactTableField('formTexts')).toBe('formTexts');
+    expect(contactTableField('socials')).toBe('socialLinks');
   });
 });
 
-describe('selector', () => {
-  it('reads the contactContent key of the root state', () => {
-    const store = makeStore();
-    expect(selectContactContent(store.getState())).toBe(store.getState().contactContent);
+describe('contactContentReducer', () => {
+  it('initializes to null', () => {
+    expect(contactContentReducer(undefined, { type: '@@INIT' })).toBeNull();
   });
 });

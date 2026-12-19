@@ -1,28 +1,26 @@
 // ============================================
-// contactContent slice — plan Contact CRUD §4
+// contactContent slice — server-backed Contact read model (E2 §4.5)
 // ============================================
 //
-// Stage-1 store for the Contact document. Two rules define it:
-// - `updateContactContent` is a FULL REPLACE (§4): the admin form always
-//   submits every field, so there is no partial payload to merge.
-// - Lazy hydration: the stored document is read on the FIRST reducer
-//   call — i.e. at configureStore — not at module import (lesson
-//   resume-rtk-lazy-hydration: a module-level initialState would freeze
-//   whatever localStorage held when the bundle loaded).
+// Server-backed read model: the slice starts empty (null = nothing loaded)
+// and is populated ONLY by the `getContactContent` query success (DTO →
+// domain via the entity adapter) or by `setDocument`. There is no
+// localStorage hydration, no production seed fallback and no UI-driven CRUD
+// reducer — writer paths go through the RTK Query `updateContactContent`
+// mutation and the subsequent tag invalidation refetch.
 //
-// Side effects (localStorage writes) live in `storage.ts`; callers
-// persist FIRST and dispatch only when persist returned success (§4).
-//
-// contact-rows-crud R-2 (D6): three granular row operations join the
-// full-replace — upsert/remove target one table, resetContactTable
-// restores ONE table's seed (the section-wide resetToDefaults dies with
-// the old footer form in WU-5).
+// `matchRejected` intentionally has NO handler: a failed refetch keeps the
+// previously loaded document instead of wiping it.
 
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
-import type { ContactContent, ContactSocialLink, LocalizedText } from '@/entities/ContactContent';
-import { createContactSeed } from '../services/seed';
-import { readContactContent } from '../services/storage';
+import {
+  adaptContactContent,
+  type ContactContent,
+  type ContactSocialLink,
+  type LocalizedText,
+} from '@/entities/ContactContent';
+import { apiSlice } from '@/shared/api';
 
 /** The two localized-string tables (ContactRowForm caps live on these only). */
 export type ContactTextTableRow = 'texts' | 'formTexts';
@@ -42,50 +40,20 @@ export const contactTableField = (table: ContactTableRow): 'texts' | 'formTexts'
 
 const contactContentSlice = createSlice({
   name: 'contactContent',
-  // Placeholder for RTK's typing; the real first state comes from the
-  // hydration wrapper below.
-  initialState: createContactSeed(),
+  initialState: null as ContactContent | null,
   reducers: {
-    updateContactContent(_state, action: PayloadAction<ContactContent>) {
+    setDocument(_state, action: PayloadAction<ContactContent | null>) {
       return action.payload;
     },
-    upsertContactTableRow(
-      state,
-      action: PayloadAction<{ table: ContactTableRow; key: string; value: ContactTableValue }>
-    ) {
-      const { table, key, value } = action.payload;
-      // The caller always sends the value shape matching its table (the
-      // form owns that typing) — the union write needs one widening cast.
-      const field = contactTableField(table);
-      (state[field] as Record<string, ContactTableValue>)[key] = value;
-    },
-    removeContactTableRow(state, action: PayloadAction<{ table: ContactTableRow; key: string }>) {
-      const { table, key } = action.payload;
-      // Reflect: `delete state[table][key]` is a TS2790 error (operand
-      // must be optional) on the non-undefined index signature.
-      Reflect.deleteProperty(state[contactTableField(table)], key);
-    },
-    resetContactTable(state, action: PayloadAction<{ table: ContactTableRow }>) {
-      const seed = createContactSeed();
-      // Per-branch write: TS cannot correlate a union-key indexed write.
-      if (action.payload.table === 'texts') {
-        state.texts = seed.texts;
-      } else if (action.payload.table === 'formTexts') {
-        state.formTexts = seed.formTexts;
-      } else {
-        state.socialLinks = seed.socialLinks;
-      }
-    },
+  },
+  extraReducers: (builder) => {
+    builder.addMatcher(apiSlice.endpoints.getContactContent.matchFulfilled, (_state, action) =>
+      adaptContactContent(action.payload)
+    );
   },
 });
 
-export const {
-  updateContactContent,
-  upsertContactTableRow,
-  removeContactTableRow,
-  resetContactTable,
-} = contactContentSlice.actions;
+export const { setDocument } = contactContentSlice.actions;
 
-/** Store → stored document → seed: every unreadable state lands on the seed (§7). */
-export const contactContentReducer: typeof contactContentSlice.reducer = (state, action) =>
-  contactContentSlice.reducer(state ?? readContactContent() ?? createContactSeed(), action);
+export const contactContentReducer: typeof contactContentSlice.reducer =
+  contactContentSlice.reducer;

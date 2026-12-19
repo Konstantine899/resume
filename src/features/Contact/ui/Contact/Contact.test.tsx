@@ -94,4 +94,26 @@ describe('Contact: social links integration', () => {
     // showExternalIcon={false} — the social links already ship their own icons
     expect(screen.queryAllByLabelText('Opens in new tab')).toHaveLength(0);
   });
+
+  it('renders a null content document without the legacy seed or links', () => {
+    render(
+      <Provider
+        store={configureStore({
+          reducer: storeReducers,
+          middleware: (g) => g().concat(apiSlice.middleware),
+        })}
+      >
+        <Contact content={null} status="fulfilled" />
+      </Provider>
+    );
+
+    expect(screen.getByLabelText('nameField')).toHaveValue('');
+    expect(screen.getByLabelText('email')).toHaveValue('');
+    expect(screen.getByTestId('textarea')).toHaveValue('');
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.queryByText(CONTACT_EMAIL)).not.toBeInTheDocument();
+    for (const link of SOCIAL_LINKS) {
+      expect(screen.queryByText(link.name)).not.toBeInTheDocument();
+    }
+  });
 });

@@ -2,14 +2,16 @@
 // ContactContent seed — THE source of defaults (plan Contact CRUD §5, R-8)
 // ============================================
 //
+// Test/Storybook fixture only (E2 §4.5): production paths read the
+// server-backed slice and never fall back to this seed.
+//
 // Every default comes from its live source: `email` from the entity
 // constant, en copy from the SAME locale JSON the vitrina's t() reads, ru
 // copy from the static SEED_RU_TEXTS — the ru LOCALE BUNDLE is lazy (see
-// shared/lib/i18n/config/i18n.ts), so the seed cannot await it, yet a store
-// init must carry real ru copy for every visitor. Drift is impossible:
+// shared/lib/i18n/config/i18n.ts), so the seed cannot await it, yet a
+// fixture must carry real ru copy for every visitor. Drift is impossible:
 // locales-parity.test.ts pins every RU seed text to its ru.json value and
-// seed.test.ts asserts this function against ru.json. `resetToDefaults`
-// always returns this.
+// seed.test.ts asserts this function against ru.json.
 
 import type { ContactContent } from '@/entities/ContactContent';
 import { CONTACT_EMAIL } from '@/entities/ContactContent';

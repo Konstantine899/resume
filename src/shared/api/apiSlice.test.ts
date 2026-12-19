@@ -582,7 +582,7 @@ describe('apiSlice endpoint wiring', () => {
   it('PATCHes preferences through both aliases and POSTs contact messages', async () => {
     const user = { id: '1', email: 'a@b.c', role: 'admin' };
     const { fetchMock, requests, bodies } = captureFetch((request) =>
-      new URL(request.url).pathname === '/contact/messages'
+      new URL(request.url).pathname === '/public/contact/messages'
         ? jsonResponse({ id: 'msg-1' })
         : jsonResponse(user)
     );
@@ -611,7 +611,7 @@ describe('apiSlice endpoint wiring', () => {
     expect(JSON.parse(bodies[0] as string)).toEqual({ theme: 'dark' });
     expect(new URL(alias.url).pathname).toBe('/users/me/preferences');
     expect(alias.method).toBe('PATCH');
-    expect(new URL(message.url).pathname).toBe('/contact/messages');
+    expect(new URL(message.url).pathname).toBe('/public/contact/messages');
     expect(message.method).toBe('POST');
   });
 });
