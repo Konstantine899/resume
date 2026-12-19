@@ -82,8 +82,9 @@ export const HomePage: React.FC = () => {
       })
     );
   }, [dispatch]);
-  // Skills CRUD WU-4 (Design C): pages reads the adminSkills slice; the
-  // Skills vitrina falls back to the entity seed without a Provider.
+  // Server-backed (E2 §4.3): pages reads the adminSkills slice populated by
+  // `getSkills`; `Skills` falls back to the entity seed only when `content`
+  // is omitted (bare/Storybook consumers).
   const skillsContent = useSelector(selectSkillsData);
   // E2 §4.4: the getJobs endpoint query state drives skeleton/hide rules.
   const jobsContent = useSelector(selectSortedJobs);
@@ -120,7 +121,7 @@ export const HomePage: React.FC = () => {
             anchors and render order are one list, not two). */}
         <main id="main-content" className={styles.mainContent}>
           <About content={aboutContent} technologies={technologies} />
-          <Skills content={skillsContent} technologyCatalog={technologies} />
+          <Skills content={skillsContent} />
           <MyWork
             content={allProjects}
             status={toMyWorkStatus(projectsQuery.status)}

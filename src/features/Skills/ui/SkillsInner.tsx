@@ -22,12 +22,12 @@ export const SkillsInner: React.FC<SkillsFeatureProps> = ({
   className = '',
   'data-testid': testId = 'skills',
   content,
-  technologyCatalog,
 }) => {
   const { t } = useLanguage();
   const { addToast } = useToast();
-  // Design C: store data wins when provided (HomePage wires selectSkillsData);
-  // bare consumers fall back to the entity seed — no react-redux in this slice.
+  // Strict fallback: only an omitted `content` (bare consumers, Storybook)
+  // uses the entity seed. An explicit `[]` from the store renders the empty
+  // state. No react-redux in this slice (R-5 hook-free).
   const data = content ?? SKILLS_DATA;
 
   // The `developer.ts` snippet moved here from Hero (P9). `SkillsCode` and
@@ -42,8 +42,8 @@ export const SkillsInner: React.FC<SkillsFeatureProps> = ({
     });
   };
 
-  // Empty state handling
-  if (!data || data.length === 0) {
+  // Empty state handling (`[]` is a real empty result, not a seed fallback).
+  if (data.length === 0) {
     return (
       <Section
         size="xl"
@@ -92,7 +92,7 @@ export const SkillsInner: React.FC<SkillsFeatureProps> = ({
           <CardGrid columns={2} gap="md" role="list" className={styles.categoriesList}>
             {data.map((categoryData, index) => (
               <AnimatedSection key={categoryData.category} animation="fadeIn" delay={index * 30}>
-                <SkillItem categoryData={categoryData} technologyCatalog={technologyCatalog} delay={index * 30} />
+                <SkillItem categoryData={categoryData} delay={index * 30} />
               </AnimatedSection>
             ))}
           </CardGrid>

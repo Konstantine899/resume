@@ -4,7 +4,6 @@ import { render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { Provider } from 'react-redux';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SKILLS_DATA } from '@/entities/Skill';
 import { PROJECTS } from '@/entities/Project';
 import { About } from '@/features/About';
 import { Contact } from '@/features/Contact';
@@ -14,12 +13,16 @@ import {
   persistContactContent,
   removeContactContent,
 } from '@/features/AdminContact';
-import { persistSkills, removeSkills } from '@/features/AdminSkills';
 import { MyWork } from '@/features/MyWork';
 import { Skills } from '@/features/Skills';
 import { WorkHistory } from '@/features/WorkHistory';
 import { apiSlice, PUBLIC_QUERY_SUBSCRIPTION_OPTIONS } from '@/shared/api';
-import type { PublicJobDto, PublicProjectDto, PublicTechnologyDto } from '@/shared/api';
+import type {
+  PublicJobDto,
+  PublicProjectDto,
+  PublicSkillCategoryDto,
+  PublicTechnologyDto,
+} from '@/shared/api';
 import { storeReducers } from '@/storeReducers';
 import { HomePage } from './HomePage';
 import styles from './HomePage.module.scss';
@@ -155,6 +158,47 @@ const seedTechnologies = (store: HomeStore, technologies: PublicTechnologyDto[])
   });
 };
 
+// Seed the adminSkills read model through the same fulfilled action the real
+// getSkills query produces (E2 §4.3).
+const seedSkills = (store: HomeStore, skills: PublicSkillCategoryDto[]) => {
+  store.dispatch({
+    type: 'api/executeQuery/fulfilled',
+    payload: skills,
+    meta: {
+      arg: {
+        endpointName: 'getSkills',
+        originalArgs: undefined,
+        queryCacheKey: 'getSkills(undefined)',
+        type: 'query',
+      },
+      requestId: 'home-page-skills-test',
+      requestStatus: 'fulfilled',
+      fulfilledTimeStamp: Date.now(),
+    },
+  });
+};
+
+const seedSkillsRejected = (store: HomeStore) => {
+  store.dispatch({
+    type: 'api/executeQuery/rejected',
+    error: { message: 'network error' },
+    meta: {
+      arg: {
+        endpointName: 'getSkills',
+        originalArgs: undefined,
+        queryCacheKey: 'getSkills(undefined)',
+        type: 'query',
+      },
+      requestId: 'home-page-skills-rejected',
+      requestStatus: 'rejected',
+      rejectedWithValue: false,
+      requestState: 'complete',
+      aborted: false,
+      condition: false,
+    },
+  });
+};
+
 // HomePage reads the redux store (About/Contact/Projects/Skills/Jobs/
 // Technologies) — every render needs a real store with the root reducers.
 const renderHome = (
@@ -165,12 +209,16 @@ const renderHome = (
     jobs?: PublicJobDto[];
     jobsStatus?: string;
     technologies?: PublicTechnologyDto[];
+    skills?: PublicSkillCategoryDto[];
+    skillsRejected?: boolean;
   } = {}
 ) => {
   const store = createHomeStore();
   if (options.projects) seedProjects(store, options.projects);
   if (options.jobs) seedJobs(store, options.jobs);
   if (options.technologies) seedTechnologies(store, options.technologies);
+  if (options.skills) seedSkills(store, options.skills);
+  if (options.skillsRejected) seedSkillsRejected(store);
   apiMocks.projectsQueryState.status = options.status ?? 'uninitialized';
   apiMocks.jobsQueryState.status = options.jobsStatus ?? 'uninitialized';
   return render(<Provider store={store}>{ui}</Provider>);
@@ -358,43 +406,66 @@ describe('HomePage: MyWork content wiring (WU-3)', () => {
   });
 });
 
-// Skills CRUD WU-4 (plan_skills_crud §12 WU-4): Design C — pages/Home reads
-// the adminSkills slice and hands it to the vitrina as `content`; the vitrina
-// itself keeps no react-redux import (R-5 hook-free guard).
-describe('HomePage: Skills content wiring (WU-4)', () => {
+// Skills CRUD (E2 §4.3): Design C — pages/Home reads the server-backed
+// adminSkills slice and hands it to the vitrina as `content`; the vitrina
+// itself keeps no react-redux import (R-5 hook-free guard). The seed fallback
+// lives ONLY inside `Skills` when `content` is omitted — never in HomePage.
+describe('HomePage: Skills content wiring (E2 §4.3)', () => {
   afterEach(() => {
-    removeSkills();
     vi.clearAllMocks();
   });
 
-  it('passes the persisted Skills data from the store into Skills', () => {
-    persistSkills([
-      {
-        category: 'frontend',
-        categoryName: 'WU4 Frontend',
-        technologies: [{ name: 'React', iconSvg: '/icons/react.svg' }],
-      },
-    ]);
-    vi.mocked(Skills).mockClear(); // drop calls from the tests above
+  const SKILL_DTOS: PublicSkillCategoryDto[] = [
+    {
+      category: 'frontend',
+      categoryName: 'Server Frontend',
+      technologies: [{ name: 'React', iconSvg: 'https://cdn.example/react.svg' }],
+    },
+  ];
 
-    renderHome(<HomePage />);
+  it('passes the getSkills DTOs from the store into Skills', () => {
+    vi.mocked(Skills).mockClear();
+
+    renderHome(<HomePage />, { skills: SKILL_DTOS });
 
     const calls = vi.mocked(Skills).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
-    expect(calls[0]?.[0]?.content?.[0]?.categoryName).toBe('WU4 Frontend');
+    const props = calls[calls.length - 1]?.[0];
+    expect(props?.content?.[0]?.categoryName).toBe('Server Frontend');
+    expect(props?.content?.[0]?.technologies?.[0]).toEqual({
+      name: 'React',
+      iconSvg: 'https://cdn.example/react.svg',
+    });
   });
 
-  it('falls back to the seed when localStorage is empty', () => {
-    removeSkills();
+  it('passes an empty collection through as [] (empty state, NOT seed)', () => {
+    vi.mocked(Skills).mockClear();
+
+    renderHome(<HomePage />, { skills: [] });
+
+    const calls = vi.mocked(Skills).mock.calls;
+    const props = calls[calls.length - 1]?.[0];
+    expect(props?.content).toEqual([]);
+  });
+
+  it('passes [] when no getSkills data has arrived (no seed fallback)', () => {
     vi.mocked(Skills).mockClear();
 
     renderHome(<HomePage />);
 
     const calls = vi.mocked(Skills).mock.calls;
-    expect(calls.length).toBeGreaterThan(0);
-    const content = calls[0]?.[0]?.content;
-    expect(content?.length).toBeGreaterThan(0);
-    expect(content?.[0]?.categoryName).toBe(SKILLS_DATA[0]?.categoryName);
+    const props = calls[calls.length - 1]?.[0];
+    expect(props?.content).toEqual([]);
+  });
+
+  it('passes [] when getSkills is rejected (no seed fallback)', () => {
+    vi.mocked(Skills).mockClear();
+
+    renderHome(<HomePage />, { skillsRejected: true });
+
+    const calls = vi.mocked(Skills).mock.calls;
+    const props = calls[calls.length - 1]?.[0];
+    expect(props?.content).toEqual([]);
   });
 });
 

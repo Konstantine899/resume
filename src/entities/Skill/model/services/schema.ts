@@ -1,24 +1,15 @@
 // ============================================
-// Skill zod schemas (plan_skills_crud §6, §7)
+// Skill zod schemas (E2 §4.3 — server-backed skills)
 // ============================================
 //
-// Two schemas, one source of truth:
-// - `SkillCategoryDataSchema` / `TechnologySchema` — validate a document
-//   before it is persisted AND drive the admin form (react-hook-form
-//   zodResolver in WU-5).
-// - `SkillsEnvelopeSchema` — reads the localStorage envelope
-//   `{ v: 1, data }`; `v` is a migration guard, unknown versions fall
-//   back to the seed (§5). Only v1 ever had a producer (AD-3): the v2
-//   branch that `8702de1e` added never wrote a single record.
-//
-// Limits come straight from the plan's validation table (§7):
-// name 2–30; iconSvg non-empty (NOT an enum — legacy vite-URLs and key
-// names both live in the store, A3 passthrough); iconFilter ≤200 and must
-// contain `brightness(`/`invert(`. Every technology carries AT LEAST ONE
-// identifier — `techKey` (catalog link) or `name` (legacy) — so the shared
-// `keyOf` stays total (AD-7). Uniqueness: technology key inside a category
-// (row identity, AD-1) and category inside the envelope — zod `refine`.
-// Messages are NOT set here — the form maps failures to i18n keys.
+// Domain validation:
+// - technology record — name is required (server limit 1–48), iconSvg is
+//   required; read-only `iconFilter` is bounded (the adapter drops unsafe
+//   filter values before they reach a style);
+// - `SkillCategoryDataSchema` — categoryName 3–50, unique technology names
+//   inside a category.
+// Writes are validated/converted by the entity adapters (`toSkillTechnologyDto`)
+// against the server-writable icon contract.
 
 import { z } from 'zod';
 
@@ -37,51 +28,23 @@ export const SKILL_CATEGORY_VALUES = [
 
 const SkillCategorySchema = z.enum(SKILL_CATEGORY_VALUES);
 
-export const TechnologySchema = z
-  .object({
-    name: z.string().trim().min(2).max(30).optional(),
-    iconSvg: z.string().min(1).optional(),
-    invertInDark: z.boolean().optional(),
-    iconFilter: z
-      .string()
-      .max(200)
-      .refine((value) => value.includes('brightness(') || value.includes('invert('), {
-        message: 'iconFilter must contain brightness( or invert(',
-      })
-      .optional(),
-    techKey: z.string().trim().min(1).optional(),
-    invertInDarkOverride: z.boolean().optional(),
-  })
-  // AD-7: a record with neither identifier has no identity — `keyOf` would
-  // return '' and two such records would collide into one list row (D3).
-  .refine((tech) => Boolean(tech.techKey ?? tech.name), {
-    message: 'technology requires techKey or name',
-  });
+const technologySchema = z.object({
+  name: z.string().trim().min(1).max(48),
+  iconSvg: z.string().trim().min(1),
+  invertInDark: z.boolean().optional(),
+  iconFilter: z.string().trim().max(200).optional(),
+});
 
 export const SkillCategoryDataSchema = z
   .object({
     category: SkillCategorySchema,
     categoryName: z.string().trim().min(3).max(50),
-    technologies: z.array(TechnologySchema),
+    technologies: z.array(technologySchema),
   })
   .refine(
     (category) => new Set(category.technologies.map(keyOf)).size === category.technologies.length,
     { message: 'duplicate technology key inside category' }
   );
-
-/** The exact envelope persisted under `resume.skills` (§5). */
-export const SkillsEnvelopeSchema = z
-  .object({
-    v: z.literal(1),
-    data: z.array(SkillCategoryDataSchema),
-  })
-  .refine(
-    (envelope) =>
-      new Set(envelope.data.map((category) => category.category)).size === envelope.data.length,
-    { message: 'duplicate category inside envelope' }
-  );
-
-export type SkillsEnvelope = z.infer<typeof SkillsEnvelopeSchema>;
 
 // Compile-time guard: the schema's inferred output must stay assignable
 // to the FSD contract — a schema drift breaks the build, not the runtime.

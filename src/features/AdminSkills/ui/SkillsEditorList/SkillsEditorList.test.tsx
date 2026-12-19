@@ -21,57 +21,108 @@
 // assertions, `number` for pagination pages, and `name` (WU-6, OPEN-10)
 // so the confirm subtitle can prove it NAMES the entity.
 
-import { keyOf, type SkillCategory, SkillCategoryData } from '@/entities/Skill';
+import { type SkillCategory, type SkillCategoryData } from '@/entities/Skill';
+import type { SkillCategoryUpsertDto } from '@/shared/api';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SkillsEditorList } from './SkillsEditorList';
 
-const { persistSpy, deleteCategorySpy, deleteTechnologySpy, resetSpy, addToast, holder } =
-  vi.hoisted(() => ({
-    persistSpy: vi.fn((_data: unknown[]) => true),
-    deleteCategorySpy: vi.fn((payload: unknown) => ({
-      type: 'adminSkills/deleteSkillCategory',
-      payload,
-    })),
-    deleteTechnologySpy: vi.fn((payload: unknown) => ({
-      type: 'adminSkills/deleteTechnology',
-      payload,
-    })),
-    resetSpy: vi.fn(() => ({ type: 'adminSkills/resetToDefaults' })),
-    addToast: vi.fn(),
-    holder: {
-      state: {
-        adminSkills: [
-          {
-            category: 'frontend',
-            categoryName: 'Frontend',
-            technologies: [
-              { name: 'React', iconSvg: 'react' },
-              { name: 'TypeScript', iconSvg: 'typescript' },
-            ],
-          },
-          {
-            category: 'backend',
-            categoryName: 'Backend',
-            technologies: [{ name: 'Node.js', iconSvg: 'nodejs' }],
-          },
-        ] as SkillCategoryData[],
+const { requests, addToast, holder } = vi.hoisted(() => ({
+  requests: {
+    deleteCalls: [] as string[],
+    upsertCalls: [] as unknown[],
+    deleteError: null as unknown,
+    upsertError: null as unknown,
+  },
+  addToast: vi.fn(),
+  holder: {
+    state: {
+      adminSkills: [
+        {
+          category: 'frontend',
+          categoryName: 'Frontend',
+          technologies: [
+            { name: 'React', iconSvg: 'https://cdn.example/react.svg' },
+            { name: 'TypeScript', iconSvg: 'https://cdn.example/typescript.svg' },
+          ],
+        },
+        {
+          category: 'backend',
+          categoryName: 'Backend',
+          technologies: [{ name: 'Node.js', iconSvg: 'https://cdn.example/nodejs.svg' }],
+        },
+      ] as SkillCategoryData[],
+    },
+  },
+}));
+
+// Partial mock of the API slice: mutations resolve/reject through `.unwrap()`
+// and update the holder (the post-mutation refetch) on success.
+vi.mock('@/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api')>();
+
+  const okResult = (value: unknown) => {
+    const promise = Promise.resolve(value);
+    return Object.assign(promise, { unwrap: () => promise });
+  };
+
+  const errorResult = (error: unknown) => {
+    const promise = Promise.reject(error);
+    return Object.assign(promise, { unwrap: () => promise });
+  };
+
+  return {
+    ...actual,
+    apiSlice: {
+      ...actual.apiSlice,
+      endpoints: {
+        ...actual.apiSlice.endpoints,
+        deleteSkillCategory: {
+          ...actual.apiSlice.endpoints.deleteSkillCategory,
+          initiate: ((category: string) => {
+            requests.deleteCalls.push(category);
+            return () => {
+              if (requests.deleteError !== null) return errorResult(requests.deleteError);
+              holder.state.adminSkills = holder.state.adminSkills.filter(
+                (entry) => entry.category !== category
+              );
+              return okResult(undefined);
+            };
+          }) as unknown as typeof actual.apiSlice.endpoints.deleteSkillCategory.initiate,
+        },
+        upsertSkillCategory: {
+          ...actual.apiSlice.endpoints.upsertSkillCategory,
+          initiate: ((body: SkillCategoryUpsertDto) => {
+            requests.upsertCalls.push(body);
+            return () => {
+              if (requests.upsertError !== null) return errorResult(requests.upsertError);
+              holder.state.adminSkills = holder.state.adminSkills.map((entry) =>
+                entry.category === body.category ? (body as unknown as SkillCategoryData) : entry
+              );
+              return okResult(body);
+            };
+          }) as unknown as typeof actual.apiSlice.endpoints.upsertSkillCategory.initiate,
+        },
       },
     },
-  }));
+  };
+});
 
-vi.mock('../../model/services/storage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/services/storage')>()),
-  persistSkills: persistSpy,
-  removeSkills: vi.fn(),
-}));
-
-vi.mock('../../model/slices/skillsSlice', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/slices/skillsSlice')>()),
-  deleteSkillCategory: deleteCategorySpy,
-  deleteTechnology: deleteTechnologySpy,
-  resetToDefaults: resetSpy,
-}));
+/** RFC 7807 error carrying a real Response with x-request-id (log contract). */
+const problemError = (detail = 'Delete failed', status = 409, requestId = 'req-delete-1') => ({
+  status,
+  data: {
+    title: 'Delete failed',
+    detail,
+    status,
+  },
+  meta: {
+    response: new Response(null, {
+      status,
+      headers: { 'x-request-id': requestId },
+    }),
+  },
+});
 
 // Deterministic labels: t(key) => key — assertions target raw i18n keys.
 // Known options render as `${key}:${values}` (name, count, number), so a
@@ -97,38 +148,14 @@ vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
 }));
 
 // Store holder instead of StoreProvider: `features → app` is a banned FSD
-// hop. Dispatch simulates the delete/reset reducers so §3's "record
-// disappears" is exercised against real state transitions.
+// hop. Dispatch executes the RTK Query thunk returned by the mocked initiate.
 vi.mock('react-redux', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-redux')>();
   return {
     ...actual,
     useSelector: (selector: (state: typeof holder.state) => unknown) => selector(holder.state),
-    useDispatch: () => (action: { type?: string; payload?: string | { categoryId?: string } }) => {
-      if (
-        action?.type === 'adminSkills/deleteSkillCategory' &&
-        typeof action.payload === 'string'
-      ) {
-        holder.state.adminSkills = holder.state.adminSkills.filter(
-          (entry) => entry.category !== action.payload
-        );
-      }
-      if (action?.type === 'adminSkills/deleteTechnology' && action.payload) {
-        const payload = action.payload as { categoryId: string; techKey: string };
-        holder.state.adminSkills = holder.state.adminSkills.map((entry) =>
-          entry.category === payload.categoryId
-            ? {
-                ...entry,
-                technologies: entry.technologies.filter((tech) => keyOf(tech) !== payload.techKey),
-              }
-            : entry
-        );
-      }
-      if (action?.type === 'adminSkills/resetToDefaults') {
-        holder.state.adminSkills = [];
-      }
-      return action;
-    },
+    useDispatch: () => (action: unknown) =>
+      typeof action === 'function' ? (action as () => unknown)() : action,
   };
 });
 
@@ -137,14 +164,14 @@ const SEED: SkillCategoryData[] = [
     category: 'frontend',
     categoryName: 'Frontend',
     technologies: [
-      { name: 'React', iconSvg: 'react' },
-      { name: 'TypeScript', iconSvg: 'typescript' },
+      { name: 'React', iconSvg: 'https://cdn.example/react.svg' },
+      { name: 'TypeScript', iconSvg: 'https://cdn.example/typescript.svg' },
     ],
   },
   {
     category: 'backend',
     categoryName: 'Backend',
-    technologies: [{ name: 'Node.js', iconSvg: 'nodejs' }],
+    technologies: [{ name: 'Node.js', iconSvg: 'https://cdn.example/nodejs.svg' }],
   },
 ];
 
@@ -171,7 +198,9 @@ const renderList = (
       .getAllByRole('button', { name: /skillsExpandCategory/ })
       .forEach((control) => fireEvent.click(control));
   }
-  return { ...utils, ...merged };
+  const rerenderList = (nextProps: Partial<React.ComponentProps<typeof SkillsEditorList>> = {}) =>
+    utils.rerender(<SkillsEditorList {...merged} {...nextProps} />);
+  return { ...utils, ...merged, rerenderList };
 };
 
 /** Buttons of one technology row (row actions, unchanged ids). */
@@ -188,7 +217,10 @@ const block = (categoryId: string) =>
 describe('SkillsEditorList', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    persistSpy.mockReturnValue(true);
+    requests.deleteCalls.length = 0;
+    requests.upsertCalls.length = 0;
+    requests.deleteError = null;
+    requests.upsertError = null;
     holder.state.adminSkills = SEED.map((entry) => ({
       ...entry,
       technologies: [...entry.technologies],
@@ -197,6 +229,7 @@ describe('SkillsEditorList', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('renders one block per category: h3 + plural badge + its own table (A6 cells)', () => {
@@ -294,14 +327,13 @@ describe('SkillsEditorList', () => {
       await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
     };
 
-    it('page header icon buttons (add category, reset) reveal their tooltip on hover', async () => {
+    it('page header icon button (add category) reveals its tooltip on hover', async () => {
       renderList();
 
       await expectHoverTooltip(
         screen.getByRole('button', { name: 'skillsAddCategory' }),
         'skillsAddCategory'
       );
-      await expectHoverTooltip(screen.getByRole('button', { name: 'skillsReset' }), 'skillsReset');
     });
 
     it('block header icon buttons (edit, add technology, delete) reveal their tooltip on hover', async () => {
@@ -345,11 +377,12 @@ describe('SkillsEditorList', () => {
   it('places every action per the placement map (section / block header / row column)', () => {
     renderList();
 
-    // Section header: «Добавить категорию» + reset live next to the list h2 —
-    // NOT inside a category block (OPEN-3 keeps «Добавить технологию» out of here).
+    // Section header: «Добавить категорию» lives next to the list h2 — no reset
+    // control on the server-backed list (E2 §4.3), NOT inside a category block
+    // (OPEN-3 keeps «Добавить технологию» out of here).
     const section = screen.getByTestId('skills-editor-list');
     expect(within(section).getAllByRole('button', { name: 'skillsAddCategory' })).toHaveLength(1);
-    expect(within(section).getByRole('button', { name: 'skillsReset' })).toBeInTheDocument();
+    expect(within(section).queryByRole('button', { name: 'skillsReset' })).toBeNull();
 
     // Block header (OPEN-3): exactly Edit category / Add technology / Delete category.
     // rev.3: icon buttons carry no text — the map pins their aria-labels.
@@ -365,16 +398,7 @@ describe('SkillsEditorList', () => {
     expect(rowButtons).toEqual(['skillsEditTechnology', 'skillsDelete']);
   });
 
-  it('deletes a technology through Modal confirm: persist BEFORE dispatch + toast', async () => {
-    const calls: string[] = [];
-    persistSpy.mockImplementation(() => {
-      calls.push('persist');
-      return true;
-    });
-    deleteTechnologySpy.mockImplementation((payload: unknown) => {
-      calls.push('dispatch');
-      return { type: 'adminSkills/deleteTechnology', payload };
-    });
+  it('deletes a technology through Modal confirm: full-category upsert + toast', async () => {
     const { onTechnologyDeleted } = renderList();
 
     // §6: kit Modal confirm, not window.confirm.
@@ -387,37 +411,99 @@ describe('SkillsEditorList', () => {
     await waitFor(() =>
       expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'skillsDeleted' }))
     );
-    expect(calls).toEqual(['persist', 'dispatch']);
-    expect(persistSpy).toHaveBeenCalledWith([
-      expect.objectContaining({
+    // The endpoint replaces the whole category document: only the surviving
+    // technology is written, with server-writable icon fields.
+    expect(requests.upsertCalls).toEqual([
+      {
         category: 'frontend',
-        technologies: [expect.objectContaining({ name: 'TypeScript' })],
-      }),
-      expect.objectContaining({ category: 'backend' }),
+        categoryName: 'Frontend',
+        technologies: [{ name: 'TypeScript', iconSvg: 'https://cdn.example/typescript.svg' }],
+      },
     ]);
+    expect(requests.deleteCalls).toEqual([]);
     await waitFor(() => expect(screen.queryByText('React')).not.toBeInTheDocument());
     expect(onTechnologyDeleted).toHaveBeenCalledWith('frontend', 'React');
   });
 
-  it('technology delete: persist failure keeps the row and shows skillsPersistError', async () => {
-    persistSpy.mockReturnValue(false);
-    renderList();
+  it('technology delete: mutation failure keeps the row/modal and logs x-request-id', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    requests.upsertError = problemError('Technology is in use', 409, 'req-tech-delete-1');
+    const { onTechnologyDeleted } = renderList();
 
     fireEvent.click(techActions('React').getByRole('button', { name: 'skillsDelete' }));
     const modal = await screen.findByRole('dialog');
     fireEvent.click(within(modal).getByRole('button', { name: 'skillsDelete' }));
 
-    await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'skillsPersistError', type: 'error' })
-      )
+    expect(await screen.findByTestId('skills-editor-delete-error')).toHaveTextContent(
+      'Delete failed: Technology is in use (409)'
     );
-    expect(deleteTechnologySpy).not.toHaveBeenCalled();
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'skillsDeleteError', type: 'error' })
+    );
+    expect(errorSpy).toHaveBeenCalledWith('[AdminSkills] technology delete failed', {
+      status: 409,
+      requestId: 'req-tech-delete-1',
+    });
+    expect(requests.upsertCalls).toHaveLength(1);
+    expect(requests.deleteCalls).toEqual([]);
     expect(screen.getByText('React')).toBeInTheDocument();
     // OPEN-9: the confirm modal stays OPEN for a retry (unified with the forms).
     const openDialog = screen.getByRole('dialog');
     expect(openDialog).toBeInTheDocument();
     expect(within(openDialog).getByRole('button', { name: 'skillsDelete' })).toBeEnabled();
+    expect(onTechnologyDeleted).not.toHaveBeenCalled();
+  });
+
+  it('stale technology delete: reports an error, sends no PUT and keeps the modal open', async () => {
+    const { onTechnologyDeleted, rerenderList } = renderList();
+
+    fireEvent.click(techActions('React').getByRole('button', { name: 'skillsDelete' }));
+    const modal = await screen.findByRole('dialog');
+
+    holder.state.adminSkills = holder.state.adminSkills.map((entry) =>
+      entry.category === 'frontend'
+        ? { ...entry, technologies: entry.technologies.filter((tech) => tech.name !== 'React') }
+        : entry
+    );
+    rerenderList();
+    fireEvent.click(within(modal).getByRole('button', { name: 'skillsDelete' }));
+
+    expect(await screen.findByTestId('skills-editor-delete-error')).toHaveTextContent(
+      'skillsDeleteError'
+    );
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'skillsDeleteError', type: 'error' })
+    );
+    expect(requests.upsertCalls).toEqual([]);
+    expect(onTechnologyDeleted).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('technology delete names a preserved technology with an unwritable icon and sends no PUT', async () => {
+    holder.state.adminSkills = holder.state.adminSkills.map((entry) =>
+      entry.category === 'frontend'
+        ? {
+            ...entry,
+            technologies: [
+              ...entry.technologies,
+              { name: 'Legacy', iconSvg: '/assets/legacy-Ab12cd34.svg' },
+            ],
+          }
+        : entry
+    );
+    const { onTechnologyDeleted } = renderList();
+
+    fireEvent.click(techActions('React').getByRole('button', { name: 'skillsDelete' }));
+    const modal = await screen.findByRole('dialog');
+    fireEvent.click(within(modal).getByRole('button', { name: 'skillsDelete' }));
+
+    expect(await screen.findByTestId('skills-editor-delete-error')).toHaveTextContent('Legacy');
+    expect(screen.getByTestId('skills-editor-delete-error')).toHaveTextContent(
+      'skillsErrIconWritable'
+    );
+    expect(requests.upsertCalls).toEqual([]);
+    expect(onTechnologyDeleted).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('deletes a whole category through Modal confirm and notifies the page', async () => {
@@ -433,12 +519,37 @@ describe('SkillsEditorList', () => {
     await waitFor(() =>
       expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'skillsDeleted' }))
     );
-    expect(persistSpy).toHaveBeenCalledWith([expect.objectContaining({ category: 'frontend' })]);
-    expect(deleteCategorySpy).toHaveBeenCalledWith('backend');
+    expect(requests.deleteCalls).toEqual(['backend']);
+    expect(requests.upsertCalls).toEqual([]);
     expect(onCategoryDeleted).toHaveBeenCalledWith('backend');
     // The whole BLOCK disappears with its record.
     await waitFor(() => expect(screen.queryByTestId('skills-category-block-backend')).toBeNull());
     expect(screen.queryByText('Backend')).not.toBeInTheDocument();
+  });
+
+  it('category delete failure keeps the block/modal open with an RFC 7807 message', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    requests.deleteError = problemError('Category is locked', 409, 'req-category-delete-1');
+    const { onCategoryDeleted } = renderList();
+
+    fireEvent.click(categoryActions('backend').getByRole('button', { name: 'skillsDelete' }));
+    const modal = await screen.findByRole('dialog');
+    fireEvent.click(within(modal).getByRole('button', { name: 'skillsDelete' }));
+
+    expect(await screen.findByTestId('skills-editor-delete-error')).toHaveTextContent(
+      'Delete failed: Category is locked (409)'
+    );
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'skillsDeleteError', type: 'error' })
+    );
+    expect(errorSpy).toHaveBeenCalledWith('[AdminSkills] category delete failed', {
+      status: 409,
+      requestId: 'req-category-delete-1',
+    });
+    expect(requests.deleteCalls).toEqual(['backend']);
+    expect(onCategoryDeleted).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('skills-category-block-backend')).toBeInTheDocument();
   });
 
   it('moves focus to «Отмена» after the destructive confirm opens (SPEC §6)', async () => {
@@ -462,25 +573,13 @@ describe('SkillsEditorList', () => {
     expect(within(modal).getByText('skillsConfirmDeleteCategory:Frontend')).toBeInTheDocument();
   });
 
-  it('reset restores defaults through Modal confirm (remove + dispatch)', async () => {
-    renderList();
-
-    fireEvent.click(screen.getByRole('button', { name: 'skillsReset' }));
-    const modal = await screen.findByRole('dialog');
-    fireEvent.click(within(modal).getByRole('button', { name: 'skillsReset' }));
-
-    await waitFor(() => expect(resetSpy).toHaveBeenCalled());
-    expect(persistSpy).not.toHaveBeenCalled(); // reset removes the key, it does not persist data
-    await waitFor(() => expect(screen.getByText('skillsListEmpty')).toBeInTheDocument());
-  });
-
   // ---- Pagination via kit DataTable (plan A5: controls never vanish) ----
 
   // Shared by the Pagination and Sorting pilots: seed N tech rows per category.
   const makeTechs = (prefix: string, count: number) =>
     Array.from({ length: count }, (_, index) => ({
       name: `${prefix}${index + 1}`,
-      iconSvg: 'react',
+      iconSvg: 'https://cdn.example/react.svg',
     }));
 
   const CATEGORIES: SkillCategory[] = ['frontend', 'backend'];

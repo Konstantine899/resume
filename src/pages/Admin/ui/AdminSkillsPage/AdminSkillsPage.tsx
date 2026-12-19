@@ -29,6 +29,7 @@ import {
   selectAllSkillsData,
 } from '@/features/AdminSkills';
 import type { SkillCategoryData } from '@/entities/Skill';
+import { keyOf } from '@/entities/Skill';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { ErrorBoundary } from '@/shared/ui/ErrorBoundary';
 import { Modal } from '@/shared/ui/Modal';
@@ -79,7 +80,7 @@ export const AdminSkillsPage: React.FC = () => {
     const categoryRecord = categories.find((entry) => entry.category === form.categoryId);
     if (categoryRecord) {
       const technology = form.techName
-        ? categoryRecord.technologies.find((tech) => tech.name === form.techName)
+        ? categoryRecord.technologies.find((tech) => keyOf(tech) === form.techName)
         : undefined;
       formElement = (
         <TechnologyForm

@@ -1,4 +1,4 @@
-// skills selectors (plan_skills_crud §12 WU-1).
+// skills selectors (E2 §4.3).
 
 import { createSelector } from '@reduxjs/toolkit';
 import type { SkillCategoryData } from '@/entities/Skill';
@@ -6,7 +6,7 @@ import type { AdminSkillsRootState } from '../types/types';
 
 /** Admin read path: EVERY category, empty ones included. */
 export const selectAllSkillsData = (state: AdminSkillsRootState): SkillCategoryData[] =>
-  state.adminSkills;
+  state.adminSkills ?? [];
 
 /**
  * Vitrina read path (A1/R-10): categories that still have technologies —

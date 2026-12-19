@@ -3,8 +3,7 @@ import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
 import { Heading } from '@/shared/ui/Heading';
 import { CardGrid } from '@/shared/ui/Card';
-import { resolveIconSvg, resolveSkillTechnology, type SkillCategoryData } from '@/entities/Skill';
-import type { Technology } from '@/entities/Technology';
+import { resolveIconSvg, type SkillCategoryData } from '@/entities/Skill';
 import styles from './SkillItem.module.scss';
 
 /** Empty 24×24 SVG: the tech NAME beside the icon already identifies it. */
@@ -29,8 +28,6 @@ const handleIconError = (event: React.SyntheticEvent<HTMLImageElement, Event>) =
 export interface SkillItemProps {
   /** Данные категории с технологиями */
   categoryData: SkillCategoryData;
-  /** Каталог технологий — live source of truth for resolved icon/name. */
-  technologyCatalog?: readonly Technology[];
   /** Задержка анимации в миллисекундах */
   delay?: number;
   /** Test ID для тестирования */
@@ -44,15 +41,15 @@ export interface SkillItemProps {
  */
 const SkillItemInner: React.FC<SkillItemProps> = ({
   categoryData,
-  technologyCatalog,
   delay = 0,
   'data-testid': testId = 'skill-item',
 }) => {
   const { t } = useLanguage();
   const { category, categoryName, technologies } = categoryData;
-  const resolvedTechnologies = technologies.map((tech) =>
-    resolveSkillTechnology(tech, technologyCatalog)
-  );
+  const resolvedTechnologies = technologies.map((tech) => ({
+    ...tech,
+    name: tech.name ?? '',
+  }));
 
   return (
     <div
@@ -73,16 +70,15 @@ const SkillItemInner: React.FC<SkillItemProps> = ({
       <CardGrid columns={4} gap="sm" role="list" className={styles.skillsGrid}>
         {resolvedTechnologies.map((tech, index) => (
           <div
-            key={tech.techKey ?? (tech.name || index)}
+            key={tech.name || index}
             className={styles.techItem}
             role="listitem"
             aria-label={tech.name || undefined}
           >
             <img
               src={resolveIconSvg(tech.iconSvg ?? '') ?? ICON_FALLBACK}
-              // `name` is a string after the resolver: a catalog-less record
-              // keeps its snapshot label, and the unreachable empty string
-              // renders a decorative icon (alt="") instead of a missing
+              // `name` is normalized to a string above: a record without a
+              // label renders a decorative icon (alt="") instead of a missing
               // attribute (axe image-alt, D6).
               alt={tech.name}
               className={classNames(styles.techIcon, tech.invertInDark && styles.invertInDark)}

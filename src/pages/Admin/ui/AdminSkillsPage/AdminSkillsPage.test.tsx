@@ -1,13 +1,15 @@
 // ============================================
-// AdminSkillsPage — page-level modal criteria (WU-8, plan rev.3)
+// AdminSkillsPage — page-level modal criteria (E2 §4.3 server-backed)
 // ============================================
 //
 // The PAGE owns the form modal (A7 Save closes, A8 Cancel/ESC/overlay,
 // A12 one open modal at a time); SkillsEditorList.test.tsx owns the
 // confirm modal's internals (OPEN-4/9/10). This file wires the REAL
-// storeReducers — the skills slice hydrates the seed on its first
-// reducer call (state ?? readSkills() ?? skillsSeed()) — and mocks only
-// storage (persist control), i18n (identity) and toasts.
+// storeReducers and seeds the server-backed read models through the same
+// `getSkills` / `technologies` actions the real app produces, then mocks
+// the skills mutations so page flows stay offline. On success the mock
+// mirrors the tag-invalidation refetch by dispatching a fresh fulfilled
+// `getSkills` action.
 //
 // A12 note: jsdom ignores the modal overlay, so «one modal at a time» is
 // structural here — a single `form` state renders ONE dialog, and in a
@@ -18,21 +20,116 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SkillCategoryData } from '@/entities/Skill';
-import { seedTechnologies, setAll } from '@/entities/Technology';
+import { TECHNOLOGIES_SEED, seedTechnologies, setAll } from '@/entities/Technology';
+import type { PublicSkillCategoryDto, SkillCategoryUpsertDto } from '@/shared/api';
 import { renderAdminPage } from '@/shared/tests';
 import { storeReducers } from '@/storeReducers';
 import { AdminSkillsPage } from './AdminSkillsPage';
 
-const { persistSpy, addToast } = vi.hoisted(() => ({
-  persistSpy: vi.fn((_data: unknown[]) => true),
+const REACT_ICON = 'https://cdn.example/react.svg';
+const NODEJS_ICON = TECHNOLOGIES_SEED.find((tech) => tech.key === 'nodejs')?.url as string;
+
+const { requests, addToast, holder } = vi.hoisted(() => ({
+  requests: {
+    upsertCalls: [] as unknown[],
+    deleteCalls: [] as string[],
+    upsertError: null as unknown,
+    deleteError: null as unknown,
+  },
   addToast: vi.fn(),
+  // Live domain snapshot the mutation mock updates so the post-mutation
+  // `getSkills` fulfilled action re-seeds the store with fresh records.
+  holder: {
+    skills: [] as SkillCategoryData[],
+  },
 }));
 
-vi.mock('@/features/AdminSkills/model/services/storage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/AdminSkills/model/services/storage')>()),
-  persistSkills: persistSpy,
-  removeSkills: vi.fn(),
-}));
+/** Seed the adminSkills read model through the real `getSkills` fulfilled action. */
+const seedSkillsAction = (categories: SkillCategoryData[]) => ({
+  type: 'api/executeQuery/fulfilled',
+  payload: categories as unknown as PublicSkillCategoryDto[],
+  meta: {
+    arg: {
+      endpointName: 'getSkills',
+      originalArgs: undefined,
+      queryCacheKey: 'getSkills(undefined)',
+      type: 'query',
+    },
+    requestId: 'admin-skills-page-test',
+    requestStatus: 'fulfilled',
+    fulfilledTimeStamp: Date.now(),
+  },
+});
+
+// Partial mock of the API slice: mutations resolve/reject through `.unwrap()`
+// and mirror the post-mutation tag-invalidation refetch on success.
+vi.mock('@/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api')>();
+
+  const okResult = (value: unknown) => {
+    const promise = Promise.resolve(value);
+    return Object.assign(promise, { unwrap: () => promise });
+  };
+
+  const errorResult = (error: unknown) => {
+    const promise = Promise.reject(error);
+    return Object.assign(promise, { unwrap: () => promise });
+  };
+
+  return {
+    ...actual,
+    apiSlice: {
+      ...actual.apiSlice,
+      endpoints: {
+        ...actual.apiSlice.endpoints,
+        upsertSkillCategory: {
+          ...actual.apiSlice.endpoints.upsertSkillCategory,
+          initiate: ((body: SkillCategoryUpsertDto) => {
+            requests.upsertCalls.push(body);
+            return (dispatch: (action: unknown) => unknown) => {
+              if (requests.upsertError !== null) return errorResult(requests.upsertError);
+              const next = body as unknown as SkillCategoryData;
+              const exists = holder.skills.some((entry) => entry.category === body.category);
+              holder.skills = exists
+                ? holder.skills.map((entry) => (entry.category === body.category ? next : entry))
+                : [...holder.skills, next];
+              dispatch(seedSkillsAction(holder.skills));
+              return okResult(body);
+            };
+          }) as unknown as typeof actual.apiSlice.endpoints.upsertSkillCategory.initiate,
+        },
+        deleteSkillCategory: {
+          ...actual.apiSlice.endpoints.deleteSkillCategory,
+          initiate: ((category: string) => {
+            requests.deleteCalls.push(category);
+            return (dispatch: (action: unknown) => unknown) => {
+              if (requests.deleteError !== null) return errorResult(requests.deleteError);
+              holder.skills = holder.skills.filter((entry) => entry.category !== category);
+              dispatch(seedSkillsAction(holder.skills));
+              return okResult(undefined);
+            };
+          }) as unknown as typeof actual.apiSlice.endpoints.deleteSkillCategory.initiate,
+        },
+      },
+    },
+  };
+});
+
+/** RFC 7807 error carrying a real Response with x-request-id (log contract). */
+const problemError = (detail = 'Save failed', status = 409, requestId = 'req-save-1') => ({
+  status,
+  data: {
+    title: 'Save failed',
+    detail,
+    status,
+  },
+  meta: {
+    response: new Response(null, {
+      status,
+      headers: { 'x-request-id': requestId },
+    }),
+  },
+});
 
 // Identity t(): raw keys in assertions; known options render as
 // `${key}:${values}` (confirm copy proves it names the entity).
@@ -56,11 +153,35 @@ vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
   useToast: () => ({ addToast, removeToast: vi.fn() }),
 }));
 
-const renderPage = () => {
+const SEED_SKILLS: SkillCategoryData[] = [
+  {
+    category: 'frontend',
+    categoryName: 'Frontend',
+    technologies: [{ name: 'React', iconSvg: REACT_ICON }],
+  },
+  {
+    category: 'backend',
+    categoryName: 'Backend',
+    technologies: [{ name: 'Node.js', iconSvg: 'https://cdn.example/nodejs.svg' }],
+  },
+];
+
+const cloneSkills = (categories: SkillCategoryData[]): SkillCategoryData[] =>
+  categories.map((entry) => ({
+    ...entry,
+    technologies: entry.technologies.map((tech) => ({ ...tech })),
+  }));
+
+const createTestStore = () => configureStore({ reducer: storeReducers });
+type Store = ReturnType<typeof createTestStore>;
+
+const renderPage = (options: { skills?: SkillCategoryData[] } = {}) => {
+  const store = createTestStore();
   // E2 §4.1: Technologies is a server-backed read model whose slice starts
   // empty; seed the catalog the technology form's Select reads.
-  const store = configureStore({ reducer: storeReducers });
   store.dispatch(setAll(seedTechnologies()));
+  holder.skills = cloneSkills(options.skills ?? SEED_SKILLS);
+  store.dispatch(seedSkillsAction(holder.skills));
   const renderedStore = renderAdminPage(<AdminSkillsPage />, { store });
   // Owner directive 2026-10-13: cards are COLLAPSED by default — this
   // page suite exercises forms/rows, so expand every block first.
@@ -70,8 +191,7 @@ const renderPage = () => {
   return renderedStore;
 };
 
-const categoriesOf = (store: ReturnType<typeof renderPage>): SkillCategoryData[] =>
-  store.getState().adminSkills;
+const categoriesOf = (store: Store): SkillCategoryData[] => store.getState().adminSkills;
 
 const openDialog = async () => screen.findByRole('dialog');
 
@@ -89,12 +209,18 @@ const fillCategoryName = (name: string) => {
 describe('AdminSkillsPage (modal criteria)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    persistSpy.mockReturnValue(true);
+    requests.upsertCalls.length = 0;
+    requests.deleteCalls.length = 0;
+    requests.upsertError = null;
+    requests.deleteError = null;
+    holder.skills = [];
+    addToast.mockClear();
     localStorage.clear();
   });
 
   afterEach(() => {
     vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('«Добавить категорию» opens ONE create modal with the category form', async () => {
@@ -127,7 +253,7 @@ describe('AdminSkillsPage (modal criteria)', () => {
     expect(within(modal).getByTestId('technology-form')).toBeInTheDocument();
   });
 
-  it('edit technology: prefilled modal; Save relinks the row (key change)', async () => {
+  it('edit technology: prefilled from the catalog; Save upserts the category by derived name', async () => {
     const store = renderPage();
 
     fireEvent.click(
@@ -140,11 +266,10 @@ describe('AdminSkillsPage (modal criteria)', () => {
     expect(
       within(modal).getByRole('heading', { level: 2, name: 'skillsEditTechnology' })
     ).toBeInTheDocument();
-    // Seed data has no link (legacy, AD-8): the Select starts empty and
-    // the legacy hint explains the situation.
+    // The persisted display name maps back to the catalog entry (no legacy link).
     const techSelect = within(modal).getByLabelText('skillsSelectTechnology');
-    expect(techSelect).toHaveValue('');
-    expect(within(modal).getByTestId('skills-tech-legacy-hint')).toBeInTheDocument();
+    expect(techSelect).toHaveValue('react');
+    expect(within(modal).queryByTestId('skills-tech-legacy-hint')).toBeNull();
 
     fireEvent.change(techSelect, { target: { value: 'nodejs' } });
     fireEvent.click(within(modal).getByRole('button', { name: 'skillsSave' }));
@@ -154,20 +279,34 @@ describe('AdminSkillsPage (modal criteria)', () => {
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
+    expect(requests.upsertCalls).toEqual([
+      {
+        category: 'frontend',
+        categoryName: 'Frontend',
+        technologies: [{ name: 'Node.js', iconSvg: NODEJS_ICON, invertInDark: false }],
+      },
+    ]);
+    const writtenTech = ((requests.upsertCalls[0] as SkillCategoryUpsertDto).technologies ?? [])[0];
+    expect(writtenTech).not.toHaveProperty('techKey');
+    expect(writtenTech).not.toHaveProperty('invertInDarkOverride');
+    expect(writtenTech).not.toHaveProperty('iconFilter');
+
     const frontend = categoriesOf(store).find((entry) => entry.category === 'frontend');
-    const keys = frontend?.technologies.map((t) => t.techKey ?? t.name) ?? [];
-    expect(keys).toContain('nodejs');
-    expect(keys).not.toContain('react');
-    // The relinked row is rendered under its new identity.
-    expect(screen.getByTestId('skill-tech-row-nodejs')).toBeInTheDocument();
-    expect(screen.queryByTestId('skill-tech-row-React')).not.toBeInTheDocument();
+    const names = frontend?.technologies.map((tech) => tech.name) ?? [];
+    expect(names).toContain('Node.js');
+    expect(names).not.toContain('React');
+    // The replaced row is rendered under its new identity inside the frontend
+    // category block (Node.js also exists in backend, so scope to frontend).
+    const frontendBlock = screen.getByTestId('skills-category-block-frontend');
+    expect(within(frontendBlock).getByTestId('skill-tech-row-Node.js')).toBeInTheDocument();
+    expect(within(frontendBlock).queryByTestId('skill-tech-row-React')).not.toBeInTheDocument();
   });
 
-  it('valid create Save: persist → dispatch → toast skillsSaved → modal closes (A7)', async () => {
+  it('valid create Save: mutation → refetch → toast skillsSaved → modal closes (A7)', async () => {
     const store = renderPage();
 
     const modal = await openCategoryCreate();
-    // 'methodologies' is the one category free of the six seeded ones.
+    // 'methodologies' is the one category free of the two seeded ones.
     fireEvent.change(within(modal).getByLabelText('skillsCategoryType'), {
       target: { value: 'methodologies' },
     });
@@ -179,14 +318,13 @@ describe('AdminSkillsPage (modal criteria)', () => {
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    // persist BEFORE dispatch — the persisted array carries the new record.
-    expect(persistSpy).toHaveBeenCalledWith(
-      expect.arrayContaining([expect.objectContaining({ category: 'methodologies' })])
-    );
+    expect(requests.upsertCalls).toEqual([
+      { category: 'methodologies', categoryName: 'Method Library', technologies: [] },
+    ]);
     expect(categoriesOf(store).some((entry) => entry.category === 'methodologies')).toBe(true);
   });
 
-  it('invalid Save: error visible, nothing persisted, modal stays open', async () => {
+  it('invalid Save: error visible, nothing mutated, modal stays open', async () => {
     const store = renderPage();
     const before = categoriesOf(store).length;
 
@@ -199,13 +337,14 @@ describe('AdminSkillsPage (modal criteria)', () => {
     fireEvent.click(within(modal).getByRole('button', { name: 'skillsSave' }));
 
     expect(await within(modal).findByRole('alert')).toHaveTextContent('skillsErrCategoryName');
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(requests.upsertCalls).toEqual([]);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(categoriesOf(store)).toHaveLength(before);
   });
 
-  it('storage error on Save: toast skillsPersistError, modal open, store unchanged', async () => {
-    persistSpy.mockReturnValue(false);
+  it('mutation failure on Save: RFC 7807 error, toast skillsSaveError, modal open, store unchanged', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    requests.upsertError = problemError('Save failed', 409, 'req-save-1');
     const store = renderPage();
     const before = categoriesOf(store).length;
 
@@ -216,12 +355,18 @@ describe('AdminSkillsPage (modal criteria)', () => {
     fillCategoryName('Method Library');
     fireEvent.click(within(modal).getByRole('button', { name: 'skillsSave' }));
 
-    await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'skillsPersistError', type: 'error' })
-      )
+    expect(await screen.findByTestId('skill-category-form-error')).toHaveTextContent(
+      'Save failed: Save failed (409)'
     );
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'skillsSaveError', type: 'error' })
+    );
+    expect(errorSpy).toHaveBeenCalledWith('[AdminSkills] category save failed', {
+      status: 409,
+      requestId: 'req-save-1',
+    });
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(requests.upsertCalls).toHaveLength(1);
     expect(categoriesOf(store)).toHaveLength(before);
   });
 
@@ -234,7 +379,7 @@ describe('AdminSkillsPage (modal criteria)', () => {
     fireEvent.click(within(modal).getByRole('button', { name: 'skillsCancel' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(requests.upsertCalls).toEqual([]);
     expect(addToast).not.toHaveBeenCalled();
     expect(categoriesOf(store)).toHaveLength(before);
   });
@@ -258,7 +403,7 @@ describe('AdminSkillsPage (modal criteria)', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('confirm names the entity, then deletes through the real store', async () => {
+  it('confirm names the entity, then deletes the technology through a full-category upsert', async () => {
     const store = renderPage();
 
     fireEvent.click(
@@ -280,8 +425,36 @@ describe('AdminSkillsPage (modal criteria)', () => {
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
+    expect(requests.upsertCalls).toEqual([
+      { category: 'frontend', categoryName: 'Frontend', technologies: [] },
+    ]);
+    expect(requests.deleteCalls).toEqual([]);
     const frontend = categoriesOf(store).find((entry) => entry.category === 'frontend');
     expect(frontend?.technologies.map((tech) => tech.name)).not.toContain('React');
     expect(screen.queryByTestId('skill-tech-row-React')).not.toBeInTheDocument();
+  });
+
+  it('deletes a whole category through the delete mutation and closes the modal', async () => {
+    const store = renderPage();
+
+    fireEvent.click(
+      within(screen.getByTestId('skill-category-actions-backend')).getByRole('button', {
+        name: 'skillsDelete',
+      })
+    );
+    const modal = await openDialog();
+
+    expect(within(modal).getByText('skillsConfirmDeleteCategory:Backend:1')).toBeInTheDocument();
+    fireEvent.click(within(modal).getByRole('button', { name: 'skillsDelete' }));
+
+    await waitFor(() =>
+      expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'skillsDeleted' }))
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    expect(requests.deleteCalls).toEqual(['backend']);
+    expect(requests.upsertCalls).toEqual([]);
+    expect(categoriesOf(store).some((entry) => entry.category === 'backend')).toBe(false);
+    expect(screen.queryByTestId('skills-category-block-backend')).not.toBeInTheDocument();
   });
 });

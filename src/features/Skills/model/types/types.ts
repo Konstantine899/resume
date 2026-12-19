@@ -4,7 +4,6 @@
  * живёт в `entities/Skill` (plan_skills_crud §1 — feature→feature запрещено).
  */
 import type { SkillCategoryData } from '@/entities/Skill';
-import type { Technology } from '@/entities/Technology';
 
 export interface SkillsFeatureProps {
   /** Дополнительный CSS класс */
@@ -12,14 +11,10 @@ export interface SkillsFeatureProps {
   /** Test ID для тестирования */
   'data-testid'?: string;
   /**
-   * Данные витрины из стора (Design C — plan_skills_crud §12 WU-4).
-   * Опциональный проп: без него (bare-тесты, Storybook) падает на seed
-   * `SKILLS_DATA` — react-redux в `features/Skills` ЗАПРЕЩЁН (R-5 hook-free).
+   * Данные витрины из стора (server-backed, E2 §4.3).
+   * Опциональный проп: только при `content === undefined` (bare-тесты,
+   * Storybook) витрина падает на seed `SKILLS_DATA`; явный `[]` показывает
+   * пустое состояние. react-redux в `features/Skills` ЗАПРЕЩЁН (R-5 hook-free).
    */
   content?: SkillCategoryData[];
-  /**
-   * Каталог технологий — live source of truth для render-time resolution.
-   * Опционально для bare consumers/tests.
-   */
-  technologyCatalog?: readonly Technology[];
 }

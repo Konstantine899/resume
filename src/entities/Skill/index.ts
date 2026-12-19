@@ -13,22 +13,20 @@
 // (a value, not a type — no silent-mix hazard).
 export type { SkillCategory, SkillCategoryData, SkillTechnology } from './model/types/types';
 export { SKILLS_DATA } from './model/constants';
-export {
-  SkillCategoryDataSchema,
-  SkillsEnvelopeSchema,
-  SKILL_CATEGORY_VALUES,
-  TechnologySchema,
-} from './model/services/schema';
-export type { SkillsEnvelope } from './model/services/schema';
+export { SkillCategoryDataSchema, SKILL_CATEGORY_VALUES } from './model/services/schema';
 export {
   adaptSkillCategories,
   adaptSkillCategory,
   adaptSkillTechnology,
   DEFAULT_SKILL_ICON,
+  findUnwritableSkillIcon,
+  isSafeIconFilter,
   normalizeSkillIconSvg,
   toSkillCategoryUpsertDto,
+  toSkillIconWriteValue,
   toSkillTechnologyDto,
 } from './lib/adapters';
+export type { LegacySkillTechnologyInput, UnwritableSkillIcon } from './lib/adapters';
 export { keyOf } from './lib/keyOf';
 export { resolveIconSvg } from './lib/resolveIconSvg';
 export { resolveSkillTechnology } from './lib/resolveSkillTechnology';

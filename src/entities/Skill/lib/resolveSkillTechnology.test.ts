@@ -2,97 +2,55 @@ import { describe, expect, it } from 'vitest';
 
 import { resolveSkillTechnology, type ResolvedSkillTechnology } from './resolveSkillTechnology';
 import type { SkillTechnology } from '../model/types/types';
-import type { Technology } from '../../Technology/model/types/types';
-
-const catalog: Technology[] = [
-  { key: 'react', url: 'https://cdn/react.svg', invertInDark: false },
-  { key: 'nodejs', url: 'https://cdn/node.svg', invertInDark: true },
-];
-
-const catalogFor = (tech: TechCatalogEntry) => tech;
-
-type TechCatalogEntry = { key: string; url: string; invertInDark?: boolean };
 
 describe('resolveSkillTechnology', () => {
-  it('returns the catalog url and slug as name (AD-6)', () => {
-    const record: SkillTechnology = { techKey: 'react', invertInDarkOverride: undefined };
-    const resolved = resolveSkillTechnology(
-      record,
-      catalog as unknown as readonly TechCatalogEntry[]
-    );
-    expect(resolved.iconSvg).toBe('https://cdn/react.svg');
-    expect(resolved.name).toBe('react');
-    expect(resolved.invertInDark).toBe(false);
-  });
-
-  // D5: catalog default beats a stale snapshot
-  it('catalog default beats the stale snapshot (D5)', () => {
+  it('normalizes a name-backed record without any catalog lookup', () => {
     const record: SkillTechnology = {
-      techKey: 'nodejs',
-      iconSvg: 'legacy-node',
-      invertInDark: false,
+      name: 'React',
+      iconSvg: 'https://cdn.example/react.svg',
+      invertInDark: true,
     };
-    const resolved = resolveSkillTechnology(
-      record,
-      catalog as unknown as readonly TechCatalogEntry[]
-    );
-    expect(resolved.invertInDark).toBe(true);
-  });
-
-  // override beats the catalog
-  it('explicit override beats both catalog and snapshot', () => {
-    const record: SkillTechnology = {
-      techKey: 'nodejs',
-      invertInDark: false,
-      invertInDarkOverride: false,
-    };
-    const resolved = resolveSkillTechnology(
-      record,
-      catalog as unknown as readonly TechCatalogEntry[]
-    );
-    expect(resolved.invertInDark).toBe(false);
-  });
-
-  // catalog miss keeps the snapshot
-  it('keeps the snapshot when the key is absent from the catalog', () => {
-    const record: SkillTechnology = { techKey: 'gone', iconSvg: 'legacy.svg', name: 'Gone' };
-    const resolved = resolveSkillTechnology(
-      record,
-      catalog as unknown as readonly TechCatalogEntry[]
-    );
-    expect(resolved.iconSvg).toBe('legacy.svg');
-    expect(resolved.name).toBe('Gone');
-  });
-
-  // no catalog → identity fallback
-  it('returns a label for a record without a catalog', () => {
-    const record: SkillTechnology = { techKey: 'react', iconSvg: 'x' };
     const resolved = resolveSkillTechnology(record);
-    expect(resolved.name).toBe('react');
-    // fallback keeps the snapshot
-    expect(resolved.iconSvg).toBe('x');
+    expect(resolved).toEqual({
+      name: 'React',
+      iconSvg: 'https://cdn.example/react.svg',
+      invertInDark: true,
+    });
   });
 
-  // no techKey: legacy record → survives
-  it('survives a legacy record with only a name', () => {
+  it('is a single-argument name normalizer (no catalog parameter)', () => {
+    expect(resolveSkillTechnology.length).toBe(1);
+  });
+
+  it('keeps the snapshot icon and other fields untouched', () => {
+    const record: SkillTechnology = {
+      name: 'Node.js',
+      iconSvg: 'legacy-node.svg',
+      invertInDark: false,
+      iconFilter: 'invert(1)',
+    };
+    const resolved = resolveSkillTechnology(record);
+    expect(resolved.iconSvg).toBe('legacy-node.svg');
+    expect(resolved.invertInDark).toBe(false);
+    expect(resolved.iconFilter).toBe('invert(1)');
+  });
+
+  it('does not mutate the input record', () => {
     const record: SkillTechnology = { name: 'Preact', iconSvg: 'preact' };
-    const resolved = resolveSkillTechnology(
-      record,
-      catalog as unknown as readonly TechCatalogEntry[]
-    );
-    expect(resolved.name).toBe('Preact');
-    expect(resolved.iconSvg).toBe('preact');
+    resolveSkillTechnology(record);
+    expect(record).toEqual({ name: 'Preact', iconSvg: 'preact' });
   });
 
-  // degenerate branch keeps the optional string contract total
-  it('makes `name` a string even in the degenerate branch (D6)', () => {
+  it('makes `name` a string even for a degenerate record (D6)', () => {
     const record: SkillTechnology = {};
-    const resolved: ResolvedSkillTechnology = resolveSkillTechnology(
-      record,
-      catalog as unknown as readonly TechCatalogEntry[]
-    );
+    const resolved: ResolvedSkillTechnology = resolveSkillTechnology(record);
+    expect(resolved.name).toBe('');
     expect(typeof resolved.name).toBe('string');
   });
-});
 
-void catalogFor;
+  it('preserves an empty name rather than inventing a label', () => {
+    const resolved = resolveSkillTechnology({ name: '', iconSvg: 'x' });
+    expect(resolved.name).toBe('');
+    expect(resolved.iconSvg).toBe('x');
+  });
+});

@@ -1,28 +1,62 @@
+// ============================================
+// TechnologyForm — add/edit a skill technology (E2 §4.3)
+// ============================================
+//
+// Skills are name-backed: the form picks a technology from the catalog
+// (`selectAllTechnologies`) and persists ONLY `name` (derived from
+// `picked.name ?? picked.key`), `iconSvg` (the catalog url when
+// server-writable) and `invertInDark`. `selectedTechKey` is form-local and
+// never sent to the server.
+//
+// The whole category is PUT via `upsertSkillCategory` because the endpoint
+// replaces the category document; the current category is rebuilt from the
+// `all` snapshot (append in create mode, replace the original `keyOf` in
+// edit mode). Failures keep the form/modal open with the RFC 7807 problem
+// message and log `x-request-id`; success toasts, resets and exits.
+
 import { zodResolver } from '@hookform/resolvers/zod';
+import { apiSlice } from '@/shared/api';
+import { mediaUrl, isMediaKey } from '@/shared/lib/media';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
-import styles from './TechnologyForm.module.scss';
 import { Button } from '@/shared/ui/Button';
 import { Form } from '@/shared/ui/Form';
 import { Paragraph } from '@/shared/ui/Paragraph';
 import { Select } from '@/shared/ui/Select';
-import React, { useMemo } from 'react';
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
+import React, { useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useDispatch, useSelector } from 'react-redux';
 
-import { addTechnology, updateTechnology } from '../../model/slices/skillsSlice';
-import { persistSkills } from '../../model/services/storage';
+import {
+  findUnwritableSkillIcon,
+  keyOf,
+  resolveIconSvg,
+  toSkillCategoryUpsertDto,
+  type SkillCategoryData,
+  type SkillTechnology,
+} from '@/entities/Skill';
+import { selectAllTechnologies } from '@/entities/Technology';
+import { logSkillRequestFailure, skillProblemMessage } from '../../model/lib/skillRequests';
 import { selectAllSkillsData } from '../../model/selectors/selectors';
-import { keyOf, type SkillTechnology } from '@/entities/Skill';
-import { resolveIconSvg } from '@/entities/Skill';
-import { selectAllTechnologies } from '@/entities/Technology/model/selectors/selectors';
 import {
   emptyTechnologyFormValues,
   makeTechnologyFormSchema,
   toTechnologyFormValues,
+  type TechnologyFormOutput,
   type TechnologyFormValues,
 } from '../lib/technologyFormSchema';
+import styles from './TechnologyForm.module.scss';
+
+/** Safe preview source: media/http go through mediaUrl; render-ready values through resolveIconSvg. */
+const previewIconSrc = (value: string | undefined): string | undefined => {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  if (isMediaKey(trimmed) || /^https?:\/\//i.test(trimmed)) return mediaUrl(trimmed);
+  if (trimmed.startsWith('/') || trimmed.startsWith('data:')) return trimmed;
+  return resolveIconSvg(trimmed);
+};
 
 export interface TechnologyFormProps {
   className?: string;
@@ -33,7 +67,7 @@ export interface TechnologyFormProps {
 }
 
 export const TechnologyForm: React.FC<TechnologyFormProps> = ({
-  className,
+  className = '',
   categoryId,
   technology,
   onExitEdit,
@@ -41,132 +75,132 @@ export const TechnologyForm: React.FC<TechnologyFormProps> = ({
 }) => {
   const all = useSelector(selectAllSkillsData);
   const technologies = useSelector(selectAllTechnologies);
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { t } = useLanguage();
   const { addToast } = useToast();
-
-  const mode = technology ? 'edit' : 'create';
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const categoryRecord = all.find((entry) => entry.category === categoryId);
-  const originalKey = technology ? keyOf(technology) : '';
-  const existingKeys = (categoryRecord?.technologies ?? [])
-    .map(keyOf)
-    .filter((key): key is string => Boolean(key))
-    .filter((key) => key !== originalKey);
-
-  const availableKeys = technologies.map((tech) => tech.key);
+  const originalName = technology ? keyOf(technology) : undefined;
+  const existingNames = (categoryRecord?.technologies ?? []).map(keyOf);
 
   const {
     register,
     handleSubmit,
-    setValue,
     control,
+    reset,
+    setValue,
     formState: { errors, isDirty, isSubmitting },
-  } = useForm<TechnologyFormValues, unknown, TechnologyFormValues>({
-    resolver: zodResolver(makeTechnologyFormSchema(existingKeys, availableKeys, mode)),
+  } = useForm<TechnologyFormValues, unknown, TechnologyFormOutput>({
+    resolver: zodResolver(makeTechnologyFormSchema(existingNames, technologies, originalName)),
     defaultValues: technology
-      ? toTechnologyFormValues(
-          technology,
-          technologies.find((tech) => tech.key === (technology?.techKey ?? technology?.name))
-            ?.invertInDark
-        )
+      ? toTechnologyFormValues(technology, technologies)
       : emptyTechnologyFormValues(),
   });
 
   const values = useWatch({ control });
 
   const selectedTechnology = useMemo(
-    () => technologies.find((tech) => tech.key === values.techKey),
-    [technologies, values.techKey]
+    () => technologies.find((tech) => tech.key === values.selectedTechKey),
+    [technologies, values.selectedTechKey]
   );
 
   const handleTechnologySelect = (value: string) => {
-    setValue('techKey', value, { shouldDirty: true, shouldValidate: true });
+    setSaveError(null);
+    setValue('selectedTechKey', value, { shouldDirty: true, shouldValidate: true });
     const picked = technologies.find((tech) => tech.key === value);
     if (picked) {
       setValue('invertInDark', picked.invertInDark ?? false, { shouldDirty: true });
     }
   };
 
-  const currentIconUrl = technology
-    ? (selectedTechnology?.url ?? resolveIconSvg(technology.iconSvg ?? ''))
-    : selectedTechnology?.url;
+  const previewSrc = previewIconSrc(selectedTechnology?.url ?? technology?.iconSvg);
+  const previewLabel = selectedTechnology
+    ? (selectedTechnology.name ?? selectedTechnology.key)
+    : (technology?.name ?? '');
 
-  const techKeyError = errors.techKey ? t('skillsErrTechName') : undefined;
+  const selectionError = errors.selectedTechKey
+    ? t(errors.selectedTechKey.message ?? 'skillsErrTechName')
+    : undefined;
 
   const handleCancel = () => {
     if (onExitEdit) onExitEdit();
   };
 
-  const handleSave = handleSubmit((data) => {
-    const picked = technologies.find((tech) => tech.key === data.techKey);
+  const handleSave = handleSubmit(async (data) => {
+    setSaveError(null);
 
+    const picked = technologies.find((tech) => tech.key === data.selectedTechKey);
     if (!picked) {
-      addToast({ message: t('skillsErrTechName'), type: 'error' });
+      const message = t('skillsErrTechName');
+      setSaveError(message);
+      addToast({ message, type: 'error' });
       return;
     }
 
-    if (technology) {
-      // AD-10 (D9): persist only the link plus a deliberate override.
-      // The catalog owns invertInDark; the snapshot is no longer written.
-      // Legacy records without a catalog link keep their snapshot until
-      // the user resolves them to a catalog entry (omitLegacy false).
-      const omitLegacy = Boolean(technology.techKey);
-      const invertDiffers = data.invertInDark !== (picked.invertInDark ?? false);
-      const patch: Partial<SkillTechnology> = {
-        techKey: picked.key,
-        invertInDark: undefined,
-        invertInDarkOverride: invertDiffers ? data.invertInDark : undefined,
-        ...(omitLegacy ? { name: undefined, iconSvg: undefined } : {}),
-      };
-
-      const next = all.map((entry) =>
-        entry.category === categoryId
-          ? {
-              ...entry,
-              technologies: entry.technologies.map((tech) =>
-                keyOf(tech) === originalKey ? { ...tech, ...patch } : tech
-              ),
-            }
-          : entry
-      );
-
-      if (!persistSkills(next)) {
-        addToast({ message: t('skillsPersistError'), type: 'error' });
+    try {
+      const currentCategory = all.find((entry) => entry.category === categoryId);
+      if (!currentCategory) {
+        const message = t('skillsSaveError');
+        setSaveError(message);
+        addToast({ message, type: 'error' });
         return;
       }
 
-      dispatch(updateTechnology({ categoryId, techKey: originalKey, patch }));
+      const record: SkillTechnology = {
+        name: (picked.name ?? picked.key).trim(),
+        iconSvg: picked.url.trim(),
+        invertInDark: data.invertInDark,
+      };
+
+      const hasOriginal =
+        technology !== undefined &&
+        Boolean(originalName?.trim()) &&
+        currentCategory.technologies.some((tech) => keyOf(tech) === originalName);
+      if (technology !== undefined && !hasOriginal) {
+        const message = t('skillsSaveError');
+        setSaveError(message);
+        addToast({ message, type: 'error' });
+        return;
+      }
+      const nextTechnologies = hasOriginal
+        ? currentCategory.technologies.map((tech) => (keyOf(tech) === originalName ? record : tech))
+        : [...currentCategory.technologies, record];
+
+      const categoryWithNextTechs: SkillCategoryData = {
+        ...currentCategory,
+        technologies: nextTechnologies,
+      };
+
+      const unwritable = findUnwritableSkillIcon(categoryWithNextTechs);
+      if (unwritable) {
+        const message = `${unwritable.name}: ${t('skillsErrIconWritable')}`;
+        setSaveError(message);
+        addToast({ message, type: 'error' });
+        return;
+      }
+
+      await dispatch(
+        apiSlice.endpoints.upsertSkillCategory.initiate(
+          toSkillCategoryUpsertDto(categoryWithNextTechs)
+        )
+      ).unwrap();
+
       addToast({ message: t('skillsSaved'), type: 'success' });
+      reset(
+        technology ? toTechnologyFormValues(record, technologies) : emptyTechnologyFormValues()
+      );
       onExitEdit?.();
-      return;
+    } catch (error) {
+      logSkillRequestFailure('technology save', error);
+      setSaveError(skillProblemMessage(error, t('skillsSaveError')));
+      addToast({ message: t('skillsSaveError'), type: 'error' });
     }
-
-    const invertDiffers = data.invertInDark !== (picked.invertInDark ?? false);
-    const record: SkillTechnology = {
-      techKey: picked.key,
-      ...(invertDiffers ? { invertInDarkOverride: data.invertInDark } : {}),
-    };
-
-    const next = all.map((entry) =>
-      entry.category === categoryId
-        ? { ...entry, technologies: [...entry.technologies, record] }
-        : entry
-    );
-
-    if (!persistSkills(next)) {
-      addToast({ message: t('skillsPersistError'), type: 'error' });
-      return;
-    }
-
-    dispatch(addTechnology({ categoryId, technology: record }));
-    addToast({ message: t('skillsSaved'), type: 'success' });
-    onExitEdit?.();
   });
 
   const options = technologies.map((tech) => ({
     value: tech.key,
-    label: tech.key,
+    label: tech.name ?? tech.key,
   }));
 
   return (
@@ -179,37 +213,23 @@ export const TechnologyForm: React.FC<TechnologyFormProps> = ({
       <div className={styles.field}>
         <Select
           label={t('skillsSelectTechnology')}
-          value={values.techKey ?? ''}
+          value={values.selectedTechKey ?? ''}
           onChange={handleTechnologySelect}
           options={options}
           placeholder={technologies.length > 0 ? t('skillsSelectTechnology') : undefined}
-          error={techKeyError}
+          error={selectionError}
           fullWidth
         />
       </div>
 
-      {selectedTechnology && (
+      {previewSrc && (
         <div className={styles.iconPreviewRow}>
-          <img className={styles.iconPreview} src={selectedTechnology.url} alt="" />
-          <Paragraph asChild theme="muted" size="s">
-            <span>{selectedTechnology.key}</span>
-          </Paragraph>
-        </div>
-      )}
-      {/* AD-8 / B4: legacy record without a catalog link — force an
-      explicit choice instead of silently guessing a slug from the label. */}
-      {technology && !technology.techKey && !values.techKey && (
-        <Paragraph theme="muted" size="s" data-testid="skills-tech-legacy-hint">
-          {t('skillsTechLegacyHint')}
-        </Paragraph>
-      )}
-
-      {!selectedTechnology && currentIconUrl && (
-        <div className={styles.iconPreviewRow}>
-          <img className={styles.iconPreview} src={currentIconUrl} alt="" />
-          <Paragraph asChild theme="muted" size="s">
-            <span>{technology?.name ?? technology?.iconSvg ?? ''}</span>
-          </Paragraph>
+          <img className={styles.iconPreview} src={previewSrc} alt="" />
+          {previewLabel ? (
+            <Paragraph asChild theme="muted" size="s">
+              <span>{previewLabel}</span>
+            </Paragraph>
+          ) : null}
         </div>
       )}
 
@@ -222,6 +242,12 @@ export const TechnologyForm: React.FC<TechnologyFormProps> = ({
         />
         <label htmlFor="skill-technology-form-invert">{t('skillsInvertInDark')}</label>
       </div>
+
+      {saveError ? (
+        <Paragraph asChild theme="error" size="s" data-testid="technology-form-error">
+          <span role="alert">{saveError}</span>
+        </Paragraph>
+      ) : null}
 
       <div className={styles.actions}>
         <Button type="submit" variant="primary" loading={isSubmitting} disabled={!isDirty}>

@@ -27,8 +27,10 @@ export const makeCategoryFormSchema = (
   z.object({
     category: z
       .enum(SKILL_CATEGORY_VALUES)
-      .refine((value) => value === current || !existing.includes(value), {
-        message: 'skillsErrCategoryExists',
+      .refine((value) => (current !== undefined ? value === current : !existing.includes(value)), {
+        message: (current !== undefined
+          ? 'skillsErrCategoryImmutable'
+          : 'skillsErrCategoryExists') as string,
       }),
     categoryName: z.string().trim().min(3).max(50),
   });

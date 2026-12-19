@@ -1,22 +1,9 @@
 // Public-API hygiene (barrel-hygiene #301 / gold standard: admin-jobs-refactor
 // WU-8, admin-contact-refactor WU-3).
 //
-// The barrel may only re-export symbols that have a production consumer
-// at the BARREL level. Seventeen re-exports below were dead there — the
-// model is consumed via deep imports (storeReducers.ts → slices/skillsSlice,
-// HomePage.tsx → model/selectors, feature unit tests + vi.mock factories →
-// relative deep paths), so they are gone from `index.ts`. Their
-// IMPLEMENTATIONS stay where they are — the slice/selector/storage unit
-// tests import the modules directly and keep covering them.
-//
-// `persistSkills` / `removeSkills` STAY: `fsd-imports/tests-public-api-only`
-// forces `HomePage.test` to consume them through the barrel (deep-import
-// from a test is an ESLint error — AdminAbout/AdminMyWork/AdminContact
-// carry the identical pair).
-//
-// Types are erased at runtime, so the four type removals
-// (AdminSkillsRootState + the three *Props interfaces) are only
-// assertable as absence — same precedent as AdminContact's index.test.ts.
+// E2 §4.3 made skills server-backed: the legacy localStorage helpers/module
+// and the slice CRUD actions are gone from the barrel; the barrel carries
+// only the live read selector and the three editor UI components.
 
 import { describe, expect, it } from 'vitest';
 
@@ -26,12 +13,7 @@ const DEAD_EXPORTS = [
   // selectors — HomePage deep-imports model/selectors
   'selectSkillCategoryById',
   'selectSkillsData',
-  // storage — unit tests / vi.mock deep-import services/storage
-  'normalizeIconSvg',
-  'readSkills',
-  'SKILLS_STORAGE_KEY',
-  // slice actions + reducer — storeReducers deep-imports skillsSlice,
-  // the editor UI uses relative deep imports
+  // slice actions + reducer — storeReducers deep-imports skillsSlice
   'addSkillCategory',
   'addTechnology',
   'deleteSkillCategory',
@@ -49,8 +31,6 @@ const DEAD_EXPORTS = [
 
 const LIVE_EXPORTS = [
   'selectAllSkillsData',
-  'persistSkills',
-  'removeSkills',
   'SkillCategoryForm',
   'SkillsEditorList',
   'TechnologyForm',
