@@ -1,4 +1,4 @@
-// Schema tests (TDD red → green, plan_skills_crud §6 + §7).
+// Schema tests (server-backed skills, E2 §4.3).
 // Expected values are independent literals — never recomputed the way
 // the implementation computes them.
 
@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { SKILLS_DATA } from '../constants';
 import type { SkillCategoryData } from '../types/types';
-import { SkillsEnvelopeSchema, SkillCategoryDataSchema, TechnologySchema } from './schema';
+import { SkillCategoryDataSchema } from './schema';
 
 const VALID_CATEGORY: SkillCategoryData = {
   category: 'frontend',
@@ -22,46 +22,10 @@ const VALID_CATEGORY: SkillCategoryData = {
   ],
 };
 
-describe('TechnologySchema', () => {
-  it('accepts a valid technology', () => {
-    expect(TechnologySchema.safeParse(VALID_CATEGORY.technologies[0]).success).toBe(true);
-  });
-
-  it('rejects name shorter than 2 chars', () => {
-    expect(TechnologySchema.safeParse({ name: 'R', iconSvg: '/assets/react.svg' }).success).toBe(
-      false
-    );
-  });
-
-  it('rejects name longer than 30 chars', () => {
-    expect(
-      TechnologySchema.safeParse({ name: 'a'.repeat(31), iconSvg: '/assets/x.svg' }).success
-    ).toBe(false);
-  });
-
-  it('rejects empty iconSvg', () => {
-    expect(TechnologySchema.safeParse({ name: 'React', iconSvg: '' }).success).toBe(false);
-  });
-
-  it('rejects iconFilter longer than 200 chars', () => {
-    expect(
-      TechnologySchema.safeParse({
-        name: 'React',
-        iconSvg: '/a.svg',
-        iconFilter: `brightness(0) ${'x'.repeat(200)}`,
-      }).success
-    ).toBe(false);
-  });
-
-  it('rejects iconFilter without brightness( or invert(', () => {
-    expect(
-      TechnologySchema.safeParse({
-        name: 'React',
-        iconSvg: '/a.svg',
-        iconFilter: 'drop-shadow(0 0 2px red)',
-      }).success
-    ).toBe(false);
-  });
+const categoryWithTechnology = (technology: Record<string, unknown>) => ({
+  category: 'frontend' as const,
+  categoryName: 'Frontend',
+  technologies: [technology],
 });
 
 describe('SkillCategoryDataSchema', () => {
@@ -92,28 +56,80 @@ describe('SkillCategoryDataSchema', () => {
     };
     expect(SkillCategoryDataSchema.safeParse(duplicate).success).toBe(false);
   });
-});
 
-describe('SkillsEnvelopeSchema', () => {
-  it('accepts the exact persisted envelope { v: 1, data }', () => {
-    expect(SkillsEnvelopeSchema.safeParse({ v: 1, data: [VALID_CATEGORY] }).success).toBe(true);
-  });
-
-  it('rejects an unknown envelope version (migration guard)', () => {
-    expect(SkillsEnvelopeSchema.safeParse({ v: 2, data: [VALID_CATEGORY] }).success).toBe(false);
-  });
-
-  it('rejects duplicate categories inside one envelope', () => {
+  it('accepts name length 1 and 48 (server limits are inclusive)', () => {
     expect(
-      SkillsEnvelopeSchema.safeParse({ v: 1, data: [VALID_CATEGORY, VALID_CATEGORY] }).success
+      SkillCategoryDataSchema.safeParse(
+        categoryWithTechnology({ name: 'R', iconSvg: '/assets/r.svg' })
+      ).success
+    ).toBe(true);
+    expect(
+      SkillCategoryDataSchema.safeParse(
+        categoryWithTechnology({ name: 'a'.repeat(48), iconSvg: '/assets/a.svg' })
+      ).success
+    ).toBe(true);
+  });
+
+  it('rejects an empty or whitespace-only name', () => {
+    expect(
+      SkillCategoryDataSchema.safeParse(
+        categoryWithTechnology({ name: '', iconSvg: '/assets/react.svg' })
+      ).success
+    ).toBe(false);
+    expect(
+      SkillCategoryDataSchema.safeParse(
+        categoryWithTechnology({ name: '   ', iconSvg: '/assets/react.svg' })
+      ).success
     ).toBe(false);
   });
 
-  it('rejects a non-array data payload', () => {
-    expect(SkillsEnvelopeSchema.safeParse({ v: 1, data: {} }).success).toBe(false);
+  it('rejects name longer than 48 chars', () => {
+    expect(
+      SkillCategoryDataSchema.safeParse(
+        categoryWithTechnology({ name: 'a'.repeat(49), iconSvg: '/assets/x.svg' })
+      ).success
+    ).toBe(false);
+  });
+
+  it('rejects empty or whitespace-only iconSvg', () => {
+    expect(
+      SkillCategoryDataSchema.safeParse(categoryWithTechnology({ name: 'React', iconSvg: '' }))
+        .success
+    ).toBe(false);
+    expect(
+      SkillCategoryDataSchema.safeParse(categoryWithTechnology({ name: 'React', iconSvg: '   ' }))
+        .success
+    ).toBe(false);
+  });
+
+  it('strips legacy fields from the parsed output', () => {
+    const parsed = SkillCategoryDataSchema.parse(
+      categoryWithTechnology({
+        name: 'React',
+        iconSvg: '/assets/react.svg',
+        techKey: 'react',
+        invertInDarkOverride: true,
+      } as never)
+    );
+    expect(parsed.technologies[0]).toEqual({ name: 'React', iconSvg: '/assets/react.svg' });
+    expect(parsed.technologies[0]).not.toHaveProperty('techKey');
+    expect(parsed.technologies[0]).not.toHaveProperty('invertInDarkOverride');
+  });
+
+  it('rejects iconFilter longer than 200 chars', () => {
+    expect(
+      SkillCategoryDataSchema.safeParse(
+        categoryWithTechnology({
+          name: 'React',
+          iconSvg: '/a.svg',
+          iconFilter: `brightness(0) ${'x'.repeat(200)}`,
+        })
+      ).success
+    ).toBe(false);
   });
 
   it('accepts the full SKILLS_DATA seed (seed/schema drift guard)', () => {
-    expect(SkillsEnvelopeSchema.safeParse({ v: 1, data: SKILLS_DATA }).success).toBe(true);
+    const parsed = SkillCategoryDataSchema.array().safeParse(SKILLS_DATA);
+    expect(parsed.success).toBe(true);
   });
 });

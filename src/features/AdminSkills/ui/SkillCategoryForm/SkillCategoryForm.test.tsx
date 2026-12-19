@@ -1,21 +1,23 @@
 // ============================================
-// SkillCategoryForm tests (WU-5, plan_skills_crud §7)
+// SkillCategoryForm tests (E2 §4.3 — server-backed writes)
 // ============================================
 //
-// RED-first contract: create/edit modes, §7 validation mapped to i18n
-// keys, persist BEFORE dispatch (§3), Toast feedback (§10). Storage and
-// action creators are spied at the module boundary; selectors run REAL
-// against a seed-shaped state (MyWorkEditorList pattern).
+// Writes go through the RTK Query `upsertSkillCategory` mutation with a DTO
+// built by `toSkillCategoryUpsertDto`; there is no localStorage persistence
+// and no local slice write. Failures keep the form open with an RFC 7807
+// message and log `x-request-id`.
 
 import type { SkillCategoryData } from '@/entities/Skill';
+import type { SkillCategoryUpsertDto } from '@/shared/api';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SkillCategoryForm } from './SkillCategoryForm';
 
-const { persistSpy, addSpy, updateSpy, addToast, holder } = vi.hoisted(() => ({
-  persistSpy: vi.fn((_data: unknown[]) => true),
-  addSpy: vi.fn((payload: unknown) => ({ type: 'adminSkills/addSkillCategory', payload })),
-  updateSpy: vi.fn((payload: unknown) => ({ type: 'adminSkills/updateSkillCategory', payload })),
+const { requests, addToast, holder } = vi.hoisted(() => ({
+  requests: {
+    upsertCalls: [] as unknown[],
+    upsertError: null as unknown,
+  },
   addToast: vi.fn(),
   holder: {
     state: {
@@ -23,23 +25,60 @@ const { persistSpy, addSpy, updateSpy, addToast, holder } = vi.hoisted(() => ({
         {
           category: 'frontend',
           categoryName: 'Frontend',
-          technologies: [{ name: 'React', iconSvg: 'react' }],
+          technologies: [{ name: 'React', iconSvg: 'https://cdn.example/react.svg' }],
         },
       ] as SkillCategoryData[],
     },
   },
 }));
 
-vi.mock('../../model/services/storage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/services/storage')>()),
-  persistSkills: persistSpy,
-}));
+vi.mock('@/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api')>();
 
-vi.mock('../../model/slices/skillsSlice', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/slices/skillsSlice')>()),
-  addSkillCategory: addSpy,
-  updateSkillCategory: updateSpy,
-}));
+  const okResult = (value: unknown) => {
+    const promise = Promise.resolve(value);
+    return Object.assign(promise, { unwrap: () => promise });
+  };
+
+  const errorResult = (error: unknown) => {
+    const promise = Promise.reject(error);
+    return Object.assign(promise, { unwrap: () => promise });
+  };
+
+  return {
+    ...actual,
+    apiSlice: {
+      ...actual.apiSlice,
+      endpoints: {
+        ...actual.apiSlice.endpoints,
+        upsertSkillCategory: {
+          ...actual.apiSlice.endpoints.upsertSkillCategory,
+          initiate: ((body: SkillCategoryUpsertDto) => {
+            requests.upsertCalls.push(body);
+            return () =>
+              requests.upsertError !== null ? errorResult(requests.upsertError) : okResult(body);
+          }) as unknown as typeof actual.apiSlice.endpoints.upsertSkillCategory.initiate,
+        },
+      },
+    },
+  };
+});
+
+/** RFC 7807 error carrying a real Response with x-request-id (log contract). */
+const problemError = (detail = 'Save failed', status = 409, requestId = 'req-save-1') => ({
+  status,
+  data: {
+    title: 'Save failed',
+    detail,
+    status,
+  },
+  meta: {
+    response: new Response(null, {
+      status,
+      headers: { 'x-request-id': requestId },
+    }),
+  },
+});
 
 // Deterministic labels: t(key) => key — assertions target raw i18n keys.
 vi.mock('@/shared/lib/i18n/hooks', () => ({
@@ -58,13 +97,14 @@ vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
 }));
 
 // Store holder instead of StoreProvider: `features → app` is a banned FSD
-// hop; REAL selectors run against whatever state the test installs.
+// hop. Dispatch executes the RTK Query thunk returned by the mocked initiate.
 vi.mock('react-redux', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-redux')>();
   return {
     ...actual,
     useSelector: (selector: (state: typeof holder.state) => unknown) => selector(holder.state),
-    useDispatch: () => (_action: unknown) => undefined,
+    useDispatch: () => (action: unknown) =>
+      typeof action === 'function' ? (action as () => unknown)() : action,
   };
 });
 
@@ -80,18 +120,20 @@ const fillCreate = (category: string, categoryName: string) => {
 describe('SkillCategoryForm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    persistSpy.mockReturnValue(true);
+    requests.upsertCalls.length = 0;
+    requests.upsertError = null;
     holder.state.adminSkills = [
       {
         category: 'frontend',
         categoryName: 'Frontend',
-        technologies: [{ name: 'React', iconSvg: 'react' }],
+        technologies: [{ name: 'React', iconSvg: 'https://cdn.example/react.svg' }],
       },
     ];
   });
 
   afterEach(() => {
     vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
   it('create mode: Save starts disabled and enables when dirty', () => {
@@ -109,8 +151,7 @@ describe('SkillCategoryForm', () => {
     fireEvent.click(submitButton());
 
     expect(await screen.findByRole('alert')).toHaveTextContent('skillsErrCategoryName');
-    expect(persistSpy).not.toHaveBeenCalled();
-    expect(addSpy).not.toHaveBeenCalled();
+    expect(requests.upsertCalls).toEqual([]);
   });
 
   it('create mode: shows skillsErrCategoryExists for a duplicate category key', async () => {
@@ -120,21 +161,12 @@ describe('SkillCategoryForm', () => {
     fireEvent.click(submitButton());
 
     expect(await screen.findByRole('alert')).toHaveTextContent('skillsErrCategoryExists');
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(requests.upsertCalls).toEqual([]);
   });
 
-  it('create mode: persists BEFORE dispatch and confirms with skillsSaved', async () => {
-    const calls: string[] = [];
-    persistSpy.mockImplementation(() => {
-      calls.push('persist');
-      return true;
-    });
-    addSpy.mockImplementation((payload: unknown) => {
-      calls.push('dispatch');
-      return { type: 'adminSkills/addSkillCategory', payload };
-    });
-
-    render(<SkillCategoryForm />);
+  it('create mode: sends an empty technologies array, toasts skillsSaved and exits', async () => {
+    const onExitEdit = vi.fn();
+    render(<SkillCategoryForm onExitEdit={onExitEdit} />);
     fillCreate('testing', 'Testing');
 
     fireEvent.click(submitButton());
@@ -142,32 +174,38 @@ describe('SkillCategoryForm', () => {
     await waitFor(() =>
       expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'skillsSaved' }))
     );
-    expect(calls).toEqual(['persist', 'dispatch']);
-    expect(persistSpy).toHaveBeenCalledWith([
-      expect.objectContaining({ category: 'frontend' }),
-      expect.objectContaining({ category: 'testing', categoryName: 'Testing' }),
+    expect(requests.upsertCalls).toEqual([
+      { category: 'testing', categoryName: 'Testing', technologies: [] },
     ]);
+    expect(onExitEdit).toHaveBeenCalled();
   });
 
-  it('create mode: persist failure shows skillsPersistError and skips dispatch', async () => {
-    persistSpy.mockReturnValue(false);
+  it('create mode: mutation failure keeps the form open with RFC 7807 + request-id log', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    requests.upsertError = problemError('Category name taken', 409, 'req-category-save-1');
+    const onExitEdit = vi.fn();
 
-    render(<SkillCategoryForm />);
+    render(<SkillCategoryForm onExitEdit={onExitEdit} />);
     fillCreate('testing', 'Testing');
 
     fireEvent.click(submitButton());
 
-    await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'skillsPersistError', type: 'error' })
-      )
+    expect(await screen.findByTestId('skill-category-form-error')).toHaveTextContent(
+      'Save failed: Category name taken (409)'
     );
-    expect(addSpy).not.toHaveBeenCalled();
-    // §10 error state: the form keeps its values.
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'skillsSaveError', type: 'error' })
+    );
+    expect(errorSpy).toHaveBeenCalledWith('[AdminSkills] category save failed', {
+      status: 409,
+      requestId: 'req-category-save-1',
+    });
+    expect(onExitEdit).not.toHaveBeenCalled();
+    // The form keeps its values for a retry.
     expect(nameInput()).toHaveValue('Testing');
   });
 
-  it('edit mode: pre-fills the record and allows its own category key', async () => {
+  it('edit mode: pre-fills the record, disables category and preserves technologies', async () => {
     const onExitEdit = vi.fn();
     render(
       <SkillCategoryForm
@@ -181,6 +219,7 @@ describe('SkillCategoryForm', () => {
     );
 
     expect(categoryInput()).toHaveValue('frontend');
+    expect(categoryInput()).toBeDisabled();
     expect(nameInput()).toHaveValue('Frontend');
     // Save starts pristine → disabled until a change.
     expect(submitButton()).toBeDisabled();
@@ -189,11 +228,74 @@ describe('SkillCategoryForm', () => {
     fireEvent.click(submitButton());
 
     await waitFor(() =>
-      expect(updateSpy).toHaveBeenCalledWith({
-        category: 'frontend',
-        patch: { category: 'frontend', categoryName: 'Frontend Web' },
-      })
+      expect(requests.upsertCalls).toEqual([
+        {
+          category: 'frontend',
+          categoryName: 'Frontend Web',
+          technologies: [{ name: 'React', iconSvg: 'https://cdn.example/react.svg' }],
+        },
+      ])
     );
     await waitFor(() => expect(onExitEdit).toHaveBeenCalled());
+  });
+
+  it('edit mode stale guard: refuses to resurrect a category missing from the store', async () => {
+    const onExitEdit = vi.fn();
+    const category: SkillCategoryData = {
+      category: 'frontend',
+      categoryName: 'Frontend',
+      technologies: [],
+    };
+    const view = render(<SkillCategoryForm category={category} onExitEdit={onExitEdit} />);
+
+    fireEvent.change(nameInput(), { target: { value: 'Frontend Web' } });
+    holder.state.adminSkills = [];
+    view.rerender(<SkillCategoryForm category={category} onExitEdit={onExitEdit} />);
+    fireEvent.click(submitButton());
+
+    expect(await screen.findByTestId('skill-category-form-error')).toHaveTextContent(
+      'skillsSaveError'
+    );
+    expect(addToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'skillsSaveError', type: 'error' })
+    );
+    expect(requests.upsertCalls).toEqual([]);
+    expect(onExitEdit).not.toHaveBeenCalled();
+  });
+
+  it('edit mode blocks the PUT and names a preserved technology with an unwritable icon', async () => {
+    holder.state.adminSkills = [
+      {
+        category: 'frontend',
+        categoryName: 'Frontend',
+        technologies: [
+          { name: 'Legacy', iconSvg: '/assets/legacy-Ab12cd34.svg' },
+          { name: 'React', iconSvg: 'https://cdn.example/react.svg' },
+        ],
+      },
+    ];
+    const onExitEdit = vi.fn();
+    render(
+      <SkillCategoryForm
+        category={{
+          category: 'frontend',
+          categoryName: 'Frontend',
+          technologies: [
+            { name: 'Legacy', iconSvg: '/assets/legacy-Ab12cd34.svg' },
+            { name: 'React', iconSvg: 'https://cdn.example/react.svg' },
+          ],
+        }}
+        onExitEdit={onExitEdit}
+      />
+    );
+    fireEvent.change(nameInput(), { target: { value: 'Frontend Web' } });
+    fireEvent.click(submitButton());
+
+    expect(await screen.findByTestId('skill-category-form-error')).toHaveTextContent('Legacy');
+    expect(screen.getByTestId('skill-category-form-error')).toHaveTextContent(
+      'skillsErrIconWritable'
+    );
+    expect(requests.upsertCalls).toEqual([]);
+    expect(onExitEdit).not.toHaveBeenCalled();
   });
 });

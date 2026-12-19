@@ -160,19 +160,26 @@ describe('Skills', () => {
   });
 
   describe('Empty State', () => {
-    it('должен отображать сообщение при пустом массиве навыков', () => {
-      // Mock empty SKILLS_DATA
-      vi.spyOn(constants, 'SKILLS_DATA', 'get').mockReturnValue([]);
-
-      render(<Skills />);
+    it('должен отображать сообщение при явном пустом content={[]}', () => {
+      render(<Skills content={[]} />);
 
       expect(screen.getByText('skillsEmpty')).toBeInTheDocument();
+      // Explicit [] is a real empty result, not a seed fallback.
+      expect(screen.queryByText('Frontend')).not.toBeInTheDocument();
     });
 
-    it('не должен бросать ошибок при undefined данных', () => {
-      vi.spyOn(constants, 'SKILLS_DATA', 'get').mockReturnValue([]);
+    it('не должен бросать ошибок при undefined content (fallback на SKILLS_DATA)', () => {
+      expect(() => render(<Skills content={undefined} />)).not.toThrow();
 
-      expect(() => render(<Skills />)).not.toThrow();
+      // content ?? SKILLS_DATA: omitted content keeps the seed fallback.
+      expect(screen.getByText('Frontend')).toBeInTheDocument();
+    });
+
+    it('content={[]} перекрывает seed SKILLS_DATA (не рендерит категории)', () => {
+      render(<Skills content={[]} />);
+
+      expect(screen.queryByText('Frontend')).not.toBeInTheDocument();
+      expect(screen.queryByText('Backend')).not.toBeInTheDocument();
     });
   });
 
@@ -209,9 +216,7 @@ describe('Skills', () => {
     });
 
     it('не должен рендерить блок в empty-state', () => {
-      vi.spyOn(constants, 'SKILLS_DATA', 'get').mockReturnValue([]);
-
-      render(<Skills />);
+      render(<Skills content={[]} />);
 
       // D5: the snippet is about the profile, not about the section data.
       expect(screen.queryByTestId('code-block')).not.toBeInTheDocument();

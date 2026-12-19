@@ -12,10 +12,8 @@
 // the section-level `skillsListEmpty`.
 //
 // Invariants:
-// - persist BEFORE dispatch (§3): the next array is rebuilt from the
-//   `all` snapshot, then the action is dispatched — store === storage.
-// - Reset removes the storage key instead of persisting (§5), then
-//   dispatches resetToDefaults.
+// - Server-backed (E2 §4.3): writes go through RTK Query mutations with
+//   DTOs built by the entity adapters; no localStorage.
 // - Delete callbacks let the page close a form whose record vanished.
 // - ALL copy is i18n (i18n-first); counts render via the plural key.
 // - Sorting is CONTROLLED and PER TABLE (A9): clicks only emit
@@ -32,7 +30,7 @@
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
-import { Minus, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Minus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Badge } from '@/shared/ui/Badge';
 import { Button, IconButton } from '@/shared/ui/Button';
 import { Card } from '@/shared/ui/Card';
@@ -43,17 +41,19 @@ import { Icon } from '@/shared/ui/Icon';
 import { Modal } from '@/shared/ui/Modal';
 import { Paragraph } from '@/shared/ui/Paragraph';
 import { Tooltip } from '@/shared/ui/Tooltip';
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
 import React, { useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { keyOf, type SkillCategoryData } from '@/entities/Skill';
-import type { DataTableColumn, SortState } from '@/shared/ui/DataTable';
-import { selectAllSkillsData } from '../../model/selectors/selectors';
-import { persistSkills, removeSkills } from '../../model/services/storage';
 import {
-  deleteSkillCategory,
-  deleteTechnology,
-  resetToDefaults,
-} from '../../model/slices/skillsSlice';
+  findUnwritableSkillIcon,
+  keyOf,
+  toSkillCategoryUpsertDto,
+  type SkillCategoryData,
+} from '@/entities/Skill';
+import { apiSlice } from '@/shared/api';
+import type { DataTableColumn, SortState } from '@/shared/ui/DataTable';
+import { logSkillRequestFailure, skillProblemMessage } from '../../model/lib/skillRequests';
+import { selectAllSkillsData } from '../../model/selectors/selectors';
 import styles from './SkillsEditorList.module.scss';
 
 /**
@@ -81,8 +81,7 @@ type TechRow = {
 /** One pending destructive action behind the shared Modal confirm. */
 type PendingDelete =
   | { kind: 'category'; categoryId: string }
-  | { kind: 'technology'; categoryId: string; techKey: string }
-  | { kind: 'reset' }
+  | { kind: 'technology'; categoryId: string; techName: string }
   | null;
 
 export interface SkillsEditorListProps {
@@ -94,12 +93,12 @@ export interface SkillsEditorListProps {
   onEditCategory?: (category: SkillCategoryData) => void;
   /** The page opens its create form inside this category. */
   onAddTechnology?: (categoryId: string) => void;
-  /** The page opens its edit form for this technology (by `keyOf`). */
-  onEditTechnology?: (categoryId: string, techKey: string) => void;
+  /** The page opens its edit form for this technology (by derived name). */
+  onEditTechnology?: (categoryId: string, techName: string) => void;
   /** The page clears a category selection when the record is deleted. */
   onCategoryDeleted?: (categoryId: string) => void;
   /** The page clears a technology selection when the record is deleted. */
-  onTechnologyDeleted?: (categoryId: string, techKey: string) => void;
+  onTechnologyDeleted?: (categoryId: string, techName: string) => void;
 }
 
 export const SkillsEditorList: React.FC<SkillsEditorListProps> = ({
@@ -114,11 +113,12 @@ export const SkillsEditorList: React.FC<SkillsEditorListProps> = ({
 }) => {
   // Same-feature selector + dispatch — legal inside AdminSkills (§8).
   const all = useSelector(selectAllSkillsData);
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { t } = useLanguage();
   const { addToast } = useToast();
   const [pending, setPending] = useState<PendingDelete>(null);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   // Destructive-confirm pattern (SPEC §6): focus lands on «Отмена» after open.
   const cancelRef = useRef<HTMLButtonElement>(null);
   // A4: page, sort and page SIZE are PER TABLE, keyed by category.
@@ -128,59 +128,77 @@ export const SkillsEditorList: React.FC<SkillsEditorListProps> = ({
   // A15: per-category collapse, absent/false = expanded; NO persistence.
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
+  const openPending = (next: PendingDelete) => {
+    setDeleteError(null);
+    setPending(next);
+  };
+
   const closeModal = () => {
     setPending(null);
     setDeleting(false);
+    setDeleteError(null);
   };
 
-  /** §3 order: persist → dispatch → toast → callback → close. */
-  const handleConfirmDelete = () => {
+  /** Server mutation → toast → callback → close; failure keeps the modal open. */
+  const handleConfirmDelete = async () => {
     if (!pending) return;
     setDeleting(true);
+    setDeleteError(null);
 
-    if (pending.kind === 'category') {
-      const { categoryId } = pending;
-      const next = all.filter((entry) => entry.category !== categoryId);
-      if (!persistSkills(next)) {
-        // OPEN-9: failure keeps the modal OPEN for a retry (unified with the forms).
-        addToast({ message: t('skillsPersistError'), type: 'error' });
+    try {
+      if (pending.kind === 'category') {
+        const { categoryId } = pending;
+        await dispatch(apiSlice.endpoints.deleteSkillCategory.initiate(categoryId)).unwrap();
+        addToast({ message: t('skillsDeleted'), type: 'success' });
+        onCategoryDeleted?.(categoryId);
+        closeModal();
+        return;
+      }
+
+      const { categoryId, techName } = pending;
+      const entry = all.find((item) => item.category === categoryId);
+      if (!entry) {
+        closeModal();
+        return;
+      }
+      const hasTechnology = entry.technologies.some((tech) => keyOf(tech) === techName);
+      if (!hasTechnology) {
+        const message = t('skillsDeleteError');
+        setDeleteError(message);
+        addToast({ message, type: 'error' });
         setDeleting(false);
         return;
       }
-      dispatch(deleteSkillCategory(categoryId));
+      const nextCategory: SkillCategoryData = {
+        ...entry,
+        technologies: entry.technologies.filter((tech) => keyOf(tech) !== techName),
+      };
+      const unwritable = findUnwritableSkillIcon(nextCategory);
+      if (unwritable) {
+        const message = `${unwritable.name}: ${t('skillsErrIconWritable')}`;
+        setDeleteError(message);
+        addToast({ message: t('skillsDeleteError'), type: 'error' });
+        setDeleting(false);
+        return;
+      }
+      await dispatch(
+        apiSlice.endpoints.upsertSkillCategory.initiate(toSkillCategoryUpsertDto(nextCategory))
+      ).unwrap();
       addToast({ message: t('skillsDeleted'), type: 'success' });
-      onCategoryDeleted?.(categoryId);
+      onTechnologyDeleted?.(categoryId, techName);
       closeModal();
-      return;
-    }
-
-    if (pending.kind === 'technology') {
-      const { categoryId, techKey } = pending;
-      const next = all.map((entry) =>
-        entry.category === categoryId
-          ? { ...entry, technologies: entry.technologies.filter((tech) => keyOf(tech) !== techKey) }
-          : entry
+    } catch (error) {
+      logSkillRequestFailure(
+        pending.kind === 'category' ? 'category delete' : 'technology delete',
+        error
       );
-      if (!persistSkills(next)) {
-        // OPEN-9: failure keeps the modal OPEN for a retry (unified with the forms).
-        addToast({ message: t('skillsPersistError'), type: 'error' });
-        setDeleting(false);
-        return;
-      }
-      dispatch(deleteTechnology({ categoryId, techKey }));
-      addToast({ message: t('skillsDeleted'), type: 'success' });
-      onTechnologyDeleted?.(categoryId, techKey);
-      closeModal();
-      return;
+      setDeleteError(skillProblemMessage(error, t('skillsDeleteError')));
+      addToast({ message: t('skillsDeleteError'), type: 'error' });
+      setDeleting(false);
     }
-
-    // reset: remove the key (§5), never persist the seed back.
-    removeSkills();
-    dispatch(resetToDefaults());
-    closeModal();
   };
 
-  const confirmLabel = pending?.kind === 'reset' ? t('skillsReset') : t('skillsDelete');
+  const confirmLabel = t('skillsDelete');
   /**
    * Confirm copy NAMES the entity (OPEN-10 «Вариант А»): «Удалить React?».
    * Category adds scale per OPEN-4 — technologies go together, count only
@@ -188,10 +206,8 @@ export const SkillsEditorList: React.FC<SkillsEditorListProps> = ({
    * modal `subtitle` so kit `aria-describedby` links it to the dialog.
    */
   let confirmBody = '';
-  if (pending?.kind === 'reset') {
-    confirmBody = t('skillsResetConfirm');
-  } else if (pending?.kind === 'technology') {
-    confirmBody = t('skillsConfirmDelete', { name: pending.techKey });
+  if (pending?.kind === 'technology') {
+    confirmBody = t('skillsConfirmDelete', { name: pending.techName });
   } else if (pending?.kind === 'category') {
     const entry = all.find((item) => item.category === pending.categoryId);
     const name = entry?.categoryName ?? pending.categoryId;
@@ -251,10 +267,10 @@ export const SkillsEditorList: React.FC<SkillsEditorListProps> = ({
               icon={<Icon name={Trash2} size={20} color="inherit" decorative />}
               ariaLabel={t('skillsDelete')}
               onClick={() =>
-                setPending({
+                openPending({
                   kind: 'technology',
                   categoryId: row.entry.category,
-                  techKey: row.key,
+                  techName: row.key,
                 })
               }
             />
@@ -287,21 +303,6 @@ export const SkillsEditorList: React.FC<SkillsEditorListProps> = ({
               onClick={() => onAddCategory?.()}
             />
           </Tooltip>
-          <Tooltip
-            content={t('skillsReset')}
-            trigger={['hover', 'focus']}
-            position="top"
-            showDelay={0}
-          >
-            <IconButton
-              type="button"
-              variant="outline"
-              size="md"
-              icon={<Icon name={RotateCcw} size={20} color="inherit" decorative />}
-              ariaLabel={t('skillsReset')}
-              onClick={() => setPending({ kind: 'reset' })}
-            />
-          </Tooltip>
         </div>
       </div>
 
@@ -309,7 +310,7 @@ export const SkillsEditorList: React.FC<SkillsEditorListProps> = ({
         // Section-level empty: no categories at all (skillsListEmpty).
         <EmptyState title={t('skillsListEmpty')} />
       ) : (
-        // Storage order (OPEN-6) — selectAllSkillsData keeps it.
+        // Server order (OPEN-6) — selectAllSkillsData keeps it.
         all.map((entry) => {
           // A9: the kit owns sorting (sortValue on the column) and the
           // pagination window (A10 clamp) — this block only supplies the
@@ -466,7 +467,7 @@ export const SkillsEditorList: React.FC<SkillsEditorListProps> = ({
                             icon={<Icon name={Trash2} size={20} color="inherit" decorative />}
                             ariaLabel={t('skillsDelete')}
                             onClick={() =>
-                              setPending({ kind: 'category', categoryId: entry.category })
+                              openPending({ kind: 'category', categoryId: entry.category })
                             }
                           />
                         </Tooltip>
@@ -543,7 +544,11 @@ export const SkillsEditorList: React.FC<SkillsEditorListProps> = ({
           </>
         }
       >
-        {null}
+        {deleteError ? (
+          <Paragraph asChild theme="error" size="s" data-testid="skills-editor-delete-error">
+            <span role="alert">{deleteError}</span>
+          </Paragraph>
+        ) : null}
       </Modal>
     </div>
   );

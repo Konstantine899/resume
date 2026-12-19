@@ -1,197 +1,194 @@
-// skillsSlice tests (plan_skills_crud §4 actions, §5 lazy hydration).
-// Persist-first order is enforced at the call site (admin form, WU-5) —
-// here we pin reducer behavior: immutable nested edits, seed fallback and
-// a cloned (never shared-reference) reset.
+// skillsSlice tests (E2 §4.3 — server-backed read model).
+//
+// The slice starts empty, is populated ONLY by `getSkills` success (DTOs
+// adapted via the entity adapter) or by `setAll`, and has no localStorage
+// hydration, seed fallback, UI CRUD reducers or reset. A failed refetch
+// keeps the previously loaded skills.
 
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { keyOf, SKILLS_DATA, type SkillCategoryData, type SkillTechnology } from '@/entities/Skill';
-import {
-  addSkillCategory,
-  addTechnology,
-  deleteSkillCategory,
-  deleteTechnology,
-  resetToDefaults,
-  skillsReducer,
-  updateSkillCategory,
-  updateTechnology,
-} from './skillsSlice';
-import { SKILLS_STORAGE_KEY, persistSkills } from '../services/storage';
+import type { PublicSkillCategoryDto } from '@/shared/api';
+import { SKILLS_DATA, type SkillCategoryData } from '@/entities/Skill';
+import { setAll, skillsReducer } from './skillsSlice';
 
-const hydrated = (): SkillCategoryData[] => skillsReducer(undefined, { type: '@@INIT' });
+const INITIAL_STATE = skillsReducer(undefined, { type: '@@INIT' });
 
-const frontendTech: SkillTechnology = { name: 'Preact', iconSvg: 'preact' };
-
-beforeEach(() => {
-  localStorage.clear();
+const getSkillsFulfilled = (payload: PublicSkillCategoryDto[]) => ({
+  type: 'api/executeQuery/fulfilled',
+  payload,
+  meta: {
+    arg: {
+      endpointName: 'getSkills',
+      originalArgs: undefined,
+      queryCacheKey: 'getSkills(undefined)',
+      type: 'query',
+    },
+    requestId: 'skills-slice-test',
+    requestStatus: 'fulfilled',
+    fulfilledTimeStamp: Date.now(),
+  },
 });
 
-describe('lazy hydration (resume-rtk-lazy-hydration)', () => {
-  it('falls back to the seed when nothing is stored', () => {
-    expect(hydrated()).toEqual(SKILLS_DATA);
+const getSkillsRejected = () => ({
+  type: 'api/executeQuery/rejected',
+  payload: { status: 500, data: { title: 'Server error' } },
+  error: { message: 'Request failed' },
+  meta: {
+    arg: {
+      endpointName: 'getSkills',
+      originalArgs: undefined,
+      queryCacheKey: 'getSkills(undefined)',
+      type: 'query',
+    },
+    requestId: 'skills-slice-test',
+    requestStatus: 'rejected',
+    rejectedWithValue: true,
+    condition: false,
+    aborted: false,
+  },
+});
+
+describe('skillsSlice initial state', () => {
+  it('starts empty — no seed fallback', () => {
+    expect(INITIAL_STATE).toEqual([]);
+    expect(INITIAL_STATE).not.toEqual(SKILLS_DATA);
   });
 
-  it('hydrates the stored envelope on the FIRST reducer call, not at import', () => {
-    const stored: SkillCategoryData[] = JSON.parse(JSON.stringify(SKILLS_DATA));
-    const [first] = stored;
-    expect(first).toBeDefined();
-    if (first) first.categoryName = 'Frontend Edited';
-    expect(persistSkills(stored)).toBe(true);
+  it('ignores a legacy localStorage envelope (no storage hydration)', () => {
+    localStorage.setItem('resume.skills', JSON.stringify({ v: 1, data: SKILLS_DATA }));
 
     const state = skillsReducer(undefined, { type: '@@INIT' });
-    expect(state[0]?.categoryName).toBe('Frontend Edited');
-    expect(localStorage.getItem(SKILLS_STORAGE_KEY)).not.toBeNull();
+
+    expect(state).toEqual([]);
+    localStorage.clear();
   });
 
-  it('falls back to the seed when the stored envelope is corrupt', () => {
-    localStorage.setItem(SKILLS_STORAGE_KEY, '{broken');
-    expect(hydrated()).toEqual(SKILLS_DATA);
-  });
-});
-
-describe('addSkillCategory', () => {
-  it('appends a new category', () => {
-    const state = hydrated();
-    const next = skillsReducer(
-      state,
-      addSkillCategory({
-        category: 'methodologies',
-        categoryName: 'Methodologies',
-        technologies: [],
-      })
-    );
-    expect(next).toHaveLength(state.length + 1);
-    expect(next[next.length - 1]?.category).toBe('methodologies');
+  it('ignores legacy resetToDefaults actions', () => {
+    const state = skillsReducer(undefined, { type: 'adminSkills/resetToDefaults' });
+    expect(state).toEqual([]);
   });
 });
 
-describe('addTechnology', () => {
-  it('appends a technology to the matching category', () => {
-    const state = hydrated();
-    const next = skillsReducer(
-      state,
-      addTechnology({ categoryId: 'backend', technology: frontendTech })
-    );
-    const backend = next.find((category) => category.category === 'backend');
-    const techs = backend?.technologies ?? [];
-    expect(techs[techs.length - 1]).toEqual(frontendTech);
+describe('setAll', () => {
+  it('replaces the state with the given categories', () => {
+    const data: SkillCategoryData[] = [
+      {
+        category: 'frontend',
+        categoryName: 'Frontend',
+        technologies: [{ name: 'React', iconSvg: 'https://cdn.example/react.svg' }],
+      },
+    ];
+    expect(skillsReducer(INITIAL_STATE, setAll(data))).toBe(data);
   });
 
-  it('leaves the state untouched for an unknown category', () => {
-    const state = hydrated();
-    const next = skillsReducer(
-      state,
-      addTechnology({ categoryId: 'mobile', technology: frontendTech })
-    );
-    expect(next).toEqual(state);
-  });
-});
-
-describe('updateSkillCategory', () => {
-  it('merges the patch into the matching category', () => {
-    const state = hydrated();
-    const next = skillsReducer(
-      state,
-      updateSkillCategory({ category: 'frontend', patch: { categoryName: 'Front UI' } })
-    );
-    expect(next.find((c) => c.category === 'frontend')?.categoryName).toBe('Front UI');
-  });
-
-  it('leaves other categories untouched (R-8 immutability)', () => {
-    const state = hydrated();
-    const beforeBackend = JSON.stringify(state.find((c) => c.category === 'backend'));
-    const next = skillsReducer(
-      state,
-      updateSkillCategory({ category: 'frontend', patch: { categoryName: 'X' } })
-    );
-    expect(JSON.stringify(next.find((c) => c.category === 'backend'))).toBe(beforeBackend);
+  it('can set an explicit empty collection (empty state, not seed)', () => {
+    const data: SkillCategoryData[] = [
+      {
+        category: 'frontend',
+        categoryName: 'Frontend',
+        technologies: [{ name: 'React', iconSvg: 'https://cdn.example/react.svg' }],
+      },
+    ];
+    const loaded = skillsReducer(INITIAL_STATE, setAll(data));
+    expect(skillsReducer(loaded, setAll([]))).toEqual([]);
   });
 });
 
-describe('updateTechnology', () => {
-  it('merges the patch into the matching technology', () => {
-    const state = hydrated();
-    const next = skillsReducer(
-      state,
-      updateTechnology({ categoryId: 'frontend', techKey: 'React', patch: { invertInDark: true } })
-    );
-    const react = next
-      .find((c) => c.category === 'frontend')
-      ?.technologies.find((tech) => keyOf(tech) === 'React');
-    expect(react?.invertInDark).toBe(true);
-    expect(react?.iconSvg).toBe(
-      SKILLS_DATA[0]?.technologies.find((t) => keyOf(t) === 'React')?.iconSvg
-    );
+describe('getSkills.matchFulfilled', () => {
+  it('adapts DTOs into domain categories', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const payload = [
+      {
+        category: 'frontend',
+        categoryName: 'Frontend',
+        technologies: [
+          { name: 'React', iconSvg: '<svg><circle/></svg>', invertInDark: true },
+          {
+            name: '',
+            iconSvg: 'https://cdn.example/legacy.svg',
+            techKey: 'preact',
+            invertInDarkOverride: true,
+          },
+        ],
+      },
+      {
+        category: 'backend',
+        categoryName: 'Backend',
+        technologies: [{ name: 'Node.js', iconSvg: 'https://cdn.example/node.svg' }],
+      },
+    ] as unknown as PublicSkillCategoryDto[];
+
+    const state = skillsReducer(INITIAL_STATE, getSkillsFulfilled(payload));
+
+    expect(state).toEqual([
+      {
+        category: 'frontend',
+        categoryName: 'Frontend',
+        technologies: [
+          {
+            name: 'React',
+            iconSvg: 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg><circle/></svg>'),
+            invertInDark: true,
+          },
+          { name: 'preact', iconSvg: 'https://cdn.example/legacy.svg', invertInDark: true },
+        ],
+      },
+      {
+        category: 'backend',
+        categoryName: 'Backend',
+        technologies: [{ name: 'Node.js', iconSvg: 'https://cdn.example/node.svg' }],
+      },
+    ]);
+    warn.mockRestore();
   });
 
-  it('leaves the state untouched for an unknown technology name', () => {
-    const state = hydrated();
-    const next = skillsReducer(
-      state,
-      updateTechnology({ categoryId: 'frontend', techKey: 'Solid', patch: { invertInDark: true } })
-    );
-    expect(next).toEqual(state);
-  });
+  it('filters unknown categories with a warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const payload: PublicSkillCategoryDto[] = [
+      { category: 'mobile', categoryName: 'Mobile', technologies: [] },
+      { category: 'backend', categoryName: 'Backend', technologies: [] },
+    ];
 
-  it('leaves the state untouched for an unknown category', () => {
-    const state = hydrated();
-    const next = skillsReducer(
-      state,
-      updateTechnology({ categoryId: 'mobile', techKey: 'React', patch: { invertInDark: true } })
-    );
-    expect(next).toEqual(state);
-  });
-});
+    const state = skillsReducer(INITIAL_STATE, getSkillsFulfilled(payload));
 
-describe('deleteTechnology', () => {
-  it('removes the technology by name inside the category', () => {
-    const state = hydrated();
-    const before = state.find((c) => c.category === 'frontend')?.technologies.length ?? 0;
-    const next = skillsReducer(
-      state,
-      deleteTechnology({ categoryId: 'frontend', techKey: 'React' })
-    );
-    const after = next.find((c) => c.category === 'frontend')?.technologies.length ?? 0;
-    expect(after).toBe(before - 1);
-  });
-
-  it('leaves the state untouched for an unknown technology name', () => {
-    const state = hydrated();
-    const next = skillsReducer(
-      state,
-      deleteTechnology({ categoryId: 'frontend', techKey: 'Solid' })
-    );
-    expect(next).toEqual(state);
-  });
-});
-
-describe('deleteSkillCategory', () => {
-  it('removes the whole category', () => {
-    const state = hydrated();
-    const next = skillsReducer(state, deleteSkillCategory('devops'));
-    expect(next.some((c) => c.category === 'devops')).toBe(false);
-    expect(next).toHaveLength(state.length - 1);
-  });
-
-  it('leaves the state untouched for an unknown category', () => {
-    const state = hydrated();
-    const next = skillsReducer(state, deleteSkillCategory('mobile'));
-    expect(next).toEqual(state);
+    expect(state.map((category) => category.category)).toEqual(['backend']);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('mobile'));
+    warn.mockRestore();
   });
 });
 
-describe('resetToDefaults', () => {
-  it('returns the seed data', () => {
-    const state = hydrated();
-    const next = skillsReducer(state, resetToDefaults());
-    expect(next).toEqual(SKILLS_DATA);
-  });
+describe('getSkills.matchRejected', () => {
+  it('preserves the previously loaded skills instead of wiping them', () => {
+    const loaded: SkillCategoryData[] = [
+      {
+        category: 'frontend',
+        categoryName: 'Frontend',
+        technologies: [{ name: 'React', iconSvg: 'https://cdn.example/react.svg' }],
+      },
+    ];
+    const state = skillsReducer(INITIAL_STATE, setAll(loaded));
 
-  it('returns a CLONE — mutating the reset must not corrupt the seed constant', () => {
-    const state = hydrated();
-    const next = skillsReducer(state, resetToDefaults());
-    expect(next).not.toBe(SKILLS_DATA);
-    expect(next[0]).not.toBe(SKILLS_DATA[0]);
-    expect(next[0]?.technologies).not.toBe(SKILLS_DATA[0]?.technologies);
+    const next = skillsReducer(state, getSkillsRejected());
+
+    expect(next).toBe(state);
+    expect(next).toEqual(loaded);
+  });
+});
+
+describe('removed UI CRUD actions', () => {
+  it('leaves the state untouched for legacy slice actions', () => {
+    const loaded: SkillCategoryData[] = [
+      {
+        category: 'frontend',
+        categoryName: 'Frontend',
+        technologies: [{ name: 'React', iconSvg: 'https://cdn.example/react.svg' }],
+      },
+    ];
+    const state = skillsReducer(INITIAL_STATE, setAll(loaded));
+
+    expect(
+      skillsReducer(state, { type: 'adminSkills/deleteSkillCategory', payload: 'frontend' })
+    ).toBe(state);
+    expect(skillsReducer(state, { type: 'adminSkills/addSkillCategory', payload: {} })).toBe(state);
   });
 });

@@ -92,6 +92,24 @@ describe('SkillItem', () => {
       expect(typescriptIcon.src).toContain('typescript.svg');
     });
 
+    it('должен рендерить data-URI иконку (inline SVG) как src без подмены на placeholder', () => {
+      const dataUri =
+        'data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%3E%3C%2Fsvg%3E';
+      const category: SkillCategoryData = {
+        category: 'frontend',
+        categoryName: 'Frontend',
+        technologies: [{ name: 'Inline SVG Tech', iconSvg: dataUri }],
+      };
+
+      render(<SkillItem categoryData={category} />);
+
+      const icon = screen.getByAltText('Inline SVG Tech') as HTMLImageElement;
+      expect(icon.getAttribute('src')).toBe(dataUri);
+      // The empty-SVG placeholder (ICON_FALLBACK) carries a viewBox; a real
+      // inline SVG data URI must reach the img untouched.
+      expect(icon.getAttribute('src')).not.toContain('viewBox');
+    });
+
     it('должен рендерить grid с технологиями с role="list"', () => {
       const { container } = render(<SkillItem categoryData={mockBackendCategory} />);
 

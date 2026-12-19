@@ -64,6 +64,28 @@ describe('makeCategoryFormSchema', () => {
     expect(result.success).toBe(true);
   });
 
+  it('rejects changing the category key in edit mode (immutable)', () => {
+    const schema = makeCategoryFormSchema(EXISTING, 'frontend');
+    const result = schema.safeParse({ category: 'backend', categoryName: 'Frontend' });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const issue = result.error.issues.find((entry) => entry.path[0] === 'category');
+      expect(issue?.code).toBe('custom');
+      expect(issue?.message).toBe('skillsErrCategoryImmutable');
+    }
+  });
+
+  it('rejects changing the category key in edit mode → skillsErrCategoryImmutable', () => {
+    const schema = makeCategoryFormSchema(EXISTING, 'frontend');
+    const result = schema.safeParse({ category: 'backend', categoryName: 'Frontend' });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      const issue = result.error.issues.find((entry) => entry.path[0] === 'category');
+      expect(issue?.code).toBe('custom');
+      expect(issue?.message).toBe('skillsErrCategoryImmutable');
+    }
+  });
+
   it('rejects a value outside SKILL_CATEGORY_VALUES', () => {
     const result = makeCategoryFormSchema(EXISTING).safeParse({
       category: 'nope',

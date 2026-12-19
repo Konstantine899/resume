@@ -2,26 +2,31 @@
 // SkillCategoryForm — admin create/edit form for one category (WU-5)
 // ============================================
 //
-// Stage-1 CRUD (plan_skills_crud §7): react-hook-form + zodResolver
-// against `makeCategoryFormSchema(existing, current)` — uniqueness is
-// evaluated against the LIVE store so a record created after mount is
-// still caught.
+// E2 §4.3 (server-backed skills): writes go through the RTK Query
+// `upsertSkillCategory` mutation with a DTO built by the entity adapter
+// (`toSkillCategoryUpsertDto`); there is no localStorage persistence and no
+// local slice write — the post-mutation tag invalidation refetches the list.
 //
 // Invariants:
-// - persist BEFORE dispatch (§3): the persisted array and the dispatched
-//   payload derive from the same `all` snapshot — store === storage.
-// - Delete/Reset for the collection live in SkillsEditorList (§9); this
-//   form owns Save/Cancel only.
+// - `category`: one of SKILL_CATEGORY_VALUES, unique on create and immutable
+//   on edit (schema + disabled Select) → `skillsErrCategoryImmutable`.
+// - Edit preserves the category's CURRENT technologies from the store.
+// - Create sends an empty technologies array.
+// - Failed mutation keeps the form/modal open with an RFC 7807 message.
+// - Delete/Reset for the collection live in SkillsEditorList (§9); this form
+//   owns Save/Cancel only.
 // - ALL copy is i18n (i18n-first): labels, validation keys, toasts.
-// - Edit vs create: the `category` prop switches the mode; the page owns
-//   the key-remount (Design C).
 // - WU-5/A7: the form renders INSIDE the page's kit Modal — the modal
 //   header owns the visible title (this form no longer renders its own
-//   h2), and a SUCCESSFUL Save (create or edit) closes through
-//   `onExitEdit` — create used to stay open inline.
+//   h2), and a SUCCESSFUL Save (create or edit) closes through `onExitEdit`.
 
 import type { SkillCategory, SkillCategoryData } from '@/entities/Skill';
-import { SKILL_CATEGORY_VALUES } from '@/entities/Skill';
+import {
+  findUnwritableSkillIcon,
+  SKILL_CATEGORY_VALUES,
+  toSkillCategoryUpsertDto,
+} from '@/entities/Skill';
+import { apiSlice } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
@@ -31,12 +36,12 @@ import { Input } from '@/shared/ui/Input';
 import { Paragraph } from '@/shared/ui/Paragraph';
 import { Select } from '@/shared/ui/Select';
 import { zodResolver } from '@hookform/resolvers/zod';
-import React from 'react';
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
+import React, { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useDispatch, useSelector } from 'react-redux';
+import { logSkillRequestFailure, skillProblemMessage } from '../../model/lib/skillRequests';
 import { selectAllSkillsData } from '../../model/selectors/selectors';
-import { persistSkills } from '../../model/services/storage';
-import { addSkillCategory, updateSkillCategory } from '../../model/slices/skillsSlice';
 import {
   emptyCategoryFormValues,
   makeCategoryFormSchema,
@@ -63,9 +68,10 @@ export const SkillCategoryForm: React.FC<SkillCategoryFormProps> = ({
 }) => {
   // Same-feature selector + dispatch — legal inside AdminSkills (§8).
   const all = useSelector(selectAllSkillsData);
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { t } = useLanguage();
   const { addToast } = useToast();
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // Recomputed every render: a category added by a parallel action is
   // immediately part of the uniqueness check (resolver picks it up).
@@ -88,37 +94,51 @@ export const SkillCategoryForm: React.FC<SkillCategoryFormProps> = ({
   // ProjectForm pattern; watch() is React Compiler-incompatible).
   const values = useWatch({ control });
 
-  /** §3 order: persist → dispatch → toast → pristine form / exit. */
-  const handleSave = handleSubmit((data) => {
-    if (category) {
-      const patch = { category: data.category, categoryName: data.categoryName };
-      const next = all.map((entry) =>
-        entry.category === category.category ? { ...entry, ...patch } : entry
-      );
-      if (!persistSkills(next)) {
-        addToast({ message: t('skillsPersistError'), type: 'error' });
-        return; // form keeps the values; store unchanged (§7)
-      }
-      dispatch(updateSkillCategory({ category: category.category, patch }));
+  /** Server mutation → toast → reset/exit; failure keeps the form open. */
+  const handleSave = handleSubmit(async (data) => {
+    setSaveError(null);
+
+    const current = category
+      ? all.find((entry) => entry.category === category.category)
+      : undefined;
+    if (category && !current) {
+      const message = t('skillsSaveError');
+      setSaveError(message);
+      addToast({ message, type: 'error' });
+      return;
+    }
+    const record: SkillCategoryData = category
+      ? {
+          category: category.category,
+          categoryName: data.categoryName,
+          technologies: current?.technologies ?? [],
+        }
+      : {
+          category: data.category,
+          categoryName: data.categoryName,
+          technologies: [],
+        };
+
+    const unwritable = findUnwritableSkillIcon(record);
+    if (unwritable) {
+      const message = `${unwritable.name}: ${t('skillsErrIconWritable')}`;
+      setSaveError(message);
+      addToast({ message, type: 'error' });
+      return;
+    }
+
+    try {
+      await dispatch(
+        apiSlice.endpoints.upsertSkillCategory.initiate(toSkillCategoryUpsertDto(record))
+      ).unwrap();
       addToast({ message: t('skillsSaved'), type: 'success' });
-      reset(toCategoryFormValues({ ...category, ...patch }));
+      reset(category ? toCategoryFormValues(record) : emptyCategoryFormValues());
       onExitEdit?.();
-      return;
+    } catch (error) {
+      logSkillRequestFailure('category save', error);
+      setSaveError(skillProblemMessage(error, t('skillsSaveError')));
+      addToast({ message: t('skillsSaveError'), type: 'error' });
     }
-    const record: SkillCategoryData = {
-      category: data.category,
-      categoryName: data.categoryName,
-      technologies: [],
-    };
-    if (!persistSkills([...all, record])) {
-      addToast({ message: t('skillsPersistError'), type: 'error' });
-      return;
-    }
-    dispatch(addSkillCategory(record));
-    addToast({ message: t('skillsSaved'), type: 'success' });
-    reset(emptyCategoryFormValues());
-    // A7: successful create closes the modal too (was: inline form stayed open).
-    onExitEdit?.();
   });
 
   const handleCancel = () => {
@@ -139,11 +159,12 @@ export const SkillCategoryForm: React.FC<SkillCategoryFormProps> = ({
           label={t('skillsCategoryType')}
           options={SKILL_CATEGORY_VALUES.map((option) => ({ value: option, label: option }))}
           value={values.category ?? 'frontend'}
+          disabled={Boolean(category)}
           onChange={(value) => setValue('category', value as SkillCategory, { shouldDirty: true })}
         />
         {errors.category && (
           <Paragraph asChild theme="error" size="s">
-            <span role="alert">{t('skillsErrCategoryExists')}</span>
+            <span role="alert">{t(errors.category.message ?? 'skillsErrCategoryExists')}</span>
           </Paragraph>
         )}
       </div>
@@ -158,6 +179,12 @@ export const SkillCategoryForm: React.FC<SkillCategoryFormProps> = ({
           {...register('categoryName')}
         />
       </div>
+
+      {saveError ? (
+        <Paragraph asChild theme="error" size="s" data-testid="skill-category-form-error">
+          <span role="alert">{saveError}</span>
+        </Paragraph>
+      ) : null}
 
       <div className={styles.actions}>
         <Button type="submit" variant="primary" loading={isSubmitting} disabled={!isDirty}>
