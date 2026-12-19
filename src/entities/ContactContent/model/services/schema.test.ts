@@ -1,14 +1,13 @@
-// Schema tests (TDD red → green, plan Contact CRUD §7 + §5 envelope).
+// Schema tests (TDD red → green, plan Contact CRUD §7 + §5 flat document).
 // Expected values are independent literals — never recomputed the way
 // the implementation computes them.
 
+/* eslint-disable no-script-url */
+
 import { describe, expect, it } from 'vitest';
 
-import {
-  ContactContentEnvelopeSchema,
-  ContactContentSchema,
-  ContactFormDataSchema,
-} from './schema';
+import * as schemaModule from './schema';
+import { ContactContentSchema, ContactFormDataSchema } from './schema';
 import type { ContactContent } from '../types/types';
 
 const VALID: ContactContent = {
@@ -144,7 +143,7 @@ describe('ContactContentSchema', () => {
   });
 });
 
-describe('socialLinks (contact-social-crud R-1/S9)', () => {
+describe('socialLinks (contact-social-crud R-1/S9, E2 §4.5)', () => {
   it('accepts a document with socialLinks', () => {
     expect(ContactContentSchema.safeParse(VALID).success).toBe(true);
   });
@@ -167,18 +166,37 @@ describe('socialLinks (contact-social-crud R-1/S9)', () => {
     expect(ContactContentSchema.safeParse({ ...VALID, socialLinks: {} }).success).toBe(true);
   });
 
-  it('rejects an http:// href (https-only, S9)', () => {
+  it.each([
+    'http://github.com/x',
+    'https://github.com/x',
+    'mailto:hi@example.com',
+    'tel:+15551234567',
+  ])('accepts a safe scheme href: %s', (href) => {
     const doc = {
       ...VALID,
-      socialLinks: { github: { name: 'GitHub', href: 'http://github.com/x' } },
+      socialLinks: { github: { name: 'GitHub', href } },
     };
-    expect(ContactContentSchema.safeParse(doc).success).toBe(false);
+    expect(ContactContentSchema.safeParse(doc).success).toBe(true);
   });
 
   it('rejects a non-URL href', () => {
     const doc = {
       ...VALID,
       socialLinks: { github: { name: 'GitHub', href: 'github.com/x' } },
+    };
+    expect(ContactContentSchema.safeParse(doc).success).toBe(false);
+  });
+
+  it.each([
+    'javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'ftp://example.com/file',
+    '/relative/path',
+    '//protocol-relative.example',
+  ])('rejects an unsafe social href: %s', (href) => {
+    const doc = {
+      ...VALID,
+      socialLinks: { github: { name: 'GitHub', href } },
     };
     expect(ContactContentSchema.safeParse(doc).success).toBe(false);
   });
@@ -243,22 +261,15 @@ describe('ContactFormDataSchema (Create, §7)', () => {
   });
 });
 
-describe('ContactContentEnvelopeSchema', () => {
-  it('accepts { v: 1, content } with a valid document', () => {
-    expect(ContactContentEnvelopeSchema.safeParse({ v: 1, content: VALID }).success).toBe(true);
+describe('flat document contract (E2 §4.5)', () => {
+  it('parses to exactly the four flat fields (no envelope)', () => {
+    const parsed = ContactContentSchema.parse(VALID);
+    expect(Object.keys(parsed).sort()).toEqual(['email', 'formTexts', 'socialLinks', 'texts']);
   });
 
-  it('rejects an unknown version (future migration guard)', () => {
-    expect(ContactContentEnvelopeSchema.safeParse({ v: 2, content: VALID }).success).toBe(false);
-  });
-
-  it('rejects a missing content field', () => {
-    expect(ContactContentEnvelopeSchema.safeParse({ v: 1 }).success).toBe(false);
-  });
-
-  it('rejects an invalid document inside the envelope', () => {
-    expect(
-      ContactContentEnvelopeSchema.safeParse({ v: 1, content: { ...VALID, email: 'x' } }).success
-    ).toBe(false);
+  it('does not expose the legacy envelope schema or isHttpsUrl helper', () => {
+    expect(schemaModule).not.toHaveProperty('ContactContentEnvelopeSchema');
+    expect(schemaModule).not.toHaveProperty('isHttpsUrl');
+    expect(ContactContentSchema.safeParse({ v: 1, content: VALID }).success).toBe(false);
   });
 });

@@ -8,25 +8,29 @@
 // - all three Cards are collapsed by default (Skills A15/A17 geometry);
 // - table cells hold plain strings — NO inputs inside rows (R-4);
 // - every row carries Pencil/Trash2 in a nowrap `.cellActions` cell;
-// - the Card header holds «Add row» + «Reset table» (D5);
+// - the Card header holds «Add row» (reset-to-seed was retired with E2 §4.5);
 // - row add/edit happens in a kit Modal around <ContactRowForm/> (R-5);
-// - delete/reset are kit Modal confirms with Cancel-focus (R-6);
-// - the email keeps its own inline Save (D6, merged snapshot via the
-//   full-replace `updateContactContent`).
+// - delete is a kit Modal confirm with Cancel-focus (R-6);
+// - the email keeps its own inline Save (D6).
 //
-// contact-social-crud (plan rev.7 §10.2, R-5): the socials Card joins the
-// CRUD set (owner directive 2026-10-18 — D8 read-only is closed): rows
-// render from ContactContent.socialLinks, every URL cell is a ghost-variant
-// kit Link, rows carry Pencil/Trash2 in `.cellActions`, the header has
-// Add/Reset, and row add/edit goes through <ContactSocialForm/> in its
-// own Modal. SOCIAL_LINKS stays the SEED source (vitrina/Nav keep
-// reading the constant — split-brain accepted until the DB lands).
+// E2 §4.5 (server-backed): every granular save sends the full flat document
+// through the RTK Query `updateContactContent` mutation (`PUT /contact`) and
+// relies on tag invalidation/refetch — no localStorage, no local slice write,
+// no production seed. A null/empty server document starts as an empty form
+// (`email: ''`, empty tables/socials).
 //
 // Invariants kept from the stage-1 form:
-// - persist BEFORE dispatch; a failed write toasts and keeps the modal open.
 // - ALL copy is i18n key lookups, never literals.
+// - A failed mutation keeps the form/modal open with an RFC 7807 message
+//   (`contact-editor-form-error`), logs `x-request-id` and toasts the error.
 
-import type { ContactContent, ContactSocialLink, LocalizedText } from '@/entities/ContactContent';
+import {
+  ContactContentSchema,
+  type ContactContent,
+  type ContactSocialLink,
+  type LocalizedText,
+} from '@/entities/ContactContent';
+import { apiSlice } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { useConfirmAction } from '@/shared/lib/hooks/useConfirmAction';
@@ -34,26 +38,30 @@ import { classNames } from '@/shared/lib/utils/classNames';
 import { Badge } from '@/shared/ui/Badge';
 import { Button, IconButton } from '@/shared/ui/Button';
 import { Card } from '@/shared/ui/Card';
+import { EmptyState } from '@/shared/ui/EmptyState';
 import { Heading } from '@/shared/ui/Heading';
 import { Icon } from '@/shared/ui/Icon';
 import { Input } from '@/shared/ui/Input';
 import { Link } from '@/shared/ui/Link';
 import { Modal } from '@/shared/ui/Modal';
 import { Paragraph } from '@/shared/ui/Paragraph';
+import { Skeleton } from '@/shared/ui/Skeleton';
 import { Table } from '@/shared/ui/Table';
 import { Tooltip } from '@/shared/ui/Tooltip';
-import { Minus, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { useState } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { Minus, Pencil, Plus, Trash2 } from 'lucide-react';
+import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
+import React, { useMemo, useState } from 'react';
+import { useDispatch } from 'react-redux';
 import { z } from 'zod';
-import { selectContactContent } from '../../model/selectors/selectors';
-import { createContactSeed } from '../../model/services/seed';
-import { persistContactContent } from '../../model/services/storage';
+import {
+  contactContentViolation,
+  contactProblemMessage,
+  createEmptyContactContent,
+  logContactRequestFailure,
+  toContactContentDto,
+} from '../../model/lib/contactRequests';
 import {
   contactTableField,
-  removeContactTableRow,
-  resetContactTable,
-  updateContactContent,
   type ContactTableRow,
   type ContactTextTableRow,
 } from '../../model/slices/contactContentSlice';
@@ -84,19 +92,52 @@ const omitKey = (
   return copy;
 };
 
+/**
+ * E2 §4.5 load gate — the page owns the query, the form renders its status.
+ * `fulfilled` means "a successful load happened" (a `null` document is a
+ * valid empty load); `pending`/`rejected` are first-load states only. The
+ * page maps a background refetch of loaded data to `fulfilled` so the
+ * editor, its open modals and drafts stay mounted.
+ */
+export type ContactEditorQueryStatus = 'uninitialized' | 'pending' | 'fulfilled' | 'rejected';
+
 export interface ContactEditorFormProps {
   className?: string;
   'data-testid'?: string;
+  /**
+   * Store-fed Contact document (Design C): the page is the only layer that
+   * reads the slice. `null` is an explicit "loaded but empty" document.
+   */
+  content?: ContactContent | null;
+  /** Query state of `getContactContent`; only `fulfilled` opens the editor. */
+  queryStatus?: ContactEditorQueryStatus;
+  /** Re-initiates the query for the load-error state (the page owns dispatch). */
+  onRetry?: () => void;
 }
 
 export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
   className = '',
   'data-testid': testId = 'contact-editor-form',
+  content: storedContent = null,
+  queryStatus = 'uninitialized',
+  onRetry,
 }) => {
-  const content = useSelector(selectContactContent);
-  const dispatch = useDispatch();
+  // `fulfilled` = a successful load happened (a null document included).
+  // No save is reachable before it — the editor below is the only Save UI.
+  const isResolved = queryStatus === 'fulfilled';
+  const isLoadError = queryStatus === 'rejected';
+  // Null/empty server document starts empty — NEVER before the query resolves:
+  // an unresolved/rejected query must not become an empty PUT over real data.
+  const emptyContent = useMemo(() => createEmptyContactContent(), []);
+  const content = storedContent ?? emptyContent;
+  const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { t } = useLanguage();
   const { addToast } = useToast();
+
+  const violationMessage = (error: Parameters<typeof contactContentViolation>[0]) => {
+    const violation = contactContentViolation(error);
+    return violation.options ? t(violation.key, violation.options) : t(violation.key);
+  };
 
   // R-3: every group is COLLAPSED by default (owner directive 2026-10-18).
   const [collapsed, setCollapsed] = useState<Partial<Record<GroupId, boolean>>>({});
@@ -104,52 +145,48 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
   const collapseGroup = (group: GroupId) => setCollapsed((prev) => ({ ...prev, [group]: true }));
   const expandGroup = (group: GroupId) => setCollapsed((prev) => ({ ...prev, [group]: false }));
 
-  // D6: the email draft — its own mini-pipeline, no whole-document form.
-  const [emailDraft, setEmailDraft] = useState(content.email);
+  // D6: the email draft — null until the user types so a freshly loaded
+  // server document is reflected immediately.
+  const [emailDraft, setEmailDraft] = useState<string | null>(null);
+  const [savingEmail, setSavingEmail] = useState(false);
+  const [editorError, setEditorError] = useState<string | null>(null);
 
   // R-5: the row form modal (add when `row` is undefined, edit otherwise).
   const [pendingRow, setPendingRow] = useState<{
     table: ContactTextTableRow;
     row?: TableRow;
   } | null>(null);
-  // R-6: delete-row confirm + per-table reset confirm — the destructive-
-  // confirm state machines extracted to the shared hook (issue #302).
+  // R-6: delete-row confirm — the destructive-confirm state machine is the
+  // shared hook (issue #302); a failed mutation keeps the modal open.
   const {
     pending: pendingDelete,
+    confirming: deleting,
     cancelRef: cancelDeleteRef,
     request: requestDelete,
-    cancel: closeDelete,
+    cancel: cancelDelete,
     confirm: handleConfirmDelete,
   } = useConfirmAction<{ table: ContactTableRow; key: string }>({
-    onConfirm: ({ table, key }) => {
-      // R-6: persist-fail toasts and KEEPS the confirm modal open.
-      const next = withTableRows(content, table, omitKey(content[contactTableField(table)], key));
-      if (!persistContactContent(next)) {
-        addToast({ message: t('contactSaveError'), type: 'error' });
-        return false; // modal stays open (gold standard)
+    onConfirm: async ({ table, key }) => {
+      const rows = content[contactTableField(table)];
+      const next = withTableRows(content, table, omitKey(rows, key));
+      const validated = ContactContentSchema.safeParse(next);
+      if (!validated.success) {
+        setEditorError(violationMessage(validated.error));
+        return false; // modal stays open; no PUT of an invalid document
       }
-      dispatch(removeContactTableRow({ table, key }));
-      addToast({ message: t('contactSaved'), type: 'success' });
-      return true;
-    },
-  });
-
-  const {
-    pending: pendingResetTable,
-    cancelRef: cancelResetRef,
-    request: requestResetTable,
-    cancel: closeResetTable,
-    confirm: handleConfirmResetTable,
-  } = useConfirmAction<ContactTableRow>({
-    onConfirm: (table) => {
-      const next = withTableRows(content, table, createContactSeed()[contactTableField(table)]);
-      if (!persistContactContent(next)) {
+      try {
+        await dispatch(
+          apiSlice.endpoints.updateContactContent.initiate(toContactContentDto(next))
+        ).unwrap();
+        addToast({ message: t('contactSaved'), type: 'success' });
+        setEditorError(null);
+        return true;
+      } catch (error) {
+        logContactRequestFailure(`${table} row delete`, error);
+        setEditorError(contactProblemMessage(error, t('contactSaveError')));
         addToast({ message: t('contactSaveError'), type: 'error' });
-        return false; // modal stays open
+        return false; // modal stays open for a retry
       }
-      dispatch(resetContactTable({ table }));
-      addToast({ message: t('contactSaved'), type: 'success' });
-      return true;
     },
   });
 
@@ -161,8 +198,31 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
 
   const closeRowModal = () => setPendingRow(null);
   const closeSocialRowModal = () => setPendingSocialRow(null);
-  const openAddRow = (table: ContactTextTableRow) => setPendingRow({ table });
-  const openEditRow = (table: ContactTextTableRow, row: TableRow) => setPendingRow({ table, row });
+  const openAddRow = (table: ContactTextTableRow) => {
+    setEditorError(null);
+    setPendingRow({ table });
+  };
+  const openEditRow = (table: ContactTextTableRow, row: TableRow) => {
+    setEditorError(null);
+    setPendingRow({ table, row });
+  };
+  const openAddSocial = () => {
+    setEditorError(null);
+    setPendingSocialRow({});
+  };
+  const openEditSocial = (row: { key: string; value: ContactSocialLink }) => {
+    setEditorError(null);
+    setPendingSocialRow({ row });
+  };
+
+  const openDeleteConfirm = (item: { table: ContactTableRow; key: string }) => {
+    setEditorError(null);
+    requestDelete(item);
+  };
+  const closeDeleteConfirm = () => {
+    setEditorError(null);
+    cancelDelete();
+  };
 
   const groupName = (table: ContactTableRow) =>
     table === 'texts'
@@ -176,20 +236,35 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
 
   const socialRows = Object.entries(content.socialLinks).map(([key, value]) => ({ key, value }));
 
-  const emailParsed = emailSchema.safeParse(emailDraft);
+  const emailValue = emailDraft ?? content.email;
+  const emailParsed = emailSchema.safeParse(emailValue);
   const emailValid = emailParsed.success;
-  const emailDirty = emailDraft !== content.email;
+  const emailDirty = emailValue !== content.email;
 
-  /** D6: email-only save — merged snapshot through the full-replace action. */
-  const handleSaveEmail = () => {
+  /** D6: email-only save — full flat document through `PUT /contact`. */
+  const handleSaveEmail = async () => {
     if (!emailParsed.success) return; // the Input shows contactEmailInvalid
+    setEditorError(null);
     const next: ContactContent = { ...content, email: emailParsed.data };
-    if (!persistContactContent(next)) {
-      addToast({ message: t('contactSaveError'), type: 'error' });
-      return; // store unchanged; the draft stays for a retry
+    const validated = ContactContentSchema.safeParse(next);
+    if (!validated.success) {
+      setEditorError(violationMessage(validated.error));
+      return;
     }
-    dispatch(updateContactContent(next));
-    addToast({ message: t('contactSaved'), type: 'success' });
+    setSavingEmail(true);
+    try {
+      await dispatch(
+        apiSlice.endpoints.updateContactContent.initiate(toContactContentDto(next))
+      ).unwrap();
+      addToast({ message: t('contactSaved'), type: 'success' });
+      setEmailDraft(null);
+    } catch (error) {
+      logContactRequestFailure('contact email update', error);
+      setEditorError(contactProblemMessage(error, t('contactSaveError')));
+      addToast({ message: t('contactSaveError'), type: 'error' });
+    } finally {
+      setSavingEmail(false);
+    }
   };
 
   const makeColumns = (table: ContactTextTableRow) => [
@@ -226,7 +301,7 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
               icon={<Icon name={Trash2} size={20} color="inherit" decorative />}
               ariaLabel={t('adminContactDeleteRow')}
               data-testid={`contact-delete-${row.key}`}
-              onClick={() => requestDelete({ table, key: row.key })}
+              onClick={() => openDeleteConfirm({ table, key: row.key })}
             />
           </Tooltip>
         </div>
@@ -306,17 +381,6 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
                       onClick={() => openAddRow(table)}
                     />
                   </Tooltip>
-                  <Tooltip content={t('adminContactResetRows')} position="top" showDelay={0}>
-                    <IconButton
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      icon={<Icon name={RotateCcw} size={20} color="inherit" decorative />}
-                      ariaLabel={t('adminContactResetRows')}
-                      data-testid={`contact-reset-${table}`}
-                      onClick={() => requestResetTable(table)}
-                    />
-                  </Tooltip>
                 </div>
               </div>
               <div className={styles.blockContent} id={contentId}>
@@ -334,7 +398,6 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
     );
   };
 
-  // D8: the socials Card is a read-only preview — no actions, no Add/Reset.
   const renderSocialsGroup = () => {
     const contentId = 'contact-group-content-socials';
     const name = t('adminContactSocials');
@@ -392,7 +455,6 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
                     </Badge>
                   </Heading>
                 </div>
-                {/* Req-4: Add row + Reset table (texts/formTexts parity). */}
                 <div className={styles.actions} data-testid="contact-actions-socials">
                   <Tooltip content={t('adminContactAddRow')} position="top" showDelay={0}>
                     <IconButton
@@ -402,18 +464,7 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
                       icon={<Icon name={Plus} size={20} color="inherit" decorative />}
                       ariaLabel={t('adminContactAddRow')}
                       data-testid="contact-add-socials"
-                      onClick={() => setPendingSocialRow({})}
-                    />
-                  </Tooltip>
-                  <Tooltip content={t('adminContactResetRows')} position="top" showDelay={0}>
-                    <IconButton
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      icon={<Icon name={RotateCcw} size={20} color="inherit" decorative />}
-                      ariaLabel={t('adminContactResetRows')}
-                      data-testid="contact-reset-socials"
-                      onClick={() => requestResetTable('socials')}
+                      onClick={openAddSocial}
                     />
                   </Tooltip>
                 </div>
@@ -458,9 +509,7 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
                               icon={<Icon name={Pencil} size={20} color="inherit" decorative />}
                               ariaLabel={t('adminContactEditRow')}
                               data-testid={`contact-edit-socials-${row.key}`}
-                              onClick={() =>
-                                setPendingSocialRow({ row: { key: row.key, value: row.value } })
-                              }
+                              onClick={() => openEditSocial({ key: row.key, value: row.value })}
                             />
                           </Tooltip>
                           <Tooltip
@@ -475,7 +524,7 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
                               icon={<Icon name={Trash2} size={20} color="inherit" decorative />}
                               ariaLabel={t('adminContactDeleteRow')}
                               data-testid={`contact-delete-socials-${row.key}`}
-                              onClick={() => requestDelete({ table: 'socials', key: row.key })}
+                              onClick={() => openDeleteConfirm({ table: 'socials', key: row.key })}
                             />
                           </Tooltip>
                         </div>
@@ -491,6 +540,40 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
     );
   };
 
+  // E2 §4.5 load gate: an unresolved/rejected query never renders the
+  // editable editor — only a fulfilled query may treat a null slice as an
+  // empty document (and thus PUT it on save).
+  if (isLoadError || !isResolved) {
+    return (
+      <div className={classNames(styles.form, className)} data-testid={testId}>
+        <div className={styles.intro}>
+          <Heading level={2}>{t('adminContactTitle')}</Heading>
+          <Paragraph theme="muted">{t('adminContactHint')}</Paragraph>
+        </div>
+        {isLoadError ? (
+          <div data-testid="contact-editor-load-error" role="alert">
+            <EmptyState
+              title={t('contactLoadError')}
+              action={
+                <Button type="button" variant="outline" onClick={onRetry}>
+                  {t('contactRetry')}
+                </Button>
+              }
+            />
+          </div>
+        ) : (
+          <div
+            data-testid="contact-editor-loading"
+            aria-busy="true"
+            aria-label={t('contactLoading')}
+          >
+            <Skeleton variant="rounded" width="100%" height={220} />
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className={classNames(styles.form, className)} data-testid={testId}>
       <div className={styles.intro}>
@@ -503,9 +586,9 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
         <div className={styles.emailInput}>
           <Input
             label={t('adminFieldEmail')}
-            value={emailDraft}
+            value={emailValue}
             onChange={(event) => setEmailDraft(event.target.value)}
-            error={emailDraft.trim() !== '' && !emailValid ? t('contactEmailInvalid') : undefined}
+            error={emailValue.trim() !== '' && !emailValid ? t('contactEmailInvalid') : undefined}
             type="email"
             maxLength={120}
             autoComplete="email"
@@ -515,12 +598,19 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
         <Button
           type="button"
           variant="primary"
-          disabled={!emailDirty || !emailValid}
+          loading={savingEmail}
+          disabled={!emailDirty || !emailValid || savingEmail}
           onClick={handleSaveEmail}
         >
           {t('contactSave')}
         </Button>
       </div>
+
+      {pendingDelete === null && editorError ? (
+        <Paragraph asChild theme="error" size="s" data-testid="contact-editor-form-error">
+          <span role="alert">{editorError}</span>
+        </Paragraph>
+      ) : null}
 
       {renderTableGroup('texts')}
       {renderTableGroup('formTexts')}
@@ -568,10 +658,10 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
       </Modal>
 
       {/* R-6: delete-row confirm — subtitle names the key, focus starts
-          on «Отмена», persist-fail keeps the modal open. */}
+          on «Отмена», a failed mutation keeps the modal open. */}
       <Modal
         isOpen={pendingDelete !== null}
-        onClose={closeDelete}
+        onClose={closeDeleteConfirm}
         title={t('adminContactDeleteRow')}
         subtitle={
           pendingDelete ? t('adminContactDeleteRowName', { key: pendingDelete.key }) : undefined
@@ -580,12 +670,18 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
         initialFocusRef={cancelDeleteRef}
         footer={
           <>
-            <Button ref={cancelDeleteRef} type="button" variant="outline" onClick={closeDelete}>
+            <Button
+              ref={cancelDeleteRef}
+              type="button"
+              variant="outline"
+              onClick={closeDeleteConfirm}
+            >
               {t('contactCancel')}
             </Button>
             <Button
               type="button"
               variant="danger"
+              loading={deleting}
               data-testid="contact-delete-confirm"
               onClick={handleConfirmDelete}
             >
@@ -594,38 +690,11 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
           </>
         }
       >
-        {null}
-      </Modal>
-
-      {/* R-6: per-table reset confirm — Cancel-focus, same fail-parity. */}
-      <Modal
-        isOpen={pendingResetTable !== null}
-        onClose={closeResetTable}
-        title={t('adminContactResetRows')}
-        subtitle={
-          pendingResetTable
-            ? t('adminContactResetRowsConfirm', { table: groupName(pendingResetTable) })
-            : undefined
-        }
-        size="sm"
-        initialFocusRef={cancelResetRef}
-        footer={
-          <>
-            <Button ref={cancelResetRef} type="button" variant="outline" onClick={closeResetTable}>
-              {t('contactCancel')}
-            </Button>
-            <Button
-              type="button"
-              variant="danger"
-              data-testid="contact-reset-confirm"
-              onClick={handleConfirmResetTable}
-            >
-              {t('adminContactResetRows')}
-            </Button>
-          </>
-        }
-      >
-        {null}
+        {pendingDelete !== null && editorError ? (
+          <Paragraph asChild theme="error" size="s" data-testid="contact-editor-form-error">
+            <span role="alert">{editorError}</span>
+          </Paragraph>
+        ) : null}
       </Modal>
     </div>
   );

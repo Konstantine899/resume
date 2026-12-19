@@ -9,7 +9,10 @@ import {
   getExternalLinkProps,
   hasSafeUrlScheme,
   isExternalLink,
+  isSafeHref,
+  SAFE_HREF_SCHEMES,
   sanitizeHref,
+  toSafeHref,
 } from './externalLink';
 
 describe('isExternalLink', () => {
@@ -87,6 +90,57 @@ describe('hasSafeUrlScheme', () => {
 
   it('should reject vbscript: and other unknown schemes', () => {
     expect(hasSafeUrlScheme('vbscript:msgbox(1)')).toBe(false);
+  });
+});
+
+describe('isSafeHref', () => {
+  it('exposes exactly the http/https/mailto/tel allow-list', () => {
+    expect(SAFE_HREF_SCHEMES).toEqual(['http:', 'https:', 'mailto:', 'tel:']);
+  });
+
+  it.each([
+    'http://example.com',
+    'https://github.com/konstantin-atroshchenko',
+    'mailto:hi@example.com',
+    'tel:+15551234567',
+    '  https://example.com/path  ',
+  ])('accepts %s', (href) => {
+    expect(isSafeHref(href)).toBe(true);
+  });
+
+  it.each([
+    'javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'ftp://example.com/file',
+    '/relative/path',
+    '//protocol-relative.example',
+    'example.com/no-scheme',
+    '   ',
+    '',
+  ])('rejects %s', (href) => {
+    expect(isSafeHref(href)).toBe(false);
+  });
+});
+
+describe('toSafeHref', () => {
+  it('trims and returns a safe href', () => {
+    expect(toSafeHref('  https://example.com  ')).toBe('https://example.com');
+    expect(toSafeHref(' http://example.com/path ')).toBe('http://example.com/path');
+    expect(toSafeHref(' mailto:hi@example.com ')).toBe('mailto:hi@example.com');
+    expect(toSafeHref(' tel:+15551234567 ')).toBe('tel:+15551234567');
+  });
+
+  it('returns undefined for unsafe schemes and relative paths', () => {
+    expect(toSafeHref('javascript:alert(1)')).toBeUndefined();
+    expect(toSafeHref('data:text/html,<script>alert(1)</script>')).toBeUndefined();
+    expect(toSafeHref('ftp://example.com')).toBeUndefined();
+    expect(toSafeHref('/relative')).toBeUndefined();
+  });
+
+  it('returns undefined for undefined, empty and whitespace values', () => {
+    expect(toSafeHref(undefined)).toBeUndefined();
+    expect(toSafeHref('')).toBeUndefined();
+    expect(toSafeHref('   ')).toBeUndefined();
   });
 });
 

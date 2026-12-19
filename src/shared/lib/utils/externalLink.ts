@@ -77,3 +77,39 @@ export const getExternalLinkProps = (rel?: string): { target: '_blank'; rel: str
     rel: classNames(rel, 'noopener', 'noreferrer'),
   };
 };
+
+/**
+ * Explicit schemes allowed for user-editable links (contact socials, etc.).
+ * Unlike `hasSafeUrlScheme`, relative paths and scheme-less values are NOT
+ * accepted here: the value must be a complete safe URL.
+ */
+export const SAFE_HREF_SCHEMES = ['http:', 'https:', 'mailto:', 'tel:'] as const;
+
+/**
+ * Returns true only when `href` parses as a URL whose protocol is one of
+ * `http:`, `https:`, `mailto:` or `tel:`. Rejects relative paths,
+ * protocol-relative values, and dangerous schemes (`javascript:`, `data:`, ...).
+ */
+export const isSafeHref = (href: string): boolean => {
+  const trimmed = href.trim();
+  if (!trimmed) {
+    return false;
+  }
+  try {
+    const protocol = new URL(trimmed).protocol.toLowerCase();
+    return (SAFE_HREF_SCHEMES as readonly string[]).includes(protocol);
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Returns the trimmed href when it is safe to render, `undefined` otherwise.
+ */
+export const toSafeHref = (href: string | undefined): string | undefined => {
+  if (!href) {
+    return undefined;
+  }
+  const trimmed = href.trim();
+  return isSafeHref(trimmed) ? trimmed : undefined;
+};

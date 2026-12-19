@@ -1,40 +1,62 @@
+/* eslint-disable no-script-url */
 // ============================================
-// ContactSocialForm tests (contact-social-crud R-4, plan rev.7 §10.2)
+// ContactSocialForm tests (E2 §4.5 server-backed per-row modal)
 // ============================================
 //
 // The social-row modal form: add mode (key + name + href) and edit mode
-// (key read-only, values prefilled). All THREE fields are kit Inputs —
-// they are short scalars, the Textarea convention (rev.6 §10.1) applies
-// only to long text. RED-first contract: pristine Save is disabled,
-// zod errors surface as i18n keys, persist runs BEFORE the dispatch
-// (golden standard) and a persist failure keeps the form open.
-// Harness mirrors ContactRowForm.test.
+// (key read-only, values prefilled). All THREE fields are kit Inputs — they
+// are short scalars. Validation is single-sourced with the entity contract:
+// hrefs must be http(s), mailto or tel. A save sends the full flat document
+// through the RTK Query `updateContactContent` mutation (`PUT /contact`);
+// there is no localStorage and no local slice write. A failed mutation keeps
+// the form open with the RFC 7807 message (`contact-social-form-error`),
+// logs the request id and toasts `contactSaveError`.
 
-import type { ContactContent, ContactSocialLink } from '@/entities/ContactContent';
+import type { ContactSocialLink } from '@/entities/ContactContent';
+import type { ContactContentDto } from '@/shared/api';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ContactSocialForm } from './ContactSocialForm';
 import { createContactSeed } from '../../model/services/seed';
+import { ContactSocialForm } from './ContactSocialForm';
 
-const { persistSpy, upsertSpy, addToast } = vi.hoisted(() => ({
-  persistSpy: vi.fn((_content: ContactContent) => true),
-  upsertSpy: vi.fn((payload: unknown) => ({ type: 'contactContent/upsertRow', payload })),
+const mocks = vi.hoisted(() => ({
+  initiate: vi.fn(),
   addToast: vi.fn(),
 }));
 
-vi.mock('../../model/services/storage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/services/storage')>()),
-  persistContactContent: persistSpy,
-}));
+vi.mock('@/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api')>();
+  return {
+    ...actual,
+    apiSlice: {
+      ...actual.apiSlice,
+      endpoints: {
+        ...actual.apiSlice.endpoints,
+        updateContactContent: {
+          ...actual.apiSlice.endpoints.updateContactContent,
+          initiate:
+            mocks.initiate as unknown as typeof actual.apiSlice.endpoints.updateContactContent.initiate,
+        },
+      },
+    },
+  };
+});
 
-vi.mock('../../model/slices/contactContentSlice', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/slices/contactContentSlice')>()),
-  upsertContactTableRow: upsertSpy,
-}));
+vi.mock('react-redux', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-redux')>();
+  return {
+    ...actual,
+    useDispatch: () => (action: unknown) => action,
+  };
+});
 
+// Deterministic labels: t(key) => key — assertions target raw i18n keys.
+// Rendered options as `${key}:${value}` (the name-max error interpolates
+// { max }).
 vi.mock('@/shared/lib/i18n/hooks', () => ({
   useLanguage: () => ({
-    t: (key: string) => key,
+    t: (key: string, options?: Record<string, string | number>) =>
+      options && Object.keys(options).length > 0 ? `${key}:${Object.values(options)[0]}` : key,
     language: 'en',
     setLanguage: vi.fn(),
     toggleLanguage: vi.fn(),
@@ -44,23 +66,33 @@ vi.mock('@/shared/lib/i18n/hooks', () => ({
 
 vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/lib/contexts/ToastContext')>()),
-  useToast: () => ({ addToast, removeToast: vi.fn() }),
+  useToast: () => ({ addToast: mocks.addToast, removeToast: vi.fn() }),
 }));
 
-// react-redux is mocked instead of StoreProvider (features → app is a
-// banned FSD hop). The real selector runs against the seed document.
-vi.mock('react-redux', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-redux')>();
-  const { createContactSeed: seed } = await import('../../model/services/seed');
-  const state = { contactContent: seed() };
-  return {
-    ...actual,
-    useSelector: (selector: (s: typeof state) => unknown) => selector(state),
-    useDispatch: () => (_action: unknown) => undefined,
-  };
-});
-
 const SEED = createContactSeed();
+
+const makeProblemError = (options?: {
+  status?: number;
+  title?: string;
+  detail?: string;
+  requestId?: string;
+}) => {
+  const status = options?.status ?? 500;
+  return {
+    status,
+    data: {
+      title: options?.title ?? 'Server error',
+      detail: options?.detail ?? 'Try later',
+      status,
+    },
+    meta: {
+      response: new Response(null, {
+        status,
+        headers: { 'x-request-id': options?.requestId ?? 'req-social-1' },
+      }),
+    },
+  };
+};
 
 const renderForm = (
   props: Partial<Parameters<typeof ContactSocialForm>[0]> = {},
@@ -80,27 +112,30 @@ const keyInput = () => screen.getByLabelText('adminContactRowKey') as HTMLInputE
 const nameInput = () => screen.getByLabelText('adminContactSocialName') as HTMLInputElement;
 const hrefInput = () => screen.getByLabelText('adminContactSocialUrl') as HTMLInputElement;
 const saveButton = () => screen.getByRole('button', { name: 'contactSave' });
+const lastDto = (): ContactContentDto =>
+  mocks.initiate.mock.calls[mocks.initiate.mock.calls.length - 1]?.[0] as ContactContentDto;
 
 beforeEach(() => {
-  localStorage.clear();
   vi.clearAllMocks();
-  persistSpy.mockReturnValue(true);
+  mocks.initiate.mockImplementation((dto: ContactContentDto) => ({
+    unwrap: () => Promise.resolve(dto),
+  }));
 });
 
 afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('ContactSocialForm: add mode (R-4)', () => {
+describe('ContactSocialForm: add mode (E2 §4.5)', () => {
   it('renders key/name/href as Inputs with caps, Save disabled while pristine', () => {
     renderForm();
 
-    // Short scalars stay Inputs — the Textarea convention is for long text.
     expect(keyInput().tagName).toBe('INPUT');
     expect(nameInput().tagName).toBe('INPUT');
     expect(hrefInput().tagName).toBe('INPUT');
     expect(keyInput()).toHaveAttribute('maxlength', '64');
     expect(nameInput()).toHaveAttribute('maxlength', '48');
+    expect(hrefInput()).toHaveAttribute('maxlength', '2048');
     expect(keyInput()).toHaveValue('');
     expect(nameInput()).toHaveValue('');
     expect(hrefInput()).toHaveValue('');
@@ -108,44 +143,67 @@ describe('ContactSocialForm: add mode (R-4)', () => {
     expect(screen.getByRole('button', { name: 'contactCancel' })).toBeInTheDocument();
   });
 
-  it('saves a new row: persist BEFORE dispatch, success toast, exit', async () => {
+  it('PUTs the full flat document with the new social row, toasts and exits', async () => {
+    const exit = vi.fn();
+    renderForm({}, exit);
+
+    fireEvent.change(keyInput(), { target: { value: 'website' } });
+    fireEvent.change(nameInput(), { target: { value: 'Site' } });
+    fireEvent.change(hrefInput(), { target: { value: 'https://example.com' } });
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(mocks.initiate).toHaveBeenCalledTimes(1));
+    const dto = lastDto();
+    expect(dto.socialLinks['website']).toEqual({
+      name: 'Site',
+      href: 'https://example.com',
+    });
+    expect(dto.socialLinks['github']).toEqual(SEED.socialLinks['github']);
+    expect(dto.texts).toEqual(SEED.texts);
+    expect(dto.formTexts).toEqual(SEED.formTexts);
+    expect(dto.email).toBe(SEED.email);
+    expect(dto).not.toHaveProperty('v');
+    expect(dto).not.toHaveProperty('content');
+    expect(mocks.addToast).toHaveBeenCalledWith({ message: 'contactSaved', type: 'success' });
+    await waitFor(() => expect(exit).toHaveBeenCalledTimes(1));
+  });
+
+  it.each(['http://example.com', 'https://example.com', 'mailto:hi@example.com', 'tel:+123456'])(
+    'accepts the safe href %s',
+    async (href) => {
+      renderForm();
+
+      fireEvent.change(keyInput(), { target: { value: 'website' } });
+      fireEvent.change(nameInput(), { target: { value: 'Site' } });
+      fireEvent.change(hrefInput(), { target: { value: href } });
+      fireEvent.click(saveButton());
+
+      await waitFor(() => expect(mocks.initiate).toHaveBeenCalledTimes(1));
+      expect(lastDto().socialLinks['website']).toEqual({ name: 'Site', href });
+    }
+  );
+
+  it.each([
+    'javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'ftp://example.com/file',
+    '/relative/path',
+    '//protocol-relative.example',
+  ])('rejects the unsafe href %s with adminContactSocialUrlInvalid', async (href) => {
     renderForm();
 
     fireEvent.change(keyInput(), { target: { value: 'website' } });
     fireEvent.change(nameInput(), { target: { value: 'Site' } });
-    fireEvent.change(hrefInput(), { target: { value: 'https://example.com' } });
+    fireEvent.change(hrefInput(), { target: { value: href } });
     fireEvent.click(saveButton());
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = persistSpy.mock.calls[0]?.[0] as ContactContent;
-    expect(persisted.socialLinks['website']).toEqual({
-      name: 'Site',
-      href: 'https://example.com',
-    });
-    expect(upsertSpy).toHaveBeenCalledWith({
-      table: 'socials',
-      key: 'website',
-      value: { name: 'Site', href: 'https://example.com' },
-    });
-    // Golden standard: persist runs BEFORE the dispatch.
-    expect(persistSpy.mock.invocationCallOrder[0] as number).toBeLessThan(
-      upsertSpy.mock.invocationCallOrder[0] as number
+    await waitFor(() =>
+      expect(screen.getByText('adminContactSocialUrlInvalid')).toBeInTheDocument()
     );
-    expect(addToast).toHaveBeenCalledWith({ message: 'contactSaved', type: 'success' });
+    expect(mocks.initiate).not.toHaveBeenCalled();
   });
 
-  it('a successful add closes the modal (exit called)', async () => {
-    const { exitSpy } = renderForm();
-
-    fireEvent.change(keyInput(), { target: { value: 'website' } });
-    fireEvent.change(nameInput(), { target: { value: 'Site' } });
-    fireEvent.change(hrefInput(), { target: { value: 'https://example.com' } });
-    fireEvent.click(saveButton());
-
-    await waitFor(() => expect(exitSpy).toHaveBeenCalled());
-  });
-
-  it('rejects a duplicate key with the i18n key and never persists', async () => {
+  it('rejects a duplicate key with the i18n key and sends nothing', async () => {
     renderForm();
 
     fireEvent.change(keyInput(), { target: { value: 'github' } });
@@ -153,11 +211,8 @@ describe('ContactSocialForm: add mode (R-4)', () => {
     fireEvent.change(hrefInput(), { target: { value: 'https://gh.io' } });
     fireEvent.click(saveButton());
 
-    await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('adminContactRowKeyExists')
-    );
-    expect(persistSpy).not.toHaveBeenCalled();
-    expect(upsertSpy).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText('adminContactRowKeyExists')).toBeInTheDocument());
+    expect(mocks.initiate).not.toHaveBeenCalled();
   });
 
   it('rejects a non-slug key with adminContactRowKeyInvalid', async () => {
@@ -168,10 +223,8 @@ describe('ContactSocialForm: add mode (R-4)', () => {
     fireEvent.change(hrefInput(), { target: { value: 'https://example.com' } });
     fireEvent.click(saveButton());
 
-    await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('adminContactRowKeyInvalid')
-    );
-    expect(persistSpy).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText('adminContactRowKeyInvalid')).toBeInTheDocument());
+    expect(mocks.initiate).not.toHaveBeenCalled();
   });
 
   it('rejects an empty name with adminContactSocialNameRequired', async () => {
@@ -182,9 +235,9 @@ describe('ContactSocialForm: add mode (R-4)', () => {
     fireEvent.click(saveButton());
 
     await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('adminContactSocialNameRequired')
+      expect(screen.getByRole('alert')).toHaveTextContent(/^adminContactSocialNameRequired/)
     );
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(mocks.initiate).not.toHaveBeenCalled();
   });
 
   it('rejects a name over 48 chars with adminContactSocialNameMax', async () => {
@@ -196,9 +249,9 @@ describe('ContactSocialForm: add mode (R-4)', () => {
     fireEvent.click(saveButton());
 
     await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('adminContactSocialNameMax')
+      expect(screen.getByText('adminContactSocialNameMax:48')).toBeInTheDocument()
     );
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(mocks.initiate).not.toHaveBeenCalled();
   });
 
   it('rejects an empty href with adminContactSocialUrlRequired', async () => {
@@ -209,28 +262,13 @@ describe('ContactSocialForm: add mode (R-4)', () => {
     fireEvent.click(saveButton());
 
     await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('adminContactSocialUrlRequired')
+      expect(screen.getByText('adminContactSocialUrlRequired')).toBeInTheDocument()
     );
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(mocks.initiate).not.toHaveBeenCalled();
   });
 
-  it('rejects a non-https href with adminContactSocialUrlInvalid', async () => {
-    renderForm();
-
-    fireEvent.change(keyInput(), { target: { value: 'website' } });
-    fireEvent.change(nameInput(), { target: { value: 'Site' } });
-    fireEvent.change(hrefInput(), { target: { value: 'http://example.com' } });
-    fireEvent.click(saveButton());
-
-    await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('adminContactSocialUrlInvalid')
-    );
-    expect(persistSpy).not.toHaveBeenCalled();
-  });
-
-  it('keeps the form open and toasts on a persist failure (gold standard)', async () => {
-    persistSpy.mockReturnValue(false);
-    const { exitSpy } = renderForm();
+  it('blocks the save when the document email is empty and sends nothing', async () => {
+    renderForm({ content: { ...SEED, email: '' } });
 
     fireEvent.change(keyInput(), { target: { value: 'website' } });
     fireEvent.change(nameInput(), { target: { value: 'Site' } });
@@ -238,14 +276,56 @@ describe('ContactSocialForm: add mode (R-4)', () => {
     fireEvent.click(saveButton());
 
     await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith({ message: 'contactSaveError', type: 'error' })
+      expect(screen.getByTestId('contact-social-form-error')).toHaveTextContent(
+        'contactEmailInvalid'
+      )
     );
-    expect(upsertSpy).not.toHaveBeenCalled();
-    expect(exitSpy).not.toHaveBeenCalled();
+    expect(mocks.initiate).not.toHaveBeenCalled();
+    expect(keyInput()).toBeInTheDocument();
+  });
+
+  it('keeps the form open, shows RFC 7807 error, logs and toasts on failure', async () => {
+    const error = makeProblemError({
+      status: 500,
+      title: 'Server error',
+      detail: 'Try later',
+      requestId: 'req-social-save',
+    });
+    mocks.initiate.mockImplementation(() => ({
+      unwrap: () => Promise.reject(error),
+    }));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const exit = vi.fn();
+    try {
+      renderForm({}, exit);
+
+      fireEvent.change(keyInput(), { target: { value: 'website' } });
+      fireEvent.change(nameInput(), { target: { value: 'Site' } });
+      fireEvent.change(hrefInput(), { target: { value: 'https://example.com' } });
+      fireEvent.click(saveButton());
+
+      await waitFor(() =>
+        expect(screen.getByTestId('contact-social-form-error')).toHaveTextContent(
+          'Server error: Try later (500)'
+        )
+      );
+      expect(errorSpy).toHaveBeenCalledWith('[AdminContact] social row save failed', {
+        status: 500,
+        requestId: 'req-social-save',
+      });
+      expect(mocks.addToast).toHaveBeenCalledWith({
+        message: 'contactSaveError',
+        type: 'error',
+      });
+      expect(exit).not.toHaveBeenCalled();
+      expect(keyInput()).toBeInTheDocument();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
 
-describe('ContactSocialForm: edit mode (R-4)', () => {
+describe('ContactSocialForm: edit mode (E2 §4.5)', () => {
   const GITHUB = SEED.socialLinks['github'] as ContactSocialLink;
 
   it('prefills values and keeps the key read-only', () => {
@@ -261,23 +341,31 @@ describe('ContactSocialForm: edit mode (R-4)', () => {
     expect(saveButton()).toBeDisabled(); // pristine
   });
 
-  it('edits the row in place: same key, key order kept, persist before dispatch', async () => {
+  it('rejects an edit-mode key change with adminContactRowKeyExists and sends nothing', async () => {
     renderForm({ row: { key: 'github', value: GITHUB } });
+
+    fireEvent.change(keyInput(), { target: { value: 'changed' } });
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(screen.getByText('adminContactRowKeyExists')).toBeInTheDocument());
+    expect(mocks.initiate).not.toHaveBeenCalled();
+  });
+
+  it('edits the row in place: same key, key order kept, full DTO PUT', async () => {
+    const exit = vi.fn();
+    renderForm({ row: { key: 'github', value: GITHUB } }, exit);
 
     fireEvent.change(nameInput(), { target: { value: 'GH' } });
     fireEvent.click(saveButton());
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = persistSpy.mock.calls[0]?.[0] as ContactContent;
-    expect(Object.keys(persisted.socialLinks)).toEqual(Object.keys(SEED.socialLinks));
-    expect(persisted.socialLinks['github']).toEqual({ ...GITHUB, name: 'GH' });
-    expect(upsertSpy).toHaveBeenCalledWith({
-      table: 'socials',
-      key: 'github',
-      value: { ...GITHUB, name: 'GH' },
-    });
-    expect(persistSpy.mock.invocationCallOrder[0] as number).toBeLessThan(
-      upsertSpy.mock.invocationCallOrder[0] as number
-    );
+    await waitFor(() => expect(mocks.initiate).toHaveBeenCalledTimes(1));
+    const dto = lastDto();
+    expect(Object.keys(dto.socialLinks)).toEqual(Object.keys(SEED.socialLinks));
+    expect(dto.socialLinks['github']).toEqual({ ...GITHUB, name: 'GH' });
+    expect(dto.texts).toEqual(SEED.texts);
+    expect(dto.formTexts).toEqual(SEED.formTexts);
+    expect(dto.email).toBe(SEED.email);
+    expect(mocks.addToast).toHaveBeenCalledWith({ message: 'contactSaved', type: 'success' });
+    await waitFor(() => expect(exit).toHaveBeenCalledTimes(1));
   });
 });

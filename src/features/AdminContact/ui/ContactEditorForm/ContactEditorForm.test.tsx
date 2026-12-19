@@ -1,45 +1,57 @@
+/* eslint-disable no-script-url */
 // ============================================
-// ContactEditorForm tests (contact-rows-crud R-3..R-6, plan rev.5 §10)
+// ContactEditorForm tests (contact-rows-crud R-3..R-6, E2 §4.5)
 // ============================================
 //
-// The reworked admin surface: three collapsed-by-default Cards (Skills
-// geometry), input-free table rows with Pencil/Trash2 cell actions (Jobs
-// parity), add/edit row modal, delete/reset confirms with Cancel-focus and
-// the persist-fail-keeps-modal-open parity, and the email's own Save.
-// Harness: mocked storage/slice/react-redux, identity `t`, real selector
-// against a seed-shaped state (ContactEditorForm old suite pattern).
+// Server-backed admin surface: every save dispatches the full flat
+// document through the RTK Query `updateContactContent` mutation
+// (`PUT /contact`). Tests capture the mutation payload, verify failure
+// keeps the modal open with the RFC 7807 message and request-id log,
+// and prove null/empty documents start blank (never the seed).
 
-import type { ContactContent } from '@/entities/ContactContent';
+import { adaptContactContent, type ContactContent } from '@/entities/ContactContent';
+import { CONTACT_EMAIL } from '@/entities/ContactContent';
+import type { ContactContentDto } from '@/shared/api';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ContactEditorForm } from './ContactEditorForm';
+
 import { createContactSeed } from '../../model/services/seed';
+import { ContactEditorForm, type ContactEditorQueryStatus } from './ContactEditorForm';
 
-const { persistSpy, updateSpy, upsertSpy, removeRowSpy, resetTableSpy, addToast } = vi.hoisted(
-  () => ({
-    persistSpy: vi.fn((_content: ContactContent) => true),
-    updateSpy: vi.fn((payload: unknown) => ({ type: 'contactContent/update', payload })),
-    upsertSpy: vi.fn((payload: unknown) => ({ type: 'contactContent/upsertRow', payload })),
-    removeRowSpy: vi.fn((payload: unknown) => ({ type: 'contactContent/removeRow', payload })),
-    resetTableSpy: vi.fn((payload: unknown) => ({ type: 'contactContent/resetTable', payload })),
-    addToast: vi.fn(),
-  })
-);
-
-vi.mock('../../model/services/storage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/services/storage')>()),
-  persistContactContent: persistSpy,
+const mocks = vi.hoisted(() => ({
+  state: {
+    contactContent: null as ContactContent | null,
+  },
+  initiate: vi.fn(),
+  addToast: vi.fn(),
 }));
 
-vi.mock('../../model/slices/contactContentSlice', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../model/slices/contactContentSlice')>()),
-  updateContactContent: updateSpy,
-  upsertContactTableRow: upsertSpy,
-  removeContactTableRow: removeRowSpy,
-  resetContactTable: resetTableSpy,
-}));
+vi.mock('@/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/shared/api')>();
+  return {
+    ...actual,
+    apiSlice: {
+      ...actual.apiSlice,
+      endpoints: {
+        ...actual.apiSlice.endpoints,
+        updateContactContent: {
+          ...actual.apiSlice.endpoints.updateContactContent,
+          initiate:
+            mocks.initiate as unknown as typeof actual.apiSlice.endpoints.updateContactContent.initiate,
+        },
+      },
+    },
+  };
+});
 
-// Deterministic labels: t(key) => key (Nav.test pattern).
+vi.mock('react-redux', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-redux')>();
+  return {
+    ...actual,
+    useDispatch: () => (action: unknown) => action,
+  };
+});
+
 vi.mock('@/shared/lib/i18n/hooks', () => ({
   useLanguage: () => ({
     t: (key: string) => key,
@@ -52,27 +64,49 @@ vi.mock('@/shared/lib/i18n/hooks', () => ({
 
 vi.mock('@/shared/lib/contexts/ToastContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/lib/contexts/ToastContext')>()),
-  useToast: () => ({ addToast, removeToast: vi.fn() }),
+  useToast: () => ({ addToast: mocks.addToast, removeToast: vi.fn() }),
 }));
-
-// react-redux is mocked instead of StoreProvider (features → app is a
-// banned FSD hop). The real selector runs against the seed document.
-vi.mock('react-redux', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('react-redux')>();
-  const { createContactSeed: seed } = await import('../../model/services/seed');
-  const state = { contactContent: seed() };
-  return {
-    ...actual,
-    useSelector: (selector: (s: typeof state) => unknown) => selector(state),
-    useDispatch: () => (_action: unknown) => undefined,
-  };
-});
 
 const SEED = createContactSeed();
 
-const renderForm = () => render(<ContactEditorForm />);
+const makeProblemError = (options?: {
+  status?: number;
+  title?: string;
+  detail?: string;
+  requestId?: string;
+}) => {
+  const status = options?.status ?? 409;
+  return {
+    status,
+    data: {
+      title: options?.title ?? 'Conflict',
+      detail: options?.detail ?? 'Row already exists',
+      status,
+    },
+    meta: {
+      response: new Response(null, {
+        status,
+        headers: { 'x-request-id': options?.requestId ?? 'req-editor-1' },
+      }),
+    },
+  };
+};
 
-/** DOM order: texts, formTexts, socials — the identity t drops the name. */
+type RenderOverrides = {
+  content?: ContactContent | null;
+  queryStatus?: ContactEditorQueryStatus;
+  onRetry?: () => void;
+};
+
+// The form is prop-driven (E2 §4.5 Design C): render with an explicit query
+// status instead of mocking the module-scoped RTK Query selector.
+const renderForm = ({
+  content = mocks.state.contactContent,
+  queryStatus = 'fulfilled',
+  onRetry,
+}: RenderOverrides = {}) =>
+  render(<ContactEditorForm content={content} queryStatus={queryStatus} onRetry={onRetry} />);
+
 const expandGroup = (index: number) => {
   const strips = screen.getAllByRole('button', { name: 'adminContactExpandGroup' });
   fireEvent.click(strips[index] as HTMLElement);
@@ -80,17 +114,98 @@ const expandGroup = (index: number) => {
 
 const emailInput = () => screen.getByLabelText('adminFieldEmail') as HTMLInputElement;
 const emailSave = () => screen.getByRole('button', { name: 'contactSave' });
-const lastPersisted = (): ContactContent =>
-  persistSpy.mock.calls[persistSpy.mock.calls.length - 1]?.[0] as ContactContent;
+const lastDto = (): ContactContentDto =>
+  mocks.initiate.mock.calls[mocks.initiate.mock.calls.length - 1]?.[0] as ContactContentDto;
+
+const dialogSave = () =>
+  within(screen.getByRole('dialog')).getByRole('button', { name: 'contactSave' });
 
 beforeEach(() => {
-  localStorage.clear();
   vi.clearAllMocks();
-  persistSpy.mockReturnValue(true);
+  mocks.state.contactContent = SEED;
+  mocks.initiate.mockImplementation((dto: ContactContentDto) => ({
+    unwrap: () => Promise.resolve(dto),
+  }));
 });
 
 afterEach(() => {
   vi.clearAllMocks();
+});
+
+describe('ContactEditorForm: query load gate (E2 §4.5)', () => {
+  it.each(['uninitialized', 'pending'] as const)(
+    'shows the loading skeleton for a first-load %s query (no successful load yet) — no editor and no PUT',
+    (status) => {
+      mocks.state.contactContent = null;
+      renderForm({ queryStatus: status });
+
+      expect(screen.getByTestId('contact-editor-loading')).toBeInTheDocument();
+      expect(screen.queryByLabelText('adminFieldEmail')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'contactSave' })).not.toBeInTheDocument();
+      expect(screen.queryAllByRole('button', { name: 'adminContactExpandGroup' })).toHaveLength(0);
+      expect(screen.queryAllByRole('table')).toHaveLength(0);
+      expect(mocks.initiate).not.toHaveBeenCalled();
+    }
+  );
+
+  it('does not open the editor for a pending first load even if content is present', () => {
+    // The page maps a background refetch of cached data to `fulfilled`; a
+    // literal `pending` prop therefore means "no successful load yet".
+    renderForm({ queryStatus: 'pending' });
+
+    expect(screen.getByTestId('contact-editor-loading')).toBeInTheDocument();
+    expect(screen.queryByLabelText('adminFieldEmail')).not.toBeInTheDocument();
+    expect(mocks.initiate).not.toHaveBeenCalled();
+  });
+
+  it('shows the load error with retry for a rejected query — no editable editor and no PUT', () => {
+    mocks.state.contactContent = null;
+    const onRetry = vi.fn();
+    renderForm({ queryStatus: 'rejected', onRetry });
+
+    expect(screen.getByTestId('contact-editor-load-error')).toBeInTheDocument();
+    expect(screen.getByText('contactLoadError')).toBeInTheDocument();
+    const retry = screen.getByRole('button', { name: 'contactRetry' });
+    expect(retry).toBeInTheDocument();
+    expect(screen.queryByLabelText('adminFieldEmail')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'contactSave' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('contact-editor-form-error')).not.toBeInTheDocument();
+    expect(mocks.initiate).not.toHaveBeenCalled();
+
+    fireEvent.click(retry);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts blank on a fulfilled null document and saves a valid email', async () => {
+    mocks.state.contactContent = null;
+    renderForm();
+
+    expect(emailInput()).toHaveValue('');
+    expect(emailSave()).toBeDisabled();
+
+    fireEvent.change(emailInput(), { target: { value: 'new@example.com' } });
+    fireEvent.click(emailSave());
+
+    await waitFor(() => expect(mocks.initiate).toHaveBeenCalledTimes(1));
+    expect(lastDto()).toEqual({
+      email: 'new@example.com',
+      texts: {},
+      formTexts: {},
+      socialLinks: {},
+    });
+    expect(mocks.addToast).toHaveBeenCalledWith({ message: 'contactSaved', type: 'success' });
+  });
+
+  it('prefills the editor from fulfilled content', () => {
+    const doc: ContactContent = { ...SEED, email: 'owner@example.com' };
+    mocks.state.contactContent = doc;
+    renderForm();
+
+    expect(emailInput()).toHaveValue('owner@example.com');
+    expect(emailSave()).toBeDisabled();
+    expandGroup(0);
+    expect(screen.getByText('contactDescription')).toBeInTheDocument();
+  });
 });
 
 describe('ContactEditorForm: collapsed cards (R-3)', () => {
@@ -100,20 +215,50 @@ describe('ContactEditorForm: collapsed cards (R-3)', () => {
     expect(
       screen.getByRole('heading', { level: 2, name: 'adminContactTitle' })
     ).toBeInTheDocument();
-    expect(screen.getByLabelText('adminFieldEmail')).toBeInTheDocument();
-    // One strip per group: texts, formTexts, socials.
+    expect(screen.getByText('adminContactHint')).toBeInTheDocument();
+    expect(emailInput()).toHaveValue(SEED.email);
+    expect(emailSave()).toBeDisabled();
     expect(screen.getAllByRole('button', { name: 'adminContactExpandGroup' })).toHaveLength(3);
-    // Captions sit OUTSIDE the Cards while collapsed (Skills B1).
     expect(screen.getByTestId('contact-caption-texts')).toBeInTheDocument();
     expect(screen.getByTestId('contact-caption-formTexts')).toBeInTheDocument();
     expect(screen.getByTestId('contact-caption-socials')).toBeInTheDocument();
     expect(screen.queryAllByRole('table')).toHaveLength(0);
+    expect(screen.queryByTestId('contact-reset-texts')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('contact-reset-formTexts')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('contact-reset-socials')).not.toBeInTheDocument();
+  });
+
+  it('starts a null server document blank — no seed email, rows or socials', () => {
+    mocks.state.contactContent = null;
+    renderForm();
+
+    expect(emailInput()).toHaveValue('');
+    expect(emailInput()).not.toHaveValue(CONTACT_EMAIL);
+    expandGroup(0);
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.queryByTestId(/^contact-edit-/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId(/^contact-delete-/)).not.toBeInTheDocument();
+
+    // After the texts group expands, the remaining strips are [formTexts, socials].
+    expandGroup(1);
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
+  });
+
+  it('does not seed an empty server document', () => {
+    mocks.state.contactContent = { email: '', texts: {}, formTexts: {}, socialLinks: {} };
+    renderForm();
+
+    expect(emailInput()).toHaveValue('');
+    expandGroup(0);
+    expect(screen.queryByTestId(/^contact-edit-/)).not.toBeInTheDocument();
+    expandGroup(1);
+    expect(screen.queryAllByRole('link')).toHaveLength(0);
   });
 
   it('expands a group into a table and collapses back (ARA roundtrip)', () => {
     renderForm();
 
-    expandGroup(0); // texts
+    expandGroup(0);
     expect(screen.getByRole('table')).toBeInTheDocument();
     const collapse = screen.getByRole('button', { name: 'adminContactCollapseGroup' });
     expect(collapse).toHaveAttribute('aria-expanded', 'false');
@@ -121,33 +266,29 @@ describe('ContactEditorForm: collapsed cards (R-3)', () => {
 
     fireEvent.click(collapse);
     expect(screen.queryAllByRole('table')).toHaveLength(0);
-    // The strip is back with aria-expanded="true" and NO dangling controls.
-    const strip = screen.getAllByRole('button', { name: 'adminContactExpandGroup' });
-    expect(strip).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: 'adminContactExpandGroup' })).toHaveLength(3);
   });
 });
 
 describe('ContactEditorForm: table rows (R-4)', () => {
-  it('texts table renders ten rows as plain strings — zero inputs in cells', () => {
+  it('renders the texts table as plain strings — zero inputs in cells', () => {
     renderForm();
     expandGroup(0);
 
     const table = screen.getByRole('table');
     expect(table.querySelectorAll('input, textarea')).toHaveLength(0);
-    // 10 data rows + the header row.
-    expect(screen.getAllByRole('row')).toHaveLength(11);
-    // Field labels are t(key) lookups; values are the store strings.
+    expect(screen.getAllByRole('row')).toHaveLength(Object.keys(SEED.texts).length + 1);
     expect(screen.getByText('contactDescription')).toBeInTheDocument();
   });
 
-  it('formTexts table renders four rows', () => {
+  it('renders the formTexts table', () => {
     renderForm();
     expandGroup(1);
 
-    expect(screen.getAllByRole('row')).toHaveLength(5);
+    expect(screen.getAllByRole('row')).toHaveLength(Object.keys(SEED.formTexts).length + 1);
   });
 
-  it('every row carries Pencil + Trash2 in the SAME cell (no stacking)', () => {
+  it('puts Pencil + Trash2 in the SAME actions cell', () => {
     renderForm();
     expandGroup(0);
 
@@ -155,22 +296,21 @@ describe('ContactEditorForm: table rows (R-4)', () => {
       expect(screen.getByTestId(`contact-edit-${key}`)).toBeInTheDocument();
       expect(screen.getByTestId(`contact-delete-${key}`)).toBeInTheDocument();
     }
-    // Same td = one horizontal actions cell per row (resume-table-cell-actions-row).
     expect(screen.getByTestId('contact-edit-sending').closest('td')).toBe(
       screen.getByTestId('contact-delete-sending').closest('td')
     );
   });
 });
 
-describe('ContactEditorForm: row modal (R-5)', () => {
-  it('row edit opens the modal prefilled; save persists, dispatches and exits', async () => {
+describe('ContactEditorForm: row modal (R-5, E2 §4.5)', () => {
+  it('row edit opens the modal prefilled; save PUTs the full flat document and exits', async () => {
     renderForm();
     expandGroup(0);
 
     fireEvent.click(screen.getByTestId('contact-edit-sending'));
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('adminContactEditRow')).toBeInTheDocument(); // title = dialog name
-    expect(within(dialog).getByText('adminFieldTexts')).toBeInTheDocument(); // subtitle = table
+    expect(within(dialog).getByText('adminContactEditRow')).toBeInTheDocument();
+    expect(within(dialog).getByText('adminFieldTexts')).toBeInTheDocument();
     const keyField = within(dialog).getByLabelText('adminContactRowKey') as HTMLInputElement;
     expect(keyField).toHaveValue('sending');
     expect(keyField).toHaveAttribute('readonly');
@@ -178,21 +318,23 @@ describe('ContactEditorForm: row modal (R-5)', () => {
     fireEvent.change(within(dialog).getByLabelText('adminContactRowEn'), {
       target: { value: 'Updated EN' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'contactSave' }));
+    fireEvent.click(dialogSave());
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = lastPersisted();
-    expect(persisted.texts['sending']?.en).toBe('Updated EN');
-    expect(upsertSpy).toHaveBeenCalledWith({
-      table: 'texts',
-      key: 'sending',
-      value: expect.objectContaining({ en: 'Updated EN' }),
+    await waitFor(() => expect(mocks.initiate).toHaveBeenCalledTimes(1));
+    const dto = lastDto();
+    expect(dto.texts['sending']).toEqual({
+      en: 'Updated EN',
+      ru: SEED.texts['sending']?.ru,
     });
-    expect(addToast).toHaveBeenCalledWith({ message: 'contactSaved', type: 'success' });
+    expect(dto.formTexts).toEqual(SEED.formTexts);
+    expect(dto.email).toBe(SEED.email);
+    expect(dto).not.toHaveProperty('v');
+    expect(dto).not.toHaveProperty('content');
+    expect(mocks.addToast).toHaveBeenCalledWith({ message: 'contactSaved', type: 'success' });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('add row appends a custom row to the target table', async () => {
+  it('add row appends a custom row to the target table only', async () => {
     renderForm();
     expandGroup(0);
 
@@ -208,21 +350,45 @@ describe('ContactEditorForm: row modal (R-5)', () => {
     fireEvent.change(within(dialog).getByLabelText('adminContactRowRu'), {
       target: { value: 'Привет' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'contactSave' }));
+    fireEvent.click(dialogSave());
 
-    await waitFor(() =>
-      expect(upsertSpy).toHaveBeenCalledWith({
-        table: 'texts',
-        key: 'customRow',
-        value: { en: 'Hi', ru: 'Привет' },
-      })
-    );
-    const persisted = lastPersisted();
-    expect(persisted.texts['customRow']).toEqual({ en: 'Hi', ru: 'Привет' });
-    expect(persisted.formTexts).toEqual(SEED.formTexts); // other table untouched
+    await waitFor(() => expect(mocks.initiate).toHaveBeenCalledTimes(1));
+    const dto = lastDto();
+    expect(dto.texts['customRow']).toEqual({ en: 'Hi', ru: 'Привет' });
+    expect(dto.texts['sending']).toEqual(SEED.texts['sending']);
+    expect(dto.formTexts).toEqual(SEED.formTexts);
+    expect(mocks.addToast).toHaveBeenCalledWith({ message: 'contactSaved', type: 'success' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('a duplicate key is blocked inside the add modal', async () => {
+  it('add row on a null document is blocked by the empty email (no PUT)', async () => {
+    mocks.state.contactContent = null;
+    renderForm();
+    expandGroup(0);
+
+    fireEvent.click(screen.getByTestId('contact-add-texts'));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('adminContactRowKey'), {
+      target: { value: 'customRow' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('adminContactRowEn'), {
+      target: { value: 'Hi' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('adminContactRowRu'), {
+      target: { value: 'Привет' },
+    });
+    fireEvent.click(dialogSave());
+
+    await waitFor(() =>
+      expect(within(dialog).getByTestId('contact-row-form-error')).toHaveTextContent(
+        'contactEmailInvalid'
+      )
+    );
+    expect(mocks.initiate).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('a duplicate key is blocked inside the add modal without a request', async () => {
     renderForm();
     expandGroup(0);
 
@@ -237,12 +403,12 @@ describe('ContactEditorForm: row modal (R-5)', () => {
     fireEvent.change(within(dialog).getByLabelText('adminContactRowRu'), {
       target: { value: 'Привет' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'contactSave' }));
+    fireEvent.click(dialogSave());
 
     await waitFor(() =>
       expect(within(dialog).getByText('adminContactRowKeyExists')).toBeInTheDocument()
     );
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(mocks.initiate).not.toHaveBeenCalled();
   });
 
   it('add modal for formTexts targets the formTexts table', async () => {
@@ -251,8 +417,7 @@ describe('ContactEditorForm: row modal (R-5)', () => {
 
     fireEvent.click(screen.getByTestId('contact-add-formTexts'));
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText('adminFieldFormTexts')).toBeInTheDocument(); // subtitle
-    // R-1 (contact-row-textarea): formTexts cap = 120 on the Textareas.
+    expect(within(dialog).getByText('adminFieldFormTexts')).toBeInTheDocument();
     expect(within(dialog).getByLabelText('adminContactRowEn')).toHaveAttribute('maxlength', '120');
     fireEvent.change(within(dialog).getByLabelText('adminContactRowKey'), {
       target: { value: 'customToast' },
@@ -263,28 +428,26 @@ describe('ContactEditorForm: row modal (R-5)', () => {
     fireEvent.change(within(dialog).getByLabelText('adminContactRowRu'), {
       target: { value: 'Тост' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'contactSave' }));
+    fireEvent.click(dialogSave());
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = lastPersisted();
-    expect(persisted.formTexts['customToast']).toEqual({ en: 'Toast', ru: 'Тост' });
-    expect(persisted.texts).toEqual(SEED.texts); // texts untouched
+    await waitFor(() => expect(mocks.initiate).toHaveBeenCalledTimes(1));
+    const dto = lastDto();
+    expect(dto.formTexts['customToast']).toEqual({ en: 'Toast', ru: 'Тост' });
+    expect(dto.texts).toEqual(SEED.texts);
   });
 });
 
-describe('ContactEditorForm: confirmations (R-6)', () => {
-  it('delete opens a named confirm with Cancel focused; Cancel persists nothing', async () => {
+describe('ContactEditorForm: confirmations (R-6, E2 §4.5)', () => {
+  it('delete opens a named confirm with Cancel focused; Cancel sends nothing', async () => {
     renderForm();
     expandGroup(0);
 
     fireEvent.click(screen.getByTestId('contact-delete-sending'));
     const dialog = screen.getByRole('dialog');
-    // Title === confirm-button label (Skills parity) — assert the HEADING.
     expect(
       within(dialog).getByRole('heading', { name: 'adminContactDeleteRow' })
     ).toBeInTheDocument();
-    expect(within(dialog).getByText('adminContactDeleteRowName')).toBeInTheDocument(); // subtitle
-    // The focus lands on «Отмена» via initialFocusRef (async — waitFor).
+    expect(within(dialog).getByText('adminContactDeleteRowName')).toBeInTheDocument();
     await waitFor(() =>
       expect(document.activeElement).toBe(
         within(dialog).getByRole('button', { name: 'contactCancel' })
@@ -293,102 +456,134 @@ describe('ContactEditorForm: confirmations (R-6)', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'contactCancel' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(persistSpy).not.toHaveBeenCalled();
+    expect(mocks.initiate).not.toHaveBeenCalled();
   });
 
-  it('delete confirm removes the row from the table only', async () => {
+  it('delete confirm PUTs the full document without that row only', async () => {
     renderForm();
     expandGroup(0);
 
     fireEvent.click(screen.getByTestId('contact-delete-sending'));
     fireEvent.click(within(screen.getByRole('dialog')).getByTestId('contact-delete-confirm'));
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = lastPersisted();
-    expect(persisted.texts['sending']).toBeUndefined();
-    expect(Object.keys(persisted.texts)).toHaveLength(Object.keys(SEED.texts).length - 1);
-    expect(persisted.formTexts).toEqual(SEED.formTexts);
-    expect(removeRowSpy).toHaveBeenCalledWith({ table: 'texts', key: 'sending' });
+    await waitFor(() => expect(mocks.initiate).toHaveBeenCalledTimes(1));
+    const dto = lastDto();
+    expect(dto.texts['sending']).toBeUndefined();
+    expect(Object.keys(dto.texts)).toHaveLength(Object.keys(SEED.texts).length - 1);
+    expect(dto.formTexts).toEqual(SEED.formTexts);
+    expect(mocks.addToast).toHaveBeenCalledWith({ message: 'contactSaved', type: 'success' });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('persist failure keeps the confirm modal open and toasts the error', async () => {
-    persistSpy.mockReturnValue(false);
+  it('delete confirm is blocked by an empty email and sends no PUT', async () => {
+    mocks.state.contactContent = {
+      email: '',
+      texts: { sending: { en: 'Sending', ru: 'Отправка' } },
+      formTexts: {},
+      socialLinks: {},
+    };
     renderForm();
     expandGroup(0);
 
     fireEvent.click(screen.getByTestId('contact-delete-sending'));
-    fireEvent.click(within(screen.getByRole('dialog')).getByTestId('contact-delete-confirm'));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByTestId('contact-delete-confirm'));
 
     await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith({ message: 'contactSaveError', type: 'error' })
+      expect(within(dialog).getByTestId('contact-editor-form-error')).toHaveTextContent(
+        'contactEmailInvalid'
+      )
     );
-    expect(removeRowSpy).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog')).toBeInTheDocument(); // still open
+    expect(mocks.initiate).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
-  it('reset restores the seed rows of THAT table only', async () => {
+  it('delete failure keeps the confirm modal open with RFC 7807 error, log and toast', async () => {
+    const error = makeProblemError({
+      status: 409,
+      title: 'Delete failed',
+      detail: 'Row is in use',
+      requestId: 'req-del-1',
+    });
+    mocks.initiate.mockImplementation(() => ({
+      unwrap: () => Promise.reject(error),
+    }));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      renderForm();
+      expandGroup(0);
+
+      fireEvent.click(screen.getByTestId('contact-delete-sending'));
+      const dialog = screen.getByRole('dialog');
+      fireEvent.click(within(dialog).getByTestId('contact-delete-confirm'));
+
+      await waitFor(() =>
+        expect(within(dialog).getByTestId('contact-editor-form-error')).toHaveTextContent(
+          'Delete failed: Row is in use (409)'
+        )
+      );
+      expect(errorSpy).toHaveBeenCalledWith('[AdminContact] texts row delete failed', {
+        status: 409,
+        requestId: 'req-del-1',
+      });
+      expect(mocks.addToast).toHaveBeenCalledWith({
+        message: 'contactSaveError',
+        type: 'error',
+      });
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it('has no reset-to-seed controls on any card', () => {
     renderForm();
     expandGroup(0);
+    // After the texts group expands, the remaining strips are [formTexts, socials].
+    expandGroup(1);
 
-    // Make the reset observable: add a custom row first.
-    fireEvent.click(screen.getByTestId('contact-add-texts'));
-    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('adminContactRowKey'), {
-      target: { value: 'customRow' },
-    });
-    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('adminContactRowEn'), {
-      target: { value: 'Hi' },
-    });
-    fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('adminContactRowRu'), {
-      target: { value: 'Привет' },
-    });
-    fireEvent.click(
-      within(screen.getByRole('dialog')).getByRole('button', { name: 'contactSave' })
-    );
-    await waitFor(() => expect(upsertSpy).toHaveBeenCalledTimes(1));
-
-    fireEvent.click(screen.getByTestId('contact-reset-texts'));
-    const dialog = screen.getByRole('dialog');
-    // Title === confirm-button label (Skills parity) — assert the HEADING.
-    expect(
-      within(dialog).getByRole('heading', { name: 'adminContactResetRows' })
-    ).toBeInTheDocument();
-    expect(within(dialog).getByText('adminContactResetRowsConfirm')).toBeInTheDocument(); // subtitle
-    fireEvent.click(within(dialog).getByTestId('contact-reset-confirm'));
-
-    await waitFor(() => expect(resetTableSpy).toHaveBeenCalledWith({ table: 'texts' }));
-    const persisted = lastPersisted();
-    expect(Object.keys(persisted.texts)).toEqual(Object.keys(SEED.texts)); // customRow gone
-    expect(persisted.formTexts).toEqual(SEED.formTexts); // other table intact
-    expect(persisted.email).toBe(SEED.email);
+    expect(screen.queryByTestId('contact-reset-texts')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('contact-reset-formTexts')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('contact-reset-socials')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('contact-reset-confirm')).not.toBeInTheDocument();
   });
 });
 
 describe('ContactEditorForm: socials card CRUD (contact-social-crud R-5)', () => {
-  it('renders document rows with ghost links, per-row actions and header affordances', () => {
+  it('renders the server social rows with ghost links and per-row actions', () => {
     renderForm();
     expandGroup(2);
 
-    // Rows come from ContactContent.socialLinks (3 seed rows + header).
     expect(screen.getAllByRole('row')).toHaveLength(Object.keys(SEED.socialLinks).length + 1);
-
-    // Req-1: every URL cell is a ghost-variant kit Link (owner directive).
     const links = screen.getAllByRole('link');
     expect(links).toHaveLength(Object.keys(SEED.socialLinks).length);
     for (const link of links) {
       expect(link.className).toContain('ghost');
     }
-
-    // Req-2: per-row Pencil/Trash2 …
     expect(screen.getByTestId('contact-edit-socials-github')).toBeInTheDocument();
     expect(screen.getByTestId('contact-delete-socials-github')).toBeInTheDocument();
-    // … and the header Add/Reset affordances (req-4, Jobs/Skills parity).
     expect(screen.getByTestId('contact-actions-socials')).toBeInTheDocument();
     expect(screen.getByTestId('contact-add-socials')).toBeInTheDocument();
-    expect(screen.getByTestId('contact-reset-socials')).toBeInTheDocument();
+    expect(screen.queryByTestId('contact-reset-socials')).not.toBeInTheDocument();
   });
 
-  it('add row: the modal form persists and upserts a social row', async () => {
+  it('hides unsafe social links from the admin table', () => {
+    // Store ingestion adapts the flat DTO and filters unsafe hrefs.
+    mocks.state.contactContent = adaptContactContent({
+      ...SEED,
+      socialLinks: {
+        github: SEED.socialLinks['github'] ?? { name: 'GitHub', href: 'https://github.com/x' },
+        xss: { name: 'XSS', href: 'javascript:alert(1)' },
+      },
+    });
+    renderForm();
+    expandGroup(2);
+
+    expect(screen.getByText('GitHub')).toBeInTheDocument();
+    expect(screen.queryByText('XSS')).not.toBeInTheDocument();
+  });
+
+  it('add row: the modal form PUTs the full document with the new social row', async () => {
     renderForm();
     expandGroup(2);
 
@@ -404,18 +599,42 @@ describe('ContactEditorForm: socials card CRUD (contact-social-crud R-5)', () =>
     fireEvent.change(within(dialog).getByLabelText('adminContactSocialUrl'), {
       target: { value: 'https://example.com' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'contactSave' }));
+    fireEvent.click(dialogSave());
 
-    await waitFor(() =>
-      expect(upsertSpy).toHaveBeenCalledWith({
-        table: 'socials',
-        key: 'website',
-        value: { name: 'Site', href: 'https://example.com' },
-      })
-    );
-    const persisted = lastPersisted();
-    expect(persisted.socialLinks['website']).toEqual({ name: 'Site', href: 'https://example.com' });
-    expect(persisted.texts).toEqual(SEED.texts); // other tables untouched
+    await waitFor(() => expect(mocks.initiate).toHaveBeenCalledTimes(1));
+    const dto = lastDto();
+    expect(dto.socialLinks['website']).toEqual({
+      name: 'Site',
+      href: 'https://example.com',
+    });
+    expect(dto.texts).toEqual(SEED.texts);
+    expect(dto.formTexts).toEqual(SEED.formTexts);
+    expect(mocks.addToast).toHaveBeenCalledWith({ message: 'contactSaved', type: 'success' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('edit row opens prefilled with read-only key and saves through PUT', async () => {
+    renderForm();
+    expandGroup(2);
+
+    fireEvent.click(screen.getByTestId('contact-edit-socials-github'));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('adminContactEditRow')).toBeInTheDocument();
+    const keyField = within(dialog).getByLabelText('adminContactRowKey') as HTMLInputElement;
+    expect(keyField).toHaveValue('github');
+    expect(keyField).toHaveAttribute('readonly');
+
+    fireEvent.change(within(dialog).getByLabelText('adminContactSocialName'), {
+      target: { value: 'GH' },
+    });
+    fireEvent.click(dialogSave());
+
+    await waitFor(() => expect(mocks.initiate).toHaveBeenCalledTimes(1));
+    expect(lastDto().socialLinks['github']).toEqual({
+      ...SEED.socialLinks['github'],
+      name: 'GH',
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('delete row: the confirm removes ONLY that social row', async () => {
@@ -423,34 +642,53 @@ describe('ContactEditorForm: socials card CRUD (contact-social-crud R-5)', () =>
     expandGroup(2);
 
     fireEvent.click(screen.getByTestId('contact-delete-socials-github'));
-    fireEvent.click(screen.getByTestId('contact-delete-confirm'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByTestId('contact-delete-confirm'));
 
-    await waitFor(() =>
-      expect(removeRowSpy).toHaveBeenCalledWith({ table: 'socials', key: 'github' })
+    await waitFor(() => expect(mocks.initiate).toHaveBeenCalledTimes(1));
+    const dto = lastDto();
+    expect(dto.socialLinks['github']).toBeUndefined();
+    expect(Object.keys(dto.socialLinks)).toEqual(
+      Object.keys(SEED.socialLinks).filter((key) => key !== 'github')
     );
-    const persisted = lastPersisted();
-    expect(persisted.socialLinks['github']).toBeUndefined();
-    expect(Object.keys(persisted.socialLinks)).toEqual(['linkedin', 'telegram']);
-    expect(persisted.texts).toEqual(SEED.texts);
+    expect(dto.texts).toEqual(SEED.texts);
   });
 
-  it('reset: the confirm restores the socials seed through the document', async () => {
-    renderForm();
-    expandGroup(2);
+  it('social delete failure keeps the modal open and logs the request id', async () => {
+    const error = makeProblemError({
+      status: 500,
+      title: 'Server error',
+      detail: 'Try later',
+      requestId: 'req-social-del',
+    });
+    mocks.initiate.mockImplementation(() => ({
+      unwrap: () => Promise.reject(error),
+    }));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      renderForm();
+      expandGroup(2);
 
-    fireEvent.click(screen.getByTestId('contact-delete-socials-github'));
-    fireEvent.click(screen.getByTestId('contact-delete-confirm'));
-    await waitFor(() => expect(removeRowSpy).toHaveBeenCalledTimes(1));
+      fireEvent.click(screen.getByTestId('contact-delete-socials-github'));
+      const dialog = screen.getByRole('dialog');
+      fireEvent.click(within(dialog).getByTestId('contact-delete-confirm'));
 
-    fireEvent.click(screen.getByTestId('contact-reset-socials'));
-    fireEvent.click(screen.getByTestId('contact-reset-confirm'));
-
-    await waitFor(() => expect(resetTableSpy).toHaveBeenCalledWith({ table: 'socials' }));
-    expect(lastPersisted().socialLinks).toEqual(SEED.socialLinks);
+      await waitFor(() =>
+        expect(within(dialog).getByTestId('contact-editor-form-error')).toHaveTextContent(
+          'Server error: Try later (500)'
+        )
+      );
+      expect(errorSpy).toHaveBeenCalledWith('[AdminContact] socials row delete failed', {
+        status: 500,
+        requestId: 'req-social-del',
+      });
+      expect(screen.getByRole('dialog')).toBeInTheDocument();
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
 
-describe('ContactEditorForm: email field (D6)', () => {
+describe('ContactEditorForm: email field (D6, E2 §4.5)', () => {
   it('Save is disabled while pristine and on an invalid address', () => {
     renderForm();
 
@@ -465,31 +703,57 @@ describe('ContactEditorForm: email field (D6)', () => {
     expect(emailSave()).toBeEnabled();
   });
 
-  it('valid save persists a merged snapshot through the full-replace action', async () => {
+  it('valid save PUTs the full flat document with the trimmed email', async () => {
     renderForm();
 
-    fireEvent.change(emailInput(), { target: { value: 'other@example.com' } });
+    fireEvent.change(emailInput(), { target: { value: '  other@example.com  ' } });
     fireEvent.click(emailSave());
 
-    await waitFor(() => expect(persistSpy).toHaveBeenCalledTimes(1));
-    const persisted = lastPersisted();
-    expect(persisted.email).toBe('other@example.com');
-    expect(persisted.texts).toEqual(SEED.texts); // only the scalar changed
-    expect(updateSpy).toHaveBeenCalledWith(expect.objectContaining({ email: 'other@example.com' }));
-    expect(addToast).toHaveBeenCalledWith({ message: 'contactSaved', type: 'success' });
+    await waitFor(() => expect(mocks.initiate).toHaveBeenCalledTimes(1));
+    const dto = lastDto();
+    expect(dto.email).toBe('other@example.com');
+    expect(dto.texts).toEqual(SEED.texts);
+    expect(dto.formTexts).toEqual(SEED.formTexts);
+    expect(dto.socialLinks).toEqual(SEED.socialLinks);
+    expect(dto).not.toHaveProperty('v');
+    expect(dto).not.toHaveProperty('content');
+    expect(mocks.addToast).toHaveBeenCalledWith({ message: 'contactSaved', type: 'success' });
+    await waitFor(() => expect(emailSave()).toBeDisabled());
   });
 
-  it('persist failure toasts the error and leaves the store action unemitted', async () => {
-    persistSpy.mockReturnValue(false);
-    renderForm();
+  it('save failure keeps the draft, shows RFC 7807 error, logs and toasts', async () => {
+    const error = makeProblemError({
+      status: 422,
+      title: 'Save failed',
+      detail: 'Database unavailable',
+      requestId: 'req-email-1',
+    });
+    mocks.initiate.mockImplementation(() => ({
+      unwrap: () => Promise.reject(error),
+    }));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      renderForm();
 
-    fireEvent.change(emailInput(), { target: { value: 'other@example.com' } });
-    fireEvent.click(emailSave());
+      fireEvent.change(emailInput(), { target: { value: 'other@example.com' } });
+      fireEvent.click(emailSave());
 
-    await waitFor(() =>
-      expect(addToast).toHaveBeenCalledWith({ message: 'contactSaveError', type: 'error' })
-    );
-    expect(updateSpy).not.toHaveBeenCalled();
-    expect(emailInput()).toHaveValue('other@example.com'); // draft kept
+      await waitFor(() =>
+        expect(screen.getByTestId('contact-editor-form-error')).toHaveTextContent(
+          'Save failed: Database unavailable (422)'
+        )
+      );
+      expect(errorSpy).toHaveBeenCalledWith('[AdminContact] contact email update failed', {
+        status: 422,
+        requestId: 'req-email-1',
+      });
+      expect(mocks.addToast).toHaveBeenCalledWith({
+        message: 'contactSaveError',
+        type: 'error',
+      });
+      expect(emailInput()).toHaveValue('other@example.com');
+    } finally {
+      errorSpy.mockRestore();
+    }
   });
 });
