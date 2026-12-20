@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PROJECTS } from '../constants/constants';
 import type { Project } from '../types/types';
-import { ProjectFormDataSchema, ProjectSchema, ProjectsEnvelopeSchema } from './schema';
+import { ProjectFormDataSchema, ProjectSchema } from './schema';
 
 const VALID: Project = {
   id: 'p-1',
@@ -238,25 +238,5 @@ describe('ProjectFormDataSchema', () => {
       false
     );
     expect(ProjectFormDataSchema.safeParse({ ...FORM_DATA, techIcons: [42] }).success).toBe(false);
-  });
-});
-
-describe('ProjectsEnvelopeSchema', () => {
-  it('accepts { v: 1, projects } with valid records', () => {
-    expect(ProjectsEnvelopeSchema.safeParse({ v: 1, projects: [VALID] }).success).toBe(true);
-  });
-
-  it('rejects an unknown version (future migration guard)', () => {
-    expect(ProjectsEnvelopeSchema.safeParse({ v: 2, projects: [VALID] }).success).toBe(false);
-  });
-
-  it('rejects a missing projects field', () => {
-    expect(ProjectsEnvelopeSchema.safeParse({ v: 1 }).success).toBe(false);
-  });
-
-  it('rejects an invalid record inside the envelope', () => {
-    // title '' is VALID since rev.4 — 1-char non-empty is the invalid case.
-    const bad = { ...VALID, title: 'x' };
-    expect(ProjectsEnvelopeSchema.safeParse({ v: 1, projects: [bad] }).success).toBe(false);
   });
 });

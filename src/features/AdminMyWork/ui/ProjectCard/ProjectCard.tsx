@@ -15,7 +15,8 @@
 // `onEditField`; the image row carries NO actions at all) and the
 // contract-clearable rows (year/link/role/featured) a clear Trash2;
 // metric rows mirror JobCard bullets: Pencil + ↑↓ + Trash2. Metric/clear
-// actions dispatch IN here (JobCard parity: persist-THEN-dispatch §3).
+// actions send a partial update through the updateProject mutation here
+// (E2 §4.2 — no localStorage).
 //
 // Honest data (SPEC R-4): optional rows (link, year, role, techIcons,
 // metrics, image, description) only exist when the value is present;

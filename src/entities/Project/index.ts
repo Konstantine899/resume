@@ -7,13 +7,9 @@ export type { Project, ProjectCategory, ProjectFilters, ProjectStatus } from './
 // Constants
 export { PROJECT_CATEGORIES, PROJECT_STATUSES, PROJECTS } from './model/constants/constants';
 
-// Zod schemas (storage envelope + admin form resolver)
-export {
-  ProjectFormDataSchema,
-  ProjectSchema,
-  ProjectsEnvelopeSchema,
-} from './model/schemes/schema';
-export type { ProjectFormData, ProjectsEnvelope } from './model/schemes/schema';
+// Zod schemas (admin form resolver + record validation)
+export { ProjectFormDataSchema, ProjectSchema } from './model/schemes/schema';
+export type { ProjectFormData } from './model/schemes/schema';
 
 // Adapters (public DTO ↔ domain / admin write DTOs)
 export {

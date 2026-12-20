@@ -5,22 +5,20 @@
 // SPEC R-1/R-3/R-5 (variant A′, owner verdict 2026-10-14): the DataTable
 // vitrina is replaced by one collapsible ProjectCard per record (default
 // collapsed — Jobs #225 / Skills rev.4 parity). The header carries the
-// page-level kit Select sort (storage = insertion order, title,
-// category, year desc) plus the unchanged reset + add IconButtons
+// page-level kit Select sort (storage = server/selector order, title,
+// category, year desc) plus the add IconButton
 // (SkillsEditorList header pattern). Delete opens through the card's
 // header Trash2 (R-3): subtitle names the project, focus lands on
 // «Отмена». Pagination/PageSizeGroup/range counter leave WITH the
 // DataTable — ≤15 records render all (R-1, deliberate).
 //
 // Invariants:
-// - persist BEFORE dispatch (§3): the next array is rebuilt from the
-//   INSERTION-ORDER snapshot (selectAllProjects — store === storage
-//   byte-for-byte), then deleteProject is dispatched. Only the RENDER
-//   uses the sorted list; persisting the sorted array would silently
-//   rewrite the stored order on every delete.
+// - Delete is the E2 §4.2 server mutation (deleteProject): the row leaves
+//   the list via tag invalidation refetch, never by rewriting a local
+//   array. Only the RENDER uses the sorted view.
 // - Sorting is local view state; sort never mutates the store array
 //   (useMemo sorts a copy).
-// - persist failure → projectSaveError toast, record untouched, the
+// - A failed delete → projectSaveError toast, record untouched, the
 //   confirm modal stays open for a retry (R-2).
 // - ALL copy is i18n (i18n-first).
 // - `year` is optional — the desc comparator uses `?? 0` so absent years
@@ -51,7 +49,7 @@ import type { EditProjectField } from '../ProjectForm/lib/fieldSchemas';
 import { ProjectCard } from '../ProjectCard/ProjectCard';
 import styles from './MyWorkEditorList.module.scss';
 
-/** Header Select modes (R-1 D3): storage = insertion order, the others alpha/desc. */
+/** Header Select modes (R-1 D3): storage = selector order, the others alpha/desc. */
 type SortMode = 'storage' | 'title' | 'category' | 'year';
 
 export interface MyWorkEditorListProps {

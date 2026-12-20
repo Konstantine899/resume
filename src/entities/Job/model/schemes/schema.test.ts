@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { JOBS } from '../constants/constants';
 import type { Job } from '../types/types';
-import { JobSchema, JobsEnvelopeSchema } from './schema';
+import { JobSchema } from './schema';
 
 const VALID: Job = {
   id: 'j-1',
@@ -63,20 +63,5 @@ describe('JobSchema', () => {
       description: { en: VALID.description.en, ru: ['y'.repeat(201)] },
     };
     expect(JobSchema.safeParse(bad).success).toBe(false);
-  });
-});
-
-describe('JobsEnvelopeSchema', () => {
-  it('accepts { v: 1, data } with valid records', () => {
-    expect(JobsEnvelopeSchema.safeParse({ v: 1, data: [VALID] }).success).toBe(true);
-  });
-
-  it('rejects an unknown version (future migration guard)', () => {
-    expect(JobsEnvelopeSchema.safeParse({ v: 2, data: [VALID] }).success).toBe(false);
-  });
-
-  it('rejects an invalid record inside the envelope', () => {
-    const bad = { ...VALID, company: 'x' };
-    expect(JobsEnvelopeSchema.safeParse({ v: 1, data: [bad] }).success).toBe(false);
   });
 });
