@@ -29,6 +29,13 @@ describe('problem helpers', () => {
     expect(extractProblemDetails({ status: 409, data: problem })).toEqual(problem);
   });
 
+  it('fills a missing body status from the outer error status', () => {
+    expect(extractProblemDetails({ status: 409, data: { title: 'Conflict' } })).toEqual({
+      title: 'Conflict',
+      status: 409,
+    });
+  });
+
   it('falls back to status/message for non-RFC7807 payloads', () => {
     expect(extractProblemDetails({ status: 500, data: { message: 'nope' } })).toEqual({
       title: 'nope',

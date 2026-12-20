@@ -22,11 +22,12 @@
 // from ru — under the field's EXISTING i18n key, instead of zod's English
 // defaults (the four `about*Required` keys already in en.json/ru.json).
 //
-// Save paths (SPEC R-2/R-3/R-4): snapshot selectAboutContent → merge
-// (toMergedDocument / withAddedRow / withRemovedRow) → persist →
-// updateAboutContent(merged). The slice is FULL REPLACE (aboutContentSlice),
-// hence whole-document helpers instead of the partial patch (`toUpdateDto`)
-// the other admin features use.
+// Save paths (SPEC R-2/R-3/R-4, E2 §4.6): snapshot document → merge
+// (toMergedDocument / withAddedRow / withRemovedRow) → validate the FULL
+// document against AboutContentSchema → build the flat UpdateAboutContentInput
+// (PublicAboutDto fields + required expectedUpdatedAt) → PUT /about via
+// `updateAboutContent`. There is no local slice write: the public read model
+// refreshes through tag invalidation/refetch.
 
 import { z } from 'zod';
 

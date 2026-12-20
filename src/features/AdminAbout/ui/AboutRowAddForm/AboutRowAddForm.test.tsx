@@ -51,13 +51,22 @@ const collisionDoc: AboutContent = {
 const renderForm = ({
   document = seed,
   canAddCta = false,
-}: { document?: AboutContent; canAddCta?: boolean } = {}) =>
+  error = null,
+  disabled = false,
+}: {
+  document?: AboutContent;
+  canAddCta?: boolean;
+  error?: string | null;
+  disabled?: boolean;
+} = {}) =>
   render(
     <AboutRowAddForm
       document={document}
       canAddCta={canAddCta}
       onAdd={onAdd}
       onExitAdd={onExitAdd}
+      error={error}
+      disabled={disabled}
     />
   );
 
@@ -278,6 +287,25 @@ describe('AboutRowAddForm: cta kind (D11)', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('aboutCtaRequired');
     expect(onAdd).not.toHaveBeenCalled();
+  });
+});
+
+describe('AboutRowAddForm: error/disabled props (E2 §4.6)', () => {
+  it('displays the parent error prop as an alert', () => {
+    renderForm({ error: 'Invalid (422)' });
+
+    const alert = screen.getByTestId('about-row-form-error');
+    expect(alert).toHaveTextContent('Invalid (422)');
+    expect(alert).toHaveAttribute('role', 'alert');
+  });
+
+  it('keeps Save disabled when the parent disables saving (no version)', () => {
+    renderForm({ disabled: true });
+
+    fireEvent.change(screen.getByLabelText('aboutFieldDescriptions 4 · EN'), {
+      target: { value: 'Retry me' },
+    });
+    expect(saveButton()).toBeDisabled();
   });
 });
 

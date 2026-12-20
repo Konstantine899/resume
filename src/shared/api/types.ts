@@ -149,48 +149,21 @@ export type TechnologyUpsertDto = {
 };
 
 // ============================================
-// About portrait DTO (admin-about-table WU-14)
+// About DTOs (E2 §4.6 — server-backed About document)
 // ============================================
 //
-// FSD constraint again: `shared` may NOT import `entities/AboutContent`, so
-// the portrait payload is declared STRUCTURALLY — and deliberately as
-// `unknown`, NOT `Record<string, unknown>`: the entity contract is an
-// `interface`, and an interface has no implicit index signature, so it is
-// not assignable to `Record<string, unknown>` (verified with tsc). The
-// consuming feature (AdminAbout) passes its concrete `AboutContent` (an
-// `unknown` takes it with no cast) plus a persist seam that down-casts
-// back to its own contract — so this layer stays free of feature/entity
-// imports (allowedImports.shared = ['shared']).
+// FSD constraint: `shared` may NOT import `entities/AboutContent`, so the
+// wire shapes are declared structurally here. The domain document never
+// carries `updatedAt`; the server version lives on these DTOs only.
 
-/**
- * `updateAboutPortrait` argument: the full merged document (portrait path
- * already applied) plus the persistence seam injected by the feature. The
- * seam returns `true` when the document was written, `false` otherwise —
- * the same contract as the feature's `persistAboutContent`.
- *
- * The seam must be an ARROW FUNCTION at the call site: its parameter is
- * `unknown` (this layer cannot know the document shape), so passing a
- * named `(content: AboutContent) => boolean` reference directly would fail
- * strict parameter contravariance — the feature writes
- * `persist: (doc) => persistAboutContent(doc as AboutContent)`.
- */
-export type UpdateAboutPortraitArg = {
-  /** Full document, full-replace semantics; `portrait` carries the path. */
-  content: unknown;
-  /** Feature-owned persistence seam (localStorage today, API on swap). */
-  persist: (content: unknown) => boolean | Promise<boolean>;
+/** Admin GET /about and PUT /about response: flat document + server version. */
+export type AboutContentDto = PublicAboutDto & {
+  updatedAt: string;
 };
 
-/**
- * `updateAboutPortrait` result: the persisted document. A `false` from the
- * persist seam is NOT part of this data type — it travels on the ERROR
- * channel (`{ status: 500, data: { message: 'persist-failed' } }`), so the
- * mutation REJECTS (`.unwrap()` throws), the caller toasts and never
- * dispatches (persist-THEN-dispatch invariant preserved).
- */
-export type UpdateAboutPortraitResult = {
-  /** The document the seam wrote — mirrors the `content` passed in today. */
-  document: unknown;
+/** Flat PUT /about body: the whole document + optimistic-concurrency version. */
+export type UpdateAboutContentInput = PublicAboutDto & {
+  expectedUpdatedAt: string;
 };
 
 // ============================================
@@ -228,21 +201,6 @@ export type AuthUser = {
 // Auth preferences DTOs (Phase A backend)
 // ============================================
 export type UserTheme = 'light' | 'dark';
-
-// About document DTO (sync about plan)
-export type AboutContentDto = {
-  fullName: string;
-  descriptions: { en: string; ru: string }[];
-  stats: Record<string, { en: string; ru: string }>;
-  statLabels?: Record<string, { en: string; ru: string }>;
-  ctaLabel: { en: string; ru: string } | null;
-  portrait?: string;
-  /** Selected Technology keys in document order (contract v3); absent on legacy docs. */
-  stack?: string[];
-  updatedAt?: string;
-  expectedUpdatedAt?: string;
-  id?: string;
-};
 
 // Contact messages (admin inbox, Phase 4)
 export type ContactMessageAdminStatus = 'NEW' | 'READ' | 'REPLIED';

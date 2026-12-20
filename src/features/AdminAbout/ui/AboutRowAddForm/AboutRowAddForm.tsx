@@ -27,6 +27,7 @@ import { classNames } from '@/shared/lib/utils/classNames';
 import { Button } from '@/shared/ui/Button';
 import { Form } from '@/shared/ui/Form';
 import { Input } from '@/shared/ui/Input';
+import { Paragraph } from '@/shared/ui/Paragraph';
 import { Select } from '@/shared/ui/Select';
 import { Textarea } from '@/shared/ui/Textarea';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -72,10 +73,19 @@ interface RowFieldsProps {
   document: AboutContent;
   onAdd: (payload: AboutRowPayload) => boolean | Promise<boolean>;
   onExitAdd?: () => void;
+  error?: string | null;
+  disabled?: boolean;
 }
 
 /** The kind's fields + Save/Cancel — remounted per kind (fresh pristine). */
-const RowFields: React.FC<RowFieldsProps> = ({ kind, document, onAdd, onExitAdd }) => {
+const RowFields: React.FC<RowFieldsProps> = ({
+  kind,
+  document,
+  onAdd,
+  onExitAdd,
+  error = null,
+  disabled = false,
+}) => {
   const { t } = useLanguage();
 
   const {
@@ -105,7 +115,12 @@ const RowFields: React.FC<RowFieldsProps> = ({ kind, document, onAdd, onExitAdd 
 
   const actions = (
     <div className={styles.actions}>
-      <Button type="submit" variant="primary" loading={isSubmitting} disabled={!isDirty}>
+      <Button
+        type="submit"
+        variant="primary"
+        loading={isSubmitting}
+        disabled={!isDirty || disabled}
+      >
         {t('aboutSave')}
       </Button>
       <Button type="button" variant="outline" onClick={() => onExitAdd?.()}>
@@ -113,6 +128,12 @@ const RowFields: React.FC<RowFieldsProps> = ({ kind, document, onAdd, onExitAdd 
       </Button>
     </div>
   );
+
+  const errorNode = error ? (
+    <Paragraph asChild theme="error" size="s" data-testid="about-row-form-error">
+      <span role="alert">{error}</span>
+    </Paragraph>
+  ) : null;
 
   if (kind === 'description') {
     const label = `${t('aboutFieldDescriptions')} ${document.descriptions.length + 1}`;
@@ -131,6 +152,7 @@ const RowFields: React.FC<RowFieldsProps> = ({ kind, document, onAdd, onExitAdd 
             {...register(`description.${locale}`)}
           />
         ))}
+        {errorNode}
         {actions}
       </Form>
     );
@@ -171,6 +193,7 @@ const RowFields: React.FC<RowFieldsProps> = ({ kind, document, onAdd, onExitAdd 
           fullWidth
           {...register('stat.ru')}
         />
+        {errorNode}
         {actions}
       </Form>
     );
@@ -189,6 +212,7 @@ const RowFields: React.FC<RowFieldsProps> = ({ kind, document, onAdd, onExitAdd 
           {...register(`ctaLabel.${locale}`)}
         />
       ))}
+      {errorNode}
       {actions}
     </Form>
   );
@@ -206,6 +230,10 @@ export interface AboutRowAddFormProps {
   onAdd: (payload: AboutRowPayload) => boolean | Promise<boolean>;
   /** Add-mode exit — the list closes the modal (key-remounts us). */
   onExitAdd?: () => void;
+  /** Readable save failure (RFC 7807 / stale-version hint) from the parent. */
+  error?: string | null;
+  /** E2 §4.6: no version loaded yet — no save may reach PUT /about. */
+  disabled?: boolean;
   className?: string;
   'data-testid'?: string;
 }
@@ -215,6 +243,8 @@ export const AboutRowAddForm: React.FC<AboutRowAddFormProps> = ({
   canAddCta,
   onAdd,
   onExitAdd,
+  error = null,
+  disabled = false,
   className = '',
   'data-testid': testId = 'about-row-add-form',
 }) => {
@@ -237,7 +267,15 @@ export const AboutRowAddForm: React.FC<AboutRowAddFormProps> = ({
         fullWidth
       />
       {/* key=kind remounts the fields: switching kinds resets to pristine. */}
-      <RowFields key={kind} kind={kind} document={document} onAdd={onAdd} onExitAdd={onExitAdd} />
+      <RowFields
+        key={kind}
+        kind={kind}
+        document={document}
+        onAdd={onAdd}
+        onExitAdd={onExitAdd}
+        error={error}
+        disabled={disabled}
+      />
     </div>
   );
 };

@@ -9,11 +9,13 @@
 // в localStorage (admin-about:collapsed, версия, try/catch + prune). Шапка
 // редактора и все модальные окна доступны ВСЕГДА (вне карточек).
 //
-// Seam saveAboutField / persistAboutContentToApi не менялись (stack = WU-5).
+// E2 §4.6: About is server-backed (public GET /about read model, admin GET
+// /about for the version, flat PUT /about for saves). Local persistence is
+// gone; only the collapse-state UI preference stays in localStorage.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { AboutContent } from '@/entities/AboutContent';
+import { AboutContentSchema, adaptAboutContent, type AboutContent } from '@/entities/AboutContent';
 import { apiSlice } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
@@ -30,6 +32,7 @@ import { Icon } from '@/shared/ui/Icon';
 import { Input } from '@/shared/ui/Input';
 import { Modal } from '@/shared/ui/Modal';
 import { Select } from '@/shared/ui/Select';
+import { Skeleton } from '@/shared/ui/Skeleton';
 import { Table } from '@/shared/ui/Table';
 import { Paragraph } from '@/shared/ui/Paragraph';
 
@@ -39,15 +42,16 @@ import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
 import { Minus, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useDispatch, useSelector } from 'react-redux';
 
-import { createAboutSeed } from '../../model/services/seed';
 import { selectAllTechnologies } from '@/entities/Technology';
-import { selectAboutContent } from '../../model/selectors/selectors';
 import {
-  persistAboutContent,
-  readAboutContent,
-  removeAboutContent,
-} from '../../model/services/storage';
-import { resetToDefaults, updateAboutContent } from '../../model/slices/aboutContentSlice';
+  aboutContentViolation,
+  aboutProblemMessage,
+  aboutSaveErrorMessage,
+  extractAboutVersion,
+  hasAboutDocumentFields,
+  logAboutRequestFailure,
+  toUpdateAboutContentInput,
+} from '../../model/lib/aboutRequests';
 import type { AboutContentRootState } from '../../model/types/types';
 import { AboutFieldEditForm } from '../AboutFieldEditForm/AboutFieldEditForm';
 import { AboutRowAddForm } from '../AboutRowAddForm/AboutRowAddForm';
@@ -79,73 +83,263 @@ export interface AboutEditorListProps {
   'data-testid'?: string;
 }
 
+type VersionRefreshResult =
+  { status: 'ok'; version: string } | { status: 'failed' } | { status: 'stale' };
+
+interface AboutEditorDocumentProps {
+  content: AboutContent;
+  expectedUpdatedAt: string | null;
+  onSaved: (document: AboutContent, updatedAt: string | null) => void;
+  onRefreshVersion: () => Promise<VersionRefreshResult>;
+}
+
+type AboutLoadStatus = 'loading' | 'ready' | 'error';
+
+/**
+ * E2 §4.6: the About slice is server-backed and nullable. On mount the admin
+ * `GET /about` query supplies BOTH the document and its server `updatedAt`
+ * version (stored separately from the document, never inside AboutContent).
+ * The editor is not rendered until the load settles and never PUTs without a
+ * version; a 204/null/empty 200 payload is "no document / no version".
+ */
 export const AboutEditorList: React.FC<AboutEditorListProps> = ({
   className = '',
   'data-testid': testId = 'about-editor-list',
 }) => {
-  const content = useSelector(selectAboutContent);
+  const dispatch = useDispatch<ThunkDispatch<AboutContentRootState, unknown, UnknownAction>>();
+  const { t } = useLanguage();
+  const [loadStatus, setLoadStatus] = useState<AboutLoadStatus>('loading');
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [content, setContent] = useState<AboutContent | null>(null);
+  const [version, setVersion] = useState<string | null>(null);
+  const requestRef = useRef(0);
+
+  // The admin load runs while the gate is in `loading`: on mount and again
+  // when `handleRetry` flips an errored gate back to `loading`. State settles
+  // only inside the promise callbacks, never synchronously in the effect body
+  // (react-hooks/set-state-in-effect).
+  useEffect(
+    () => () => {
+      // Invalidate any in-flight request on unmount.
+      requestRef.current += 1;
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (loadStatus !== 'loading') return;
+    const requestId = ++requestRef.current;
+    const subscription = dispatch(
+      apiSlice.endpoints.getAboutContent.initiate(undefined, { forceRefetch: true })
+    );
+    subscription
+      .unwrap()
+      .then((data) => {
+        if (requestId !== requestRef.current) return;
+        if (!hasAboutDocumentFields(data)) {
+          // 204/null/empty 200: no document, no version.
+          setContent(null);
+          setVersion(null);
+        } else {
+          setContent(adaptAboutContent(data));
+          setVersion(extractAboutVersion(data));
+        }
+        setLoadStatus('ready');
+      })
+      .catch((error: unknown) => {
+        if (requestId !== requestRef.current) return;
+        logAboutRequestFailure('about load', error);
+        setLoadError(error);
+        setLoadStatus('error');
+      })
+      .finally(() => {
+        subscription.unsubscribe();
+      });
+    return () => {
+      // Invalidate the in-flight request on unmount or gate change.
+      requestRef.current += 1;
+    };
+  }, [dispatch, loadStatus]);
+
+  const handleRetry = useCallback(() => {
+    setLoadStatus('loading');
+    setLoadError(null);
+  }, []);
+
+  const handleSaved = useCallback((document: AboutContent, updatedAt: string | null) => {
+    setContent(document);
+    setVersion(updatedAt);
+  }, []);
+
+  /**
+   * Refetch admin GET /about when a mutation response omits `updatedAt`, so
+   * the next save uses the fresh optimistic version instead of 409-ing.
+   */
+  const handleRefreshVersion = useCallback(async (): Promise<VersionRefreshResult> => {
+    const requestId = ++requestRef.current;
+    const subscription = dispatch(
+      apiSlice.endpoints.getAboutContent.initiate(undefined, { forceRefetch: true })
+    );
+    try {
+      const data = await subscription.unwrap();
+      if (requestId !== requestRef.current) return { status: 'stale' };
+      const nextVersion = extractAboutVersion(data);
+      if (hasAboutDocumentFields(data)) {
+        const nextDocument = adaptAboutContent(data);
+        if (nextDocument !== null) setContent(nextDocument);
+      }
+      setVersion(nextVersion);
+      if (nextVersion === null) return { status: 'failed' };
+      return { status: 'ok', version: nextVersion };
+    } catch (error) {
+      if (requestId !== requestRef.current) return { status: 'stale' };
+      logAboutRequestFailure('about version refresh', error);
+      setVersion(null);
+      return { status: 'failed' };
+    } finally {
+      subscription.unsubscribe();
+    }
+  }, [dispatch]);
+
+  const loadErrorMessage =
+    loadError !== null ? aboutProblemMessage(loadError, t('aboutLoadError')) : t('aboutLoadError');
+
+  return (
+    <section className={classNames(styles.editor, className)} data-testid={testId}>
+      <div className={styles.header}>
+        <div className={styles.headerText}>
+          <Heading level={2}>{t('adminAboutTitle')}</Heading>
+          <Paragraph theme="muted">{t('adminAboutHint')}</Paragraph>
+        </div>
+      </div>
+      {loadStatus === 'loading' ? (
+        <div data-testid="about-editor-loading" aria-busy="true" aria-label={t('aboutLoading')}>
+          <Skeleton variant="rounded" width="100%" height={220} />
+        </div>
+      ) : loadStatus === 'error' ? (
+        <div data-testid="about-editor-load-error" role="alert">
+          <EmptyState
+            title={t('aboutLoadError')}
+            description={loadErrorMessage !== t('aboutLoadError') ? loadErrorMessage : undefined}
+            action={
+              <Button type="button" variant="outline" onClick={handleRetry}>
+                {t('aboutRetry')}
+              </Button>
+            }
+          />
+        </div>
+      ) : content === null ? (
+        <EmptyState title={<Heading>{t('adminAboutTitle')}</Heading>} />
+      ) : (
+        <AboutEditorDocument
+          content={content}
+          expectedUpdatedAt={version}
+          onSaved={handleSaved}
+          onRefreshVersion={handleRefreshVersion}
+        />
+      )}
+    </section>
+  );
+};
+
+const AboutEditorDocument: React.FC<AboutEditorDocumentProps> = ({
+  content,
+  expectedUpdatedAt,
+  onSaved,
+  onRefreshVersion,
+}) => {
   const technologiesCatalog = useSelector(selectAllTechnologies);
   const dispatch = useDispatch<ThunkDispatch<AboutContentRootState, unknown, UnknownAction>>();
   const { t, language } = useLanguage();
   const { addToast } = useToast();
+  const canSave = expectedUpdatedAt !== null;
+  const [editorError, setEditorError] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [rowError, setRowError] = useState<string | null>(null);
 
-  const persistAboutContentToApi = useCallback(
-    async (doc: AboutContent) => {
-      // Persist locally FIRST so admin edits survive even if the API is
-      // temporarily unavailable; the persist-THEN-dispatch rule still
-      // holds for Redux state.
-      persistAboutContent(doc);
+  /**
+   * Validate the FULL document against AboutContentSchema, build the flat
+   * UpdateAboutContentInput with the loaded expectedUpdatedAt, and PUT /about.
+   * On success the parent receives the fresh document/version; on failure the
+   * caller's error slot shows the RFC 7807 message and the form stays open.
+   */
+  const saveDocument = useCallback(
+    async (doc: AboutContent, onError: (message: string) => void): Promise<boolean> => {
+      if (expectedUpdatedAt === null) {
+        const message = t('aboutStaleError');
+        onError(message);
+        addToast({ message: t('aboutSaveError'), type: 'error' });
+        return false;
+      }
+      const validated = AboutContentSchema.safeParse(doc);
+      if (!validated.success) {
+        onError(t(aboutContentViolation(validated.error).key));
+        addToast({ message: t('aboutSaveError'), type: 'error' });
+        return false;
+      }
+      const input = toUpdateAboutContentInput(validated.data, expectedUpdatedAt);
       try {
-        await dispatch(
-          apiSlice.endpoints.updateAboutContent.initiate({
-            fullName: doc.fullName,
-            descriptions: doc.descriptions,
-            stats: doc.stats,
-            statLabels: doc.statLabels,
-            ctaLabel: doc.ctaLabel,
-            portrait: doc.portrait,
-            stack: doc.stack,
-            expectedUpdatedAt: doc.updatedAt,
-          })
+        const saved = await dispatch(
+          apiSlice.endpoints.updateAboutContent.initiate(input)
         ).unwrap();
+        const savedVersion = extractAboutVersion(saved);
+        const savedDocument = hasAboutDocumentFields(saved)
+          ? (adaptAboutContent(saved) ?? validated.data)
+          : validated.data;
+        if (savedVersion !== null) {
+          onSaved(savedDocument, savedVersion);
+        } else {
+          // Response lacked updatedAt: clear the stale version, then refetch
+          // admin GET /about so the next save does not 409.
+          onSaved(savedDocument, null);
+          const refresh = await onRefreshVersion();
+          if (refresh.status === 'stale') return false;
+          if (refresh.status === 'failed') {
+            const message = t('aboutVersionRefreshError');
+            onError(message);
+            addToast({ message, type: 'error' });
+            return false;
+          }
+        }
         return true;
-      } catch {
+      } catch (error) {
+        logAboutRequestFailure('about save', error);
+        const message = aboutSaveErrorMessage(error, t('aboutSaveError'), t('aboutStaleError'));
+        onError(message);
+        addToast({ message: t('aboutSaveError'), type: 'error' });
         return false;
       }
     },
-    [dispatch]
+    [addToast, dispatch, expectedUpdatedAt, onRefreshVersion, onSaved, t]
   );
 
-  const {
-    pending: pendingReset,
-    cancelRef: cancelResetRef,
-    request: requestReset,
-    cancel: closeResetConfirm,
-    confirm: handleConfirmReset,
-  } = useConfirmAction<'reset'>({
-    onConfirm: async () => {
-      removeAboutContent();
-      dispatch(resetToDefaults());
-      void persistAboutContentToApi(createAboutSeed());
-      return true;
-    },
-  });
+  const persistAboutContentToApi = useCallback(
+    (doc: AboutContent) => saveDocument(doc, setEditorError),
+    [saveDocument]
+  );
+
+  const persistField = useCallback(
+    (doc: AboutContent) => saveDocument(doc, setFieldError),
+    [saveDocument]
+  );
+
+  const persistRow = useCallback(
+    (doc: AboutContent) => saveDocument(doc, setRowError),
+    [saveDocument]
+  );
 
   const {
     pending: deletingField,
     confirming: deleting,
     cancelRef: cancelDeleteRef,
     request: requestDelete,
-    cancel: closeDeleteConfirm,
+    cancel: cancelDeleteConfirm,
     confirm: handleConfirmDelete,
   } = useConfirmAction<AboutRowField>({
     onConfirm: async (field) => {
+      setEditorError(null);
       const merged = await persistRemovedAboutRow(content, field, persistAboutContentToApi);
-      if (merged === null) {
-        addToast({ message: t('aboutSaveError'), type: 'error' });
-        return false;
-      }
-      dispatch(updateAboutContent(merged));
+      if (merged === null) return false;
       addToast({ message: t('adminAboutRowDeleted'), type: 'success' });
       return true;
     },
@@ -155,10 +349,7 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
   const [adding, setAdding] = useState(false);
   const [portraitOpen, setPortraitOpen] = useState(false);
   const [fullNameDraft, setFullNameDraft] = useState(content.fullName);
-  const [stackDraft, setStackDraft] = useState<string[] | undefined>(() => {
-    const local = readAboutContent();
-    return local?.stack ?? content.stack;
-  });
+  const [stackDraft, setStackDraft] = useState<string[]>(() => content.stack ?? []);
   const [stackDirty, setStackDirty] = useState(false);
 
   const fullNameParsed = aboutFieldSchema('fullName').safeParse(fullNameDraft);
@@ -166,18 +357,15 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
   const fullNameDirty = fullNameDraft !== content.fullName;
 
   const handleSaveFullName = async (): Promise<void> => {
-    if (!fullNameParsed.success) return;
+    if (!fullNameParsed.success || !canSave) return;
+    setEditorError(null);
     const merged = await persistMergedAboutField(
       content,
       'fullName',
       fullNameParsed.data as string,
       persistAboutContentToApi
     );
-    if (merged === null) {
-      addToast({ message: t('aboutSaveError'), type: 'error' });
-      return;
-    }
-    dispatch(updateAboutContent(merged));
+    if (merged === null) return;
     addToast({ message: t('aboutSaved'), type: 'success' });
   };
 
@@ -194,15 +382,34 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
   const [editingTech, setEditingTech] = useState('');
   const [selectAllTech, setSelectAllTech] = useState(false);
 
-  const closeFieldModal = () => setEditingField(null);
-  const closeAddModal = () => setAdding(false);
-  const closePortraitModal = () => setPortraitOpen(false);
-  const closeCtaModal = () => setCtaOpen(false);
-  const closeTechModal = () => setTechOpen(false);
+  const closeFieldModal = () => {
+    setFieldError(null);
+    setEditingField(null);
+  };
+  const closeAddModal = () => {
+    setRowError(null);
+    setAdding(false);
+  };
+  const closePortraitModal = () => {
+    setEditorError(null);
+    setPortraitOpen(false);
+  };
+  const closeCtaModal = () => {
+    setEditorError(null);
+    setCtaOpen(false);
+  };
+  const closeTechModal = () => {
+    setEditorError(null);
+    setTechOpen(false);
+  };
+  const closeDeleteConfirm = () => {
+    setEditorError(null);
+    cancelDeleteConfirm();
+  };
 
   const toggleTech = (key: string) => {
     setStackDraft((prev) => {
-      const next = [...(prev ?? [])];
+      const next = [...prev];
       const idx = next.indexOf(key);
       if (idx >= 0) next.splice(idx, 1);
       else next.push(key);
@@ -212,13 +419,11 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
   };
 
   const handleSaveTech = async (): Promise<void> => {
+    if (!canSave) return;
+    setEditorError(null);
     const merged: AboutContent = { ...content, stack: stackDraft };
     const ok = await persistAboutContentToApi(merged);
-    if (!ok) {
-      addToast({ message: t('aboutSaveError'), type: 'error' });
-      return;
-    }
-    dispatch(updateAboutContent(merged));
+    if (!ok) return;
     setStackDirty(false);
     addToast({ message: t('aboutSaved'), type: 'success' });
   };
@@ -258,23 +463,13 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
   };
 
   const handleSavePortrait = async (): Promise<void> => {
-    if (stagedPortrait === null || savingPortrait) return;
+    if (stagedPortrait === null || savingPortrait || !canSave) return;
+    setEditorError(null);
     setSavingPortrait(true);
     const merged: AboutContent = { ...content, portrait: stagedPortrait.key };
-    try {
-      await dispatch(
-        apiSlice.endpoints.updateAboutPortrait.initiate({
-          content: merged,
-          persist: (doc) => persistAboutContentToApi(doc as AboutContent),
-        })
-      ).unwrap();
-    } catch {
-      addToast({ message: t('aboutSaveError'), type: 'error' });
-      return;
-    } finally {
-      setSavingPortrait(false);
-    }
-    dispatch(updateAboutContent(merged));
+    const ok = await persistAboutContentToApi(merged);
+    setSavingPortrait(false);
+    if (!ok) return;
     setStagedPortrait(null);
     addToast({ message: t('aboutSaved'), type: 'success' });
   };
@@ -283,23 +478,17 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
     field: EditAboutField,
     value: AboutFieldValue
   ): Promise<boolean> => {
-    const merged = await persistMergedAboutField(content, field, value, persistAboutContentToApi);
-    if (merged === null) {
-      addToast({ message: t('aboutSaveError'), type: 'error' });
-      return false;
-    }
-    dispatch(updateAboutContent(merged));
+    setFieldError(null);
+    const merged = await persistMergedAboutField(content, field, value, persistField);
+    if (merged === null) return false;
     addToast({ message: t('aboutSaved'), type: 'success' });
     return true;
   };
 
   const handleAddRow = async (payload: AboutRowPayload): Promise<boolean> => {
-    const merged = await persistAddedAboutRow(content, payload, persistAboutContentToApi);
-    if (merged === null) {
-      addToast({ message: t('aboutSaveError'), type: 'error' });
-      return false;
-    }
-    dispatch(updateAboutContent(merged));
+    setRowError(null);
+    const merged = await persistAddedAboutRow(content, payload, persistRow);
+    if (merged === null) return false;
     addToast({ message: t('adminAboutRowAdded'), type: 'success' });
     return true;
   };
@@ -313,12 +502,14 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
   };
 
   const openCtaModal = () => {
+    setEditorError(null);
     setCtaNlDraft(content.ctaLabel?.en ?? '');
     setCtaRuDraft(content.ctaLabel?.ru ?? '');
     setCtaHidden(content.ctaLabel === null);
     setCtaOpen(true);
   };
   const openTechModal = () => {
+    setEditorError(null);
     setEditingTech('');
     setTechPick(
       technologiesCatalog.some((tech) => tech.key === 'react')
@@ -329,13 +520,34 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
     setTechOpen(true);
   };
   const openTechEditModal = (key: string) => {
+    setEditorError(null);
     setEditingTech(key);
     setTechPick(key);
     setSelectAllTech(false);
     setTechOpen(true);
   };
+  const openPortraitModal = () => {
+    setEditorError(null);
+    setPortraitError(null);
+    setPortraitDetail(null);
+    setPortraitOpen(true);
+  };
+  const openAddModal = () => {
+    setRowError(null);
+    setAdding(true);
+  };
+  const openFieldModal = (field: EditAboutField) => {
+    setFieldError(null);
+    setEditingField(field);
+  };
+  const openDeleteConfirm = (field: AboutRowField) => {
+    setEditorError(null);
+    requestDelete(field);
+  };
   const handleSaveTechModal = async (): Promise<void> => {
-    const next = [...(stackDraft ?? [])];
+    if (!canSave) return;
+    setEditorError(null);
+    const next = [...stackDraft];
     if (editingTech !== '' && editingTech !== techPick) {
       const index = next.indexOf(editingTech);
       if (index >= 0) next.splice(index, 1);
@@ -350,26 +562,20 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
     setEditingTech('');
     const merged: AboutContent = { ...content, stack: next };
     const ok = await persistAboutContentToApi(merged);
-    if (!ok) {
-      addToast({ message: t('aboutSaveError'), type: 'error' });
-      return;
-    }
-    dispatch(updateAboutContent(merged));
+    if (!ok) return;
     setStackDirty(false);
     addToast({ message: t('aboutSaved'), type: 'success' });
     closeTechModal();
   };
   const handleSaveCta = async (): Promise<void> => {
+    if (!canSave) return;
+    setEditorError(null);
     const merged: AboutContent = {
       ...content,
       ctaLabel: ctaHidden ? null : { en: ctaNlDraft, ru: ctaRuDraft },
     };
     const ok = await persistAboutContentToApi(merged);
-    if (!ok) {
-      addToast({ message: t('aboutSaveError'), type: 'error' });
-      return;
-    }
-    dispatch(updateAboutContent(merged));
+    if (!ok) return;
     addToast({ message: t('aboutSaved'), type: 'success' });
     closeCtaModal();
   };
@@ -435,14 +641,17 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
     );
   };
 
+  const editorErrorNode = editorError ? (
+    <Paragraph asChild theme="error" size="s" data-testid="about-editor-form-error">
+      <span role="alert">{editorError}</span>
+    </Paragraph>
+  ) : null;
+
+  const editorModalOpen = deletingField !== null || portraitOpen || ctaOpen || techOpen;
+
   return (
-    <section className={classNames(styles.editor, className)} data-testid={testId}>
-      <div className={styles.header}>
-        <div className={styles.headerText}>
-          <Heading level={2}>{t('adminAboutTitle')}</Heading>
-          <Paragraph theme="muted">{t('adminAboutHint')}</Paragraph>
-        </div>
-      </div>
+    <>
+      {!editorModalOpen ? editorErrorNode : null}
 
       {/* Card 1: Основное */}
       {renderCollapseCard(
@@ -463,18 +672,21 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
             <Button
               type="button"
               variant="primary"
-              disabled={!fullNameDirty || !fullNameValid}
+              disabled={!canSave || !fullNameDirty || !fullNameValid}
               onClick={handleSaveFullName}
             >
               {t('aboutSave')}
             </Button>
           </div>
           <div>
-            <Button type="button" variant="outline" size="sm" onClick={() => setPortraitOpen(true)}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!canSave}
+              onClick={openPortraitModal}
+            >
               {t('adminAboutPortraitEdit')}
-            </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => requestReset('reset')}>
-              {t('aboutReset')}
             </Button>
           </div>
         </>
@@ -485,7 +697,13 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
         'adminAboutCardDescriptions',
         'descriptions',
         <>
-          <Button type="button" variant="outline" size="sm" onClick={() => setAdding(true)}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!canSave}
+            onClick={openAddModal}
+          >
             {t('adminAboutAddRow')}
           </Button>
           <Table
@@ -515,13 +733,14 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
                       type="button"
                       variant="outline"
                       size="sm"
+                      disabled={!canSave}
                       icon={<Icon name={Pencil} size={20} color="inherit" decorative />}
                       ariaLabel={t('adminAboutEditRow')}
                       data-testid={
                         'admin-about-edit-description-' + (row as { index: number }).index
                       }
                       onClick={() =>
-                        setEditingField(
+                        openFieldModal(
                           ('description-' + (row as { index: number }).index) as EditAboutField
                         )
                       }
@@ -530,13 +749,14 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
                       type="button"
                       variant="danger"
                       size="sm"
+                      disabled={!canSave}
                       icon={<Icon name={Trash2} size={20} color="inherit" decorative />}
                       ariaLabel={t('adminAboutDeleteRow')}
                       data-testid={
                         'admin-about-delete-description-' + (row as { index: number }).index
                       }
                       onClick={() =>
-                        requestDelete(
+                        openDeleteConfirm(
                           ('description-' + (row as { index: number }).index) as AboutRowField
                         )
                       }
@@ -570,7 +790,13 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
           />
         ) : (
           <>
-            <Button type="button" variant="outline" size="sm" onClick={openTechModal}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!canSave}
+              onClick={openTechModal}
+            >
               {t('adminAboutSelectTechnology')}
             </Button>
             <Table
@@ -591,6 +817,7 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
                         type="button"
                         variant="outline"
                         size="sm"
+                        disabled={!canSave}
                         icon={<Icon name={Pencil} size={20} color="inherit" decorative />}
                         ariaLabel={t('adminAboutEditRow')}
                         onClick={() => openTechEditModal((row as { key: string }).key)}
@@ -599,6 +826,7 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
                         type="button"
                         variant="danger"
                         size="sm"
+                        disabled={!canSave}
                         icon={<Icon name={Trash2} size={20} color="inherit" decorative />}
                         ariaLabel={t('adminAboutDeleteRow')}
                         onClick={() => toggleTech((row as { key: string }).key)}
@@ -607,20 +835,20 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
                   ),
                 },
               ]}
-              rows={(stackDraft ?? []).map((key) => ({ __key: key, key }))}
+              rows={stackDraft.map((key) => ({ __key: key, key }))}
               getKey={(row: Record<string, unknown>) => String((row as { __key: string }).__key)}
               emptyState={
                 <EmptyState title={<Heading>{t('adminAboutTechnologiesPlaceholder')}</Heading>} />
               }
             />
-            {stackDraft?.some((key) => !technologiesCatalog.some((tech) => tech.key === key)) ? (
+            {stackDraft.some((key) => !technologiesCatalog.some((tech) => tech.key === key)) ? (
               <Paragraph theme="muted">{t('adminAboutTechUnknown')}</Paragraph>
             ) : null}
             <Button
               type="button"
               variant="primary"
               size="sm"
-              disabled={!stackDirty}
+              disabled={!canSave || !stackDirty}
               onClick={handleSaveTech}
             >
               {t('aboutSave')}
@@ -660,22 +888,24 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
                     type="button"
                     variant="outline"
                     size="sm"
+                    disabled={!canSave}
                     icon={<Icon name={Pencil} size={20} color="inherit" decorative />}
                     ariaLabel={t('adminAboutEditRow')}
                     data-testid={'admin-about-edit-stat-' + (row as { key: string }).key}
                     onClick={() =>
-                      setEditingField(('stat-' + (row as { key: string }).key) as EditAboutField)
+                      openFieldModal(('stat-' + (row as { key: string }).key) as EditAboutField)
                     }
                   />
                   <IconButton
                     type="button"
                     variant="danger"
                     size="sm"
+                    disabled={!canSave}
                     icon={<Icon name={Trash2} size={20} color="inherit" decorative />}
                     ariaLabel={t('adminAboutDeleteRow')}
                     data-testid={'admin-about-delete-stat-' + (row as { key: string }).key}
                     onClick={() =>
-                      requestDelete(('stat-' + (row as { key: string }).key) as AboutRowField)
+                      openDeleteConfirm(('stat-' + (row as { key: string }).key) as AboutRowField)
                     }
                   />
                 </div>
@@ -701,41 +931,19 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
           <Paragraph theme="muted">
             {content.ctaLabel === null ? t('adminAboutCtaHidden') : content.ctaLabel.en}
           </Paragraph>
-          <Button type="button" variant="outline" size="sm" onClick={openCtaModal}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={!canSave}
+            onClick={openCtaModal}
+          >
             {t('adminAboutEditRow')}
           </Button>
         </>
       )}
 
       {/* portait modal etc unchanged blocks from original */}
-      <Modal
-        isOpen={pendingReset !== null}
-        onClose={closeResetConfirm}
-        title={t('aboutReset')}
-        subtitle={
-          pendingReset !== null ? t('aboutResetConfirm', { name: content.fullName }) : undefined
-        }
-        size="sm"
-        initialFocusRef={cancelResetRef}
-        footer={
-          <>
-            <Button
-              ref={cancelResetRef}
-              type="button"
-              variant="outline"
-              onClick={closeResetConfirm}
-            >
-              {t('aboutCancel')}
-            </Button>
-            <Button type="button" variant="danger" onClick={handleConfirmReset}>
-              {t('aboutReset')}
-            </Button>
-          </>
-        }
-      >
-        {null}
-      </Modal>
-
       <Modal
         isOpen={deletingField !== null}
         onClose={closeDeleteConfirm}
@@ -757,13 +965,19 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
             >
               {t('aboutCancel')}
             </Button>
-            <Button type="button" variant="danger" loading={deleting} onClick={handleConfirmDelete}>
+            <Button
+              type="button"
+              variant="danger"
+              loading={deleting}
+              disabled={!canSave}
+              onClick={handleConfirmDelete}
+            >
               {t('adminAboutDeleteRow')}
             </Button>
           </>
         }
       >
-        {null}
+        {editorErrorNode}
       </Modal>
 
       <Modal isOpen={adding} onClose={closeAddModal} title={t('adminAboutAddRowTitle')} size="md">
@@ -772,6 +986,8 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
           canAddCta={content.ctaLabel === null}
           onAdd={handleAddRow}
           onExitAdd={closeAddModal}
+          error={rowError}
+          disabled={!canSave}
         />
       </Modal>
 
@@ -814,11 +1030,12 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
                 </span>
               </Paragraph>
             ) : null}
+            {editorErrorNode}
             <div className={styles.portraitActions}>
               <Button
                 type="button"
                 variant="primary"
-                disabled={stagedPortrait === null}
+                disabled={!canSave || stagedPortrait === null}
                 loading={savingPortrait}
                 onClick={handleSavePortrait}
               >
@@ -867,8 +1084,9 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
             />
             <span>{t('adminAboutCtaHidden')}</span>
           </label>
+          {editorErrorNode}
           <div className={styles.portraitActions}>
-            <Button type="button" variant="primary" onClick={handleSaveCta}>
+            <Button type="button" variant="primary" disabled={!canSave} onClick={handleSaveCta}>
               {t('aboutSave')}
             </Button>
             <Button type="button" variant="outline" onClick={closeCtaModal}>
@@ -892,7 +1110,7 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
             options={technologiesCatalog.map((tech) => ({ value: tech.key, label: tech.key }))}
             fullWidth
           />
-          {techPick !== '' && (stackDraft ?? []).includes(techPick) && editingTech !== techPick ? (
+          {techPick !== '' && stackDraft.includes(techPick) && editingTech !== techPick ? (
             <Paragraph theme="muted">{t('adminAboutTechAlreadySelected')}</Paragraph>
           ) : null}
           <label className={styles.toggleRow}>
@@ -903,8 +1121,14 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
             />
             <span>{t('adminAboutSelectAll')}</span>
           </label>
+          {editorErrorNode}
           <div className={styles.portraitActions}>
-            <Button type="button" variant="primary" onClick={handleSaveTechModal}>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={!canSave}
+              onClick={handleSaveTechModal}
+            >
               {t('aboutSave')}
             </Button>
             <Button type="button" variant="outline" onClick={closeTechModal}>
@@ -930,11 +1154,14 @@ export const AboutEditorList: React.FC<AboutEditorListProps> = ({
             document={content}
             onSave={handleSaveField}
             onExitEdit={closeFieldModal}
+            error={fieldError}
+            disabled={!canSave}
           />
         ) : null}
       </Modal>
-    </section>
+    </>
   );
 };
 
 AboutEditorList.displayName = 'AboutEditorList';
+AboutEditorDocument.displayName = 'AboutEditorDocument';

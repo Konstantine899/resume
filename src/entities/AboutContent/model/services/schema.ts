@@ -1,13 +1,12 @@
 // ============================================
-// AboutContent zod schemas (plan About CRUD §5, §7)
+// AboutContent zod schemas (plan About CRUD §5, §7, E2 §4.6)
 // ============================================
 //
-// Two schemas, one source of truth:
+// One schema, one source of truth:
 // - `AboutContentSchema` — resolves the admin form (react-hook-form
-//   zodResolver) AND validates a document before it is persisted.
-// - `AboutContentEnvelopeSchema` — reads the localStorage envelope
-//   `{ v: 1, content }`; `v` is a migration guard, unknown versions
-//   fall back to the seed (§7).
+//   zodResolver) AND validates a flat server document before it is
+//   persisted (E2 §4.6: the document is stored server-side, no localStorage
+//   envelope).
 //
 // Limits come straight from the plan's validation table (§7) + SPEC D10/E-4
 // (contract v3): fullName 2–80 after trim; each paragraph locale ≤600
@@ -51,14 +50,6 @@ export const AboutContentSchema = z.object({
   // intentionally-empty stack; non-slug keys and >20 entries are rejected.
   stack: z.array(stackKey).max(20).optional(),
 });
-
-/** The exact envelope persisted under `resume.about.content` (§4.1). */
-export const AboutContentEnvelopeSchema = z.object({
-  v: z.literal(1),
-  content: AboutContentSchema,
-});
-
-export type AboutContentEnvelope = z.infer<typeof AboutContentEnvelopeSchema>;
 
 // Compile-time guard: the schema's inferred output must stay assignable
 // to the FSD contract — a schema drift breaks the build, not the runtime.

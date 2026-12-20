@@ -5,8 +5,8 @@ import { DEVELOPER_DATA } from '@/entities/Developer';
 import { About } from './About';
 
 vi.mock('@/shared/lib/i18n/hooks', () => ({
-  // `language` is what the store branch indexes content by (About.tsx line
-  // 29); the 9 fallback cases never touch it, WU-4's store case does.
+  // About reads `language` to index each LocalizedText pair. There is no
+  // i18n fallback branch anymore: without content nothing is invented.
   useLanguage: () => ({ t: (key: string) => key, language: 'ru' }),
 }));
 vi.mock('@/shared/ui/AnimatedSection', () => ({
@@ -45,21 +45,49 @@ vi.mock('@/shared/ui/Image', () => ({
   ),
 }));
 
-describe('About: Link CTA integration', () => {
+const defaultContent: AboutContent = {
+  fullName: DEVELOPER_DATA.fullName,
+  descriptions: [
+    { en: 'Default pitch one EN', ru: 'DEFAULT_PITCH_ONE' },
+    { en: 'Default pitch two EN', ru: 'DEFAULT_PITCH_TWO' },
+    { en: 'Default pitch three EN', ru: 'DEFAULT_PITCH_THREE' },
+  ],
+  stats: {
+    aboutStatYears: { en: '5+ years', ru: 'DEFAULT_STAT_YEARS' },
+    aboutStatProjects: { en: '20 projects', ru: 'DEFAULT_STAT_PROJECTS' },
+    aboutStatUsers: { en: '1M users', ru: 'DEFAULT_STAT_USERS' },
+    aboutStatRemote: { en: 'Remote', ru: 'DEFAULT_STAT_REMOTE' },
+  },
+  ctaLabel: { en: 'Get in touch', ru: 'DEFAULT_CTA' },
+  stack: ['react', 'typescript', 'nodejs', 'postgresql', 'docker'],
+};
+
+const stackCatalog = [
+  { key: 'react', name: 'React' },
+  { key: 'typescript', name: 'TypeScript' },
+  { key: 'nodejs', name: 'Node.js' },
+  { key: 'postgresql', name: 'PostgreSQL' },
+  { key: 'docker', name: 'Docker' },
+];
+
+const renderDefaultAbout = () =>
+  render(<About content={defaultContent} technologies={stackCatalog} />);
+
+describe('About: content-driven composition (E2 §4.6)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
   it('renders the "get in touch" CTA as a Link pointing to #contact', () => {
-    render(<About />);
+    renderDefaultAbout();
 
-    const cta = screen.getByRole('link', { name: /getInTouch/ });
+    const cta = screen.getByRole('link', { name: 'DEFAULT_CTA' });
     expect(cta).toBeInTheDocument();
     expect(cta).toHaveAttribute('href', '#contact');
   });
 
   it('renders the bottom panel with the decorative accent line', () => {
-    render(<About />);
+    renderDefaultAbout();
 
     expect(screen.getByTestId('about-panel')).toBeInTheDocument();
     const accent = screen.getByTestId('about-accent');
@@ -70,7 +98,7 @@ describe('About: Link CTA integration', () => {
   it('renders the portrait via the Avatar portrait variant after the panel in the DOM', () => {
     // The inner Image only exists once the contract carries a portrait: with
     // `src=''` Avatar's portrait fallback renders nothing (no bundled webp).
-    render(<About content={{ ...baseContent, portrait: '/images/about/me.png' }} />);
+    render(<About content={{ ...defaultContent, portrait: '/images/about/me.png' }} />);
 
     const panel = screen.getByTestId('about-panel');
     const portrait = screen.getByTestId('about-portrait');
@@ -86,7 +114,7 @@ describe('About: Link CTA integration', () => {
   });
 
   it('uses the developer full name as the heading instead of the "About" label', () => {
-    render(<About />);
+    renderDefaultAbout();
 
     // level 1: this heading is the page's document outline now (Hero was
     // removed; review fix promoted the silent level-3 to the h1).
@@ -96,23 +124,25 @@ describe('About: Link CTA integration', () => {
     expect(screen.queryByRole('heading', { name: 'about' })).not.toBeInTheDocument();
   });
 
-  it('renders the translated description and CTA via i18n keys', () => {
-    render(<About />);
+  it('renders the description and CTA from the document instead of i18n keys', () => {
+    renderDefaultAbout();
 
-    expect(screen.getByText('aboutDescription')).toBeInTheDocument();
-    expect(screen.getByText('getInTouch')).toBeInTheDocument();
+    expect(screen.getByText('DEFAULT_PITCH_ONE')).toBeInTheDocument();
+    expect(screen.getByText('DEFAULT_CTA')).toBeInTheDocument();
+    expect(screen.queryByText('aboutDescription')).toBeNull();
+    expect(screen.queryByText('getInTouch')).toBeNull();
   });
 
   it('renders the expanded 3-paragraph pitch (recruiter audit P1)', () => {
-    render(<About />);
+    renderDefaultAbout();
 
-    expect(screen.getByText('aboutDescription')).toBeInTheDocument();
-    expect(screen.getByText('aboutDescription2')).toBeInTheDocument();
-    expect(screen.getByText('aboutDescription3')).toBeInTheDocument();
+    expect(screen.getByText('DEFAULT_PITCH_ONE')).toBeInTheDocument();
+    expect(screen.getByText('DEFAULT_PITCH_TWO')).toBeInTheDocument();
+    expect(screen.getByText('DEFAULT_PITCH_THREE')).toBeInTheDocument();
   });
 
-  it('renders the stack badges from the shared PROFILE_STACK', () => {
-    render(<About />);
+  it('renders the stack badges from content.stack resolved through the catalog', () => {
+    renderDefaultAbout();
 
     const badges = screen.getByTestId('about-stack');
     for (const tech of ['React', 'TypeScript', 'Node.js', 'PostgreSQL', 'Docker']) {
@@ -120,32 +150,60 @@ describe('About: Link CTA integration', () => {
     }
   });
 
-  it('renders the translatable stats row (data-backed, i18n keys)', () => {
-    render(<About />);
+  it('renders the stats row from the document with decorative separators', () => {
+    renderDefaultAbout();
 
     const stats = screen.getByTestId('about-stats');
-    expect(stats).toHaveTextContent('aboutStatYears');
-    expect(stats).toHaveTextContent('aboutStatProjects');
-    expect(stats).toHaveTextContent('aboutStatUsers');
-    expect(stats).toHaveTextContent('aboutStatRemote');
+    expect(within(stats).getByText('DEFAULT_STAT_YEARS')).toBeInTheDocument();
+    expect(within(stats).getByText('DEFAULT_STAT_PROJECTS')).toBeInTheDocument();
+    expect(within(stats).getByText('DEFAULT_STAT_USERS')).toBeInTheDocument();
+    expect(within(stats).getByText('DEFAULT_STAT_REMOTE')).toBeInTheDocument();
+    expect(within(stats).queryByText('aboutStatYears')).toBeNull();
     // Decorative separators are hidden from assistive tech.
     expect(stats.querySelectorAll('[aria-hidden="true"]').length).toBeGreaterThan(0);
   });
 
   it('no longer renders the AvatarAbout avatar', () => {
-    render(<About />);
+    renderDefaultAbout();
 
     // AvatarAbout received alt={fullName}; the portrait is decorative (alt="").
     expect(screen.queryAllByAltText(DEVELOPER_DATA.fullName)).toHaveLength(0);
   });
 });
 
-// WU-4: the store branch. The 9 cases above stay on the fallback (no prop);
-// this case proves the chain's second half — HomePage proves store → prop
-// (WU-2 provodka tests), this proves prop → DOM, together = "витрина читает
-// стор". Content is a hand-built contract literal: features/About may import
-// types from entities, never seed/storage from features/AdminAbout.
-describe('About: store-content branch (WU-4)', () => {
+describe('About: nullable content (E2 §4.6)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('renders no seed or i18n fallback when content is omitted', () => {
+    render(<About />);
+
+    expect(screen.getByTestId('about-panel')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toBeEmptyDOMElement();
+    expect(screen.getByTestId('about-stats')).toBeEmptyDOMElement();
+    expect(screen.queryByTestId('about-stack')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByText('aboutDescription')).toBeNull();
+    expect(screen.queryByText('getInTouch')).toBeNull();
+    expect(screen.queryByTestId('mock-image')).toBeNull();
+  });
+
+  it('renders no fallback when content is explicitly null', () => {
+    render(<About content={null} />);
+
+    expect(screen.getByRole('heading', { level: 1 })).toBeEmptyDOMElement();
+    expect(screen.getByTestId('about-stats')).toBeEmptyDOMElement();
+    expect(screen.queryByTestId('about-stack')).toBeNull();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByTestId('mock-image')).toBeNull();
+  });
+});
+
+// Store content is passed down by HomePage from the server-backed About
+// read model. Content is a hand-built contract literal: features/About may
+// import types from entities, never seed/storage from features/AdminAbout.
+describe('About: store-content branch (container wiring)', () => {
   const storeContent: AboutContent = {
     fullName: 'STORE_H1_FULL_NAME',
     descriptions: [
@@ -192,6 +250,9 @@ describe('About: store-content branch (WU-4)', () => {
     const cta = screen.getByRole('link', { name: 'STORE_CTA_RU' });
     expect(cta).toHaveAttribute('href', '#contact');
 
+    // Absent stack is [] — no PROFILE_STACK fallback, no badges.
+    expect(screen.queryByTestId('about-stack')).toBeNull();
+
     // The i18n fallback branch did NOT run (key would be rendered as text).
     expect(screen.queryByText('aboutDescription')).toBeNull();
     expect(screen.queryByText('aboutStatYears')).toBeNull();
@@ -199,10 +260,10 @@ describe('About: store-content branch (WU-4)', () => {
   });
 });
 
-// WU-11: the dynamic vitrina branches of contract v2 (SPEC D13). The cases
-// above pin the default (no prop) DOM identity; these pin the add/delete
-// shaped content: extra paragraph, removed stat, hidden CTA, empty array.
-// Module scope (WU-14): the portrait suite below reuses the SAME fixture.
+// WU-11: the dynamic vitrina branches of contract (SPEC D13). These pin the
+// add/delete shaped content: extra paragraph, removed stat, hidden CTA,
+// empty array. Module scope: the portrait/stack suites below reuse the SAME
+// fixture.
 const baseContent: AboutContent = {
   fullName: 'Dynamic Full Name',
   descriptions: [
@@ -295,10 +356,9 @@ describe('About: portrait source (WU-14, D16)', () => {
   });
 });
 
-// WU-3 (contract v3, SPEC E-2/E-3): the badges follow
-// `content.stack ?? PROFILE_STACK` and resolve display names from the
-// catalog prop. The suites above pin the fallback DOM (characterization);
-// these pin the new branches.
+// WU-3 (contract v3, SPEC E-3): the badges follow `content.stack ?? []` and
+// resolve display names from the catalog prop. There is no PROFILE_STACK or
+// seed fallback in production.
 describe('About: stack badges (WU-3, contract v3)', () => {
   const catalog = [
     { key: 'react', name: 'React' },
@@ -338,15 +398,10 @@ describe('About: stack badges (WU-3, contract v3)', () => {
     expect(screen.queryByTestId('about-stack')).toBeNull();
   });
 
-  it('keeps the legacy PROFILE_STACK badges when the document has no stack field', () => {
+  it('renders no badges when the document has no stack field (no PROFILE_STACK fallback)', () => {
     render(<About content={baseContent} technologies={catalog} />);
 
-    // No false matches: PROFILE_STACK carries display names, catalog keys are
-    // slugs — every badge still resolves to its own text.
-    const badges = screen.getByTestId('about-stack');
-    for (const tech of ['React', 'TypeScript', 'Node.js', 'PostgreSQL', 'Docker']) {
-      expect(within(badges).getByText(tech)).toBeInTheDocument();
-    }
+    expect(screen.queryByTestId('about-stack')).toBeNull();
   });
 
   it('renders raw keys when no catalog prop is passed (bare render)', () => {

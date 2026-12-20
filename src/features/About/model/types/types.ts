@@ -25,11 +25,11 @@ export interface AboutFeatureProps {
   className?: string;
   'data-testid'?: string;
   /**
-   * Store-backed content (WU-2, Design C): HomePage is the ONLY place that
-   * reads the slice — the vitrina stays store-free, so its bare tests keep
-   * rendering the i18n/seed fallback without a Provider.
+   * Store-backed content (E2 §4.6): HomePage is the ONLY place that reads the
+   * slice — the vitrina stays store-free. `null` = nothing loaded yet; the
+   * component renders no seed/i18n fallback (never invented content).
    */
-  content?: AboutContent;
+  content?: AboutContent | null;
   /**
    * Technology catalog for the stack badges (WU-3, Design C): HomePage reads
    * `selectAllTechnologies` and passes it down. Without the prop the badges

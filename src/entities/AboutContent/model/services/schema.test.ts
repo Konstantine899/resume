@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AboutContent } from '../types/types';
-import { AboutContentEnvelopeSchema, AboutContentSchema } from './schema';
+import { AboutContentSchema } from './schema';
 
 /** A valid document in the CURRENT (v2) shape. */
 const VALID: AboutContent = {
@@ -25,10 +25,8 @@ const VALID: AboutContent = {
 };
 
 /**
- * The EXACT document the previous release persisted under
- * `resume.about.content` — tuple descriptions, four known stats, no
- * statLabels/portrait. It must validate WITHOUT a migration (D10:
- * v2 is a superset; the envelope stays `{ v: 1, content }`).
+ * A minimal document without the optional v3 fields (no statLabels,
+ * portrait or stack) — must validate WITHOUT a migration.
  */
 const LEGACY_DOCUMENT = {
   fullName: 'Атрощенко Константин',
@@ -57,10 +55,8 @@ describe('AboutContentSchema', () => {
     expect(typed.fullName).toBe('Атрощенко Константин');
   });
 
-  it('accepts the legacy v1 document WITHOUT migration (envelope keeps v:1)', () => {
-    expect(AboutContentEnvelopeSchema.safeParse({ v: 1, content: LEGACY_DOCUMENT }).success).toBe(
-      true
-    );
+  it('accepts a legacy document WITHOUT optional v3 fields', () => {
+    expect(AboutContentSchema.safeParse(LEGACY_DOCUMENT).success).toBe(true);
   });
 
   it('accepts an EMPTY descriptions array', () => {
@@ -182,26 +178,6 @@ describe('AboutContentSchema', () => {
   });
 });
 
-describe('AboutContentEnvelopeSchema', () => {
-  it('accepts { v: 1, content } with a valid document', () => {
-    expect(AboutContentEnvelopeSchema.safeParse({ v: 1, content: VALID }).success).toBe(true);
-  });
-
-  it('rejects an unknown version (future migration guard)', () => {
-    expect(AboutContentEnvelopeSchema.safeParse({ v: 2, content: VALID }).success).toBe(false);
-  });
-
-  it('rejects a missing content field', () => {
-    expect(AboutContentEnvelopeSchema.safeParse({ v: 1 }).success).toBe(false);
-  });
-
-  it('rejects an invalid document inside the envelope', () => {
-    expect(
-      AboutContentEnvelopeSchema.safeParse({ v: 1, content: { ...VALID, fullName: '' } }).success
-    ).toBe(false);
-  });
-});
-
 describe('AboutContentSchema — stack (contract v3, SPEC E-4)', () => {
   it('accepts a document WITHOUT stack (legacy — field stays absent)', () => {
     const parsed = AboutContentSchema.safeParse(VALID);
@@ -253,12 +229,5 @@ describe('AboutContentSchema — stack (contract v3, SPEC E-4)', () => {
 
   it('rejects a non-string stack entry', () => {
     expect(AboutContentSchema.safeParse({ ...VALID, stack: [42] }).success).toBe(false);
-  });
-
-  it('accepts stack inside the envelope (v:1 untouched)', () => {
-    expect(
-      AboutContentEnvelopeSchema.safeParse({ v: 1, content: { ...VALID, stack: ['react'] } })
-        .success
-    ).toBe(true);
   });
 });

@@ -1,18 +1,11 @@
 // Public-API hygiene (admin-about-refactor WU-3, admin-about-table WU-15;
-// SPEC R-9 "баррель-пины").
+// E2 §4.6; SPEC R-9 "баррель-пины").
 //
 // The barrel may only re-export symbols that have a production consumer
-// at the BARREL level. Seven values + one type below were dead there (the
-// feature's own tests / storeReducers / HomePage deep-import their modules
-// directly), so they are gone from `index.ts`. Their IMPLEMENTATIONS stay
-// where they are — the slice/selector/storage unit tests import the
-// modules directly and keep covering them.
-//
-// Precedent: `src/features/AdminJobs/index.test.ts` (admin-jobs-refactor
-// WU-8) and `src/features/AdminMyWork/index.test.ts` (WU-6). Types are
-// erased at runtime, so `AboutEditorListProps` (dropped from the barrel in
-// admin-about-table WU-15 — zero barrel consumers) and
-// `AboutContentRootState` (removed) are not assertable here.
+// at the BARREL level. The legacy localStorage persistence service and
+// client-side CRUD/reset actions were removed with the server-backed
+// About migration; `createAboutSeed` stays as a test/Storybook fixture
+// export only. Types are erased at runtime and are not assertable here.
 
 import { describe, expect, it } from 'vitest';
 
@@ -22,18 +15,16 @@ const DEAD_EXPORTS = [
   'selectAboutContent',
   'ABOUT_CONTENT_STORAGE_KEY',
   'readAboutContent',
+  'persistAboutContent',
+  'removeAboutContent',
   'aboutContentReducer',
   'resetToDefaults',
   'updateAboutContent',
+  'updateAboutPortrait',
   'AboutContentRootState',
 ] as const;
 
-const LIVE_EXPORTS = [
-  'createAboutSeed',
-  'persistAboutContent',
-  'removeAboutContent',
-  'AboutEditorList',
-] as const;
+const LIVE_EXPORTS = ['createAboutSeed', 'AboutEditorList'] as const;
 
 describe('AdminAbout public API (SPEC R-9)', () => {
   it.each(DEAD_EXPORTS)('%s is no longer exported (zero barrel consumers)', (name) => {
