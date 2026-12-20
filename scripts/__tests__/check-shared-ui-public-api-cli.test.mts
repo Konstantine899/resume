@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { SPAWN_TEST_TIMEOUT_MS } from './support/cliTimeouts.mts';
 
 /**
  * REQ-R2 / REQ-R4 / REQ-Q4.9 — `check-shared-ui-public-api` CLI tests
@@ -97,15 +98,19 @@ describe('check-shared-ui-public-api CLI — missing-dir guard (REQ-R2)', () => 
     await rm(root, { recursive: true, force: true });
   });
 
-  it('fails with a clear message when src/shared/ui does not exist (dry-run and --fix)', async () => {
-    for (const args of [[], ['--fix']]) {
-      const result = await runTool([...args, '--root=' + root]);
-      expect(result.exitCode, `mode: ${args.join(' ') || 'dry-run'}`).toBe(1);
-      const output = result.stdout + result.stderr;
-      expect(output).toContain('src/shared/ui');
-      expect(output).toContain('not found');
-    }
-  });
+  it(
+    'fails with a clear message when src/shared/ui does not exist (dry-run and --fix)',
+    async () => {
+      for (const args of [[], ['--fix']]) {
+        const result = await runTool([...args, '--root=' + root]);
+        expect(result.exitCode, `mode: ${args.join(' ') || 'dry-run'}`).toBe(1);
+        const output = result.stdout + result.stderr;
+        expect(output).toContain('src/shared/ui');
+        expect(output).toContain('not found');
+      }
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 });
 
 describe('check-shared-ui-public-api CLI — pass 1, barrels (REQ-R2)', () => {
@@ -127,43 +132,55 @@ describe('check-shared-ui-public-api CLI — pass 1, barrels (REQ-R2)', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it('dry-run lists directories without index.ts and exits 1', async () => {
-    const result = await runTool(['--root=' + root]);
-    expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain('Missing barrel: src/shared/ui/Widget');
-    expect(result.stdout).not.toContain('Missing barrel: src/shared/ui/Gadget');
-    expect(result.stdout).toContain('1 missing barrel(s)');
-    // Dry-run never writes.
-    expect(existsSync(path.join(root, 'src/shared/ui/Widget/index.ts'))).toBe(false);
-  });
+  it(
+    'dry-run lists directories without index.ts and exits 1',
+    async () => {
+      const result = await runTool(['--root=' + root]);
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain('Missing barrel: src/shared/ui/Widget');
+      expect(result.stdout).not.toContain('Missing barrel: src/shared/ui/Gadget');
+      expect(result.stdout).toContain('1 missing barrel(s)');
+      // Dry-run never writes.
+      expect(existsSync(path.join(root, 'src/shared/ui/Widget/index.ts'))).toBe(false);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('--fix creates barrels with named re-exports, NEVER export *', async () => {
-    const fixed = await runTool(['--fix', '--root=' + root]);
-    expect(fixed.exitCode).toBe(0);
-    expect(fixed.stdout).toContain('Created barrel: src/shared/ui/Widget/index.ts');
+  it(
+    '--fix creates barrels with named re-exports, NEVER export *',
+    async () => {
+      const fixed = await runTool(['--fix', '--root=' + root]);
+      expect(fixed.exitCode).toBe(0);
+      expect(fixed.stdout).toContain('Created barrel: src/shared/ui/Widget/index.ts');
 
-    const barrel = await readFile_(root, 'src/shared/ui/Widget/index.ts');
-    expect(barrel).toContain("export { Widget } from './Widget';");
-    expect(barrel).toContain("export type { WidgetProps } from './model/types';");
-    expect(barrel).not.toContain('export *');
+      const barrel = await readFile_(root, 'src/shared/ui/Widget/index.ts');
+      expect(barrel).toContain("export { Widget } from './Widget';");
+      expect(barrel).toContain("export type { WidgetProps } from './model/types';");
+      expect(barrel).not.toContain('export *');
 
-    // The existing barrel is left byte-identical.
-    expect(await readFile_(root, 'src/shared/ui/Gadget/index.ts')).toBe(
-      "export { Gadget } from './Gadget';\n"
-    );
+      // The existing barrel is left byte-identical.
+      expect(await readFile_(root, 'src/shared/ui/Gadget/index.ts')).toBe(
+        "export { Gadget } from './Gadget';\n"
+      );
 
-    // The tree is clean after the fix.
-    const after = await runTool(['--root=' + root]);
-    expect(after.exitCode).toBe(0);
-    expect(after.stdout).toContain('Public API OK: 2/2');
-  });
+      // The tree is clean after the fix.
+      const after = await runTool(['--root=' + root]);
+      expect(after.exitCode).toBe(0);
+      expect(after.stdout).toContain('Public API OK: 2/2');
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('--fix on an already-clean barrel set reports 0 changes (REQ-R4)', async () => {
-    await runTool(['--fix', '--root=' + root]);
-    const second = await runTool(['--fix', '--root=' + root]);
-    expect(second.exitCode).toBe(0);
-    expect(second.stdout).toContain('Fixed 0 violation(s)');
-  });
+  it(
+    '--fix on an already-clean barrel set reports 0 changes (REQ-R4)',
+    async () => {
+      await runTool(['--fix', '--root=' + root]);
+      const second = await runTool(['--fix', '--root=' + root]);
+      expect(second.exitCode).toBe(0);
+      expect(second.stdout).toContain('Fixed 0 violation(s)');
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 });
 
 describe('check-shared-ui-public-api CLI — pass 2, deep imports (REQ-R2, REQ-R4)', () => {
@@ -189,59 +206,75 @@ describe('check-shared-ui-public-api CLI — pass 2, deep imports (REQ-R2, REQ-R
     await rm(root, { recursive: true, force: true });
   });
 
-  it('dry-run lists the deep import with its fix suggestion and exits 1', async () => {
-    const result = await runTool(['--root=' + root]);
-    expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain("'@/shared/ui/Widget/ui/Widget'");
-    expect(result.stdout).toContain("(use '@/shared/ui/Widget')");
-    expect(result.stdout).toContain('1 deep import(s)');
+  it(
+    'dry-run lists the deep import with its fix suggestion and exits 1',
+    async () => {
+      const result = await runTool(['--root=' + root]);
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain("'@/shared/ui/Widget/ui/Widget'");
+      expect(result.stdout).toContain("(use '@/shared/ui/Widget')");
+      expect(result.stdout).toContain('1 deep import(s)');
 
-    // Dry-run never rewrites.
-    const source = await readFile_(root, 'src/features/Other/ui/Other.tsx');
-    expect(source).toContain("'@/shared/ui/Widget/ui/Widget'");
-  });
+      // Dry-run never rewrites.
+      const source = await readFile_(root, 'src/features/Other/ui/Other.tsx');
+      expect(source).toContain("'@/shared/ui/Widget/ui/Widget'");
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('--fix rewrites the deep import to the component barrel', async () => {
-    const fixed = await runTool(['--fix', '--root=' + root]);
-    expect(fixed.exitCode).toBe(0);
-    expect(fixed.stdout).toContain('Fixed 1 violation(s)');
+  it(
+    '--fix rewrites the deep import to the component barrel',
+    async () => {
+      const fixed = await runTool(['--fix', '--root=' + root]);
+      expect(fixed.exitCode).toBe(0);
+      expect(fixed.stdout).toContain('Fixed 1 violation(s)');
 
-    const source = await readFile_(root, 'src/features/Other/ui/Other.tsx');
-    expect(source).toContain("from '@/shared/ui/Widget';");
-    expect(source).not.toContain("'@/shared/ui/Widget/ui/Widget'");
+      const source = await readFile_(root, 'src/features/Other/ui/Other.tsx');
+      expect(source).toContain("from '@/shared/ui/Widget';");
+      expect(source).not.toContain("'@/shared/ui/Widget/ui/Widget'");
 
-    const after = await runTool(['--root=' + root]);
-    expect(after.exitCode).toBe(0);
-    expect(after.stdout).toContain('Public API OK: 2/2');
-  });
+      const after = await runTool(['--root=' + root]);
+      expect(after.exitCode).toBe(0);
+      expect(after.stdout).toContain('Public API OK: 2/2');
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('--fix is idempotent: second run reports 0 changes (REQ-R4)', async () => {
-    await runTool(['--fix', '--root=' + root]);
-    const second = await runTool(['--fix', '--root=' + root]);
-    expect(second.exitCode).toBe(0);
-    expect(second.stdout).toContain('Fixed 0 violation(s)');
-  });
+  it(
+    '--fix is idempotent: second run reports 0 changes (REQ-R4)',
+    async () => {
+      await runTool(['--fix', '--root=' + root]);
+      const second = await runTool(['--fix', '--root=' + root]);
+      expect(second.exitCode).toBe(0);
+      expect(second.stdout).toContain('Fixed 0 violation(s)');
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('sanctioned internal segments (model/lib/constants/types) are NOT violations', async () => {
-    // Mirrors eslint.config.js `public-api-only.allowInternal`. Forcing these
-    // through the barrel would break type-check on the real tree (internal
-    // helpers such as `getFallbackColor` are deliberately not exported) and
-    // would contradict the ESLint architecture gate inside `npm run validate`.
-    const internalRoot = await mkdtemp(path.join(tmpdir(), 'public-api-internal-'));
-    try {
-      await writeFiles(internalRoot, {
-        ...cleanSharedUiFiles(),
-        'src/features/Other/ui/Other.tsx':
-          "import type { WidgetProps } from '@/shared/ui/Widget/model/types';\n" +
-          "import { Gadget } from '@/shared/ui/Gadget/lib/gadget';\n",
-      });
-      const result = await runTool(['--root=' + internalRoot]);
-      expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain('Public API OK:');
-    } finally {
-      await rm(internalRoot, { recursive: true, force: true });
-    }
-  });
+  it(
+    'sanctioned internal segments (model/lib/constants/types) are NOT violations',
+    async () => {
+      // Mirrors eslint.config.js `public-api-only.allowInternal`. Forcing these
+      // through the barrel would break type-check on the real tree (internal
+      // helpers such as `getFallbackColor` are deliberately not exported) and
+      // would contradict the ESLint architecture gate inside `npm run validate`.
+      const internalRoot = await mkdtemp(path.join(tmpdir(), 'public-api-internal-'));
+      try {
+        await writeFiles(internalRoot, {
+          ...cleanSharedUiFiles(),
+          'src/features/Other/ui/Other.tsx':
+            "import type { WidgetProps } from '@/shared/ui/Widget/model/types';\n" +
+            "import { Gadget } from '@/shared/ui/Gadget/lib/gadget';\n",
+        });
+        const result = await runTool(['--root=' + internalRoot]);
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('Public API OK:');
+      } finally {
+        await rm(internalRoot, { recursive: true, force: true });
+      }
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 });
 
 describe('check-shared-ui-public-api CLI — phase-A spec-only dirs are skipped', () => {
@@ -262,29 +295,41 @@ describe('check-shared-ui-public-api CLI — phase-A spec-only dirs are skipped'
     await rm(root, { recursive: true, force: true });
   });
 
-  it('a directory with only spec/ (no source files) is not a missing barrel', async () => {
-    const result = await runTool(['--root=' + root]);
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).not.toContain('Missing barrel: src/shared/ui/Planned');
-    expect(result.stdout).toContain('Public API OK: 2/2');
-    // Informational: the skip is visible, never silent.
-    expect(result.stdout).toContain('Planned');
-  });
+  it(
+    'a directory with only spec/ (no source files) is not a missing barrel',
+    async () => {
+      const result = await runTool(['--root=' + root]);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).not.toContain('Missing barrel: src/shared/ui/Planned');
+      expect(result.stdout).toContain('Public API OK: 2/2');
+      // Informational: the skip is visible, never silent.
+      expect(result.stdout).toContain('Planned');
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('--fix does not create a barrel for a spec-only directory', async () => {
-    const fixed = await runTool(['--fix', '--root=' + root]);
-    expect(fixed.exitCode).toBe(0);
-    expect(existsSync(path.join(root, 'src/shared/ui/Planned/index.ts'))).toBe(false);
-  });
+  it(
+    '--fix does not create a barrel for a spec-only directory',
+    async () => {
+      const fixed = await runTool(['--fix', '--root=' + root]);
+      expect(fixed.exitCode).toBe(0);
+      expect(existsSync(path.join(root, 'src/shared/ui/Planned/index.ts'))).toBe(false);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('once source files land, the barrel becomes required again', async () => {
-    await writeFiles(root, {
-      'src/shared/ui/Planned/Planned.tsx': 'export function Planned() {\n  return null;\n}\n',
-    });
-    const result = await runTool(['--root=' + root]);
-    expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain('Missing barrel: src/shared/ui/Planned');
-  });
+  it(
+    'once source files land, the barrel becomes required again',
+    async () => {
+      await writeFiles(root, {
+        'src/shared/ui/Planned/Planned.tsx': 'export function Planned() {\n  return null;\n}\n',
+      });
+      const result = await runTool(['--root=' + root]);
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain('Missing barrel: src/shared/ui/Planned');
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 });
 
 describe('check-shared-ui-public-api CLI — clean tree and errors (REQ-R5)', () => {
@@ -299,30 +344,38 @@ describe('check-shared-ui-public-api CLI — clean tree and errors (REQ-R5)', ()
     await rm(root, { recursive: true, force: true });
   });
 
-  it('exits 0 when every directory has a barrel and imports go through it', async () => {
-    await writeFiles(root, {
-      ...cleanSharedUiFiles(),
-      'src/features/Other/ui/Other.tsx':
-        "import { Widget } from '@/shared/ui/Widget';\nexport { Widget };\n",
-    });
-    const result = await runTool(['--root=' + root]);
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain('Public API OK: 2/2');
-    expect(result.stdout).toContain('0 deep import violation(s)');
-  });
+  it(
+    'exits 0 when every directory has a barrel and imports go through it',
+    async () => {
+      await writeFiles(root, {
+        ...cleanSharedUiFiles(),
+        'src/features/Other/ui/Other.tsx':
+          "import { Widget } from '@/shared/ui/Widget';\nexport { Widget };\n",
+      });
+      const result = await runTool(['--root=' + root]);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('Public API OK: 2/2');
+      expect(result.stdout).toContain('0 deep import violation(s)');
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('fails loudly instead of writing an empty barrel (no named exports)', async () => {
-    await writeFiles(root, {
-      'src/shared/ui/Empty/Empty.test.tsx': "describe('empty', () => {});\n",
-    });
-    const dry = await runTool(['--root=' + root]);
-    expect(dry.exitCode).toBe(1);
-    expect(dry.stdout).toContain('Missing barrel: src/shared/ui/Empty');
+  it(
+    'fails loudly instead of writing an empty barrel (no named exports)',
+    async () => {
+      await writeFiles(root, {
+        'src/shared/ui/Empty/Empty.test.tsx': "describe('empty', () => {});\n",
+      });
+      const dry = await runTool(['--root=' + root]);
+      expect(dry.exitCode).toBe(1);
+      expect(dry.stdout).toContain('Missing barrel: src/shared/ui/Empty');
 
-    const fixed = await runTool(['--fix', '--root=' + root]);
-    expect(fixed.exitCode).toBe(1);
-    expect(fixed.stdout + fixed.stderr).toContain('src/shared/ui/Empty');
-    expect(fixed.stdout + fixed.stderr).toContain('no named exports');
-    expect(existsSync(path.join(root, 'src/shared/ui/Empty/index.ts'))).toBe(false);
-  });
+      const fixed = await runTool(['--fix', '--root=' + root]);
+      expect(fixed.exitCode).toBe(1);
+      expect(fixed.stdout + fixed.stderr).toContain('src/shared/ui/Empty');
+      expect(fixed.stdout + fixed.stderr).toContain('no named exports');
+      expect(existsSync(path.join(root, 'src/shared/ui/Empty/index.ts'))).toBe(false);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 });

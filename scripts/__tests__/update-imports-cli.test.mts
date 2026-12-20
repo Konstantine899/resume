@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { SPAWN_TEST_TIMEOUT_MS } from './support/cliTimeouts.mts';
 
 /**
  * REQ-R1 / REQ-Q4.8 — `update-imports` CLI tests (TDD: written before the tool).
@@ -114,50 +115,62 @@ describe('update-imports CLI — dry-run (REQ-R1, REQ-Q4.8)', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it('prints only bare specifiers, exits 1 and writes nothing', async () => {
-    const before = await readFile_(root, 'src/features/Demo/ui/Demo.tsx');
-    const result = await runTool(['--root=' + root]);
-    expect(result.exitCode).toBe(1);
+  it(
+    'prints only bare specifiers, exits 1 and writes nothing',
+    async () => {
+      const before = await readFile_(root, 'src/features/Demo/ui/Demo.tsx');
+      const result = await runTool(['--root=' + root]);
+      expect(result.exitCode).toBe(1);
 
-    // Bare specifiers are reported…
-    expect(result.stdout).toContain('shared/ui/Button');
-    expect(result.stdout).toContain('features/Demo/model/selectors');
-    expect(result.stdout).toContain('features/Demo/lib/useDemo');
-    expect(result.stdout).toContain('Found 3 module specifier(s)');
-    // …aliased / relative / package specifiers are NOT reported.
-    expect(result.stdout).not.toContain('classNames');
-    expect(result.stdout).not.toContain('Demo.module.scss');
-    expect(result.stdout).not.toContain("'react'");
+      // Bare specifiers are reported…
+      expect(result.stdout).toContain('shared/ui/Button');
+      expect(result.stdout).toContain('features/Demo/model/selectors');
+      expect(result.stdout).toContain('features/Demo/lib/useDemo');
+      expect(result.stdout).toContain('Found 3 module specifier(s)');
+      // …aliased / relative / package specifiers are NOT reported.
+      expect(result.stdout).not.toContain('classNames');
+      expect(result.stdout).not.toContain('Demo.module.scss');
+      expect(result.stdout).not.toContain("'react'");
 
-    // Dry-run must not touch the filesystem.
-    expect(await readFile_(root, 'src/features/Demo/ui/Demo.tsx')).toBe(before);
-    expect(existsSync(path.join(root, 'src/features/Demo/ui/Demo.tsx'))).toBe(true);
-  });
+      // Dry-run must not touch the filesystem.
+      expect(await readFile_(root, 'src/features/Demo/ui/Demo.tsx')).toBe(before);
+      expect(existsSync(path.join(root, 'src/features/Demo/ui/Demo.tsx'))).toBe(true);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('exits 0 on a fixture whose specifiers are all @/-aliased', async () => {
-    const cleanRoot = await mkdtemp(path.join(tmpdir(), 'update-imports-clean-'));
-    try {
-      await writeFiles(cleanRoot, {
-        'src/features/Demo/ui/Demo.tsx': [
-          "import { classNames } from '@/shared/lib/utils/classNames';",
-          "import { Button } from '@/shared/ui/Button';",
-          "import styles from './Demo.module.scss';",
-          '',
-        ].join('\n'),
-      });
-      const result = await runTool(['--root=' + cleanRoot]);
-      expect(result.exitCode).toBe(0);
-      expect(result.stdout).toContain('No module specifiers');
-    } finally {
-      await rm(cleanRoot, { recursive: true, force: true });
-    }
-  });
+  it(
+    'exits 0 on a fixture whose specifiers are all @/-aliased',
+    async () => {
+      const cleanRoot = await mkdtemp(path.join(tmpdir(), 'update-imports-clean-'));
+      try {
+        await writeFiles(cleanRoot, {
+          'src/features/Demo/ui/Demo.tsx': [
+            "import { classNames } from '@/shared/lib/utils/classNames';",
+            "import { Button } from '@/shared/ui/Button';",
+            "import styles from './Demo.module.scss';",
+            '',
+          ].join('\n'),
+        });
+        const result = await runTool(['--root=' + cleanRoot]);
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout).toContain('No module specifiers');
+      } finally {
+        await rm(cleanRoot, { recursive: true, force: true });
+      }
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('rejects unknown flags with a usage message', async () => {
-    const result = await runTool(['--oops', '--root=' + root]);
-    expect(result.exitCode).toBe(1);
-    expect(result.stdout + result.stderr).toContain('Usage');
-  });
+  it(
+    'rejects unknown flags with a usage message',
+    async () => {
+      const result = await runTool(['--oops', '--root=' + root]);
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout + result.stderr).toContain('Usage');
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 });
 
 describe('update-imports CLI — --fix (REQ-R1, REQ-R4)', () => {
@@ -173,33 +186,41 @@ describe('update-imports CLI — --fix (REQ-R1, REQ-R4)', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it('rewrites bare specifiers to @/ and leaves everything else byte-identical', async () => {
-    const result = await runTool(['--fix', '--root=' + root]);
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain('Rewrote 3 module specifier(s)');
+  it(
+    'rewrites bare specifiers to @/ and leaves everything else byte-identical',
+    async () => {
+      const result = await runTool(['--fix', '--root=' + root]);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('Rewrote 3 module specifier(s)');
 
-    const demo = await readFile_(root, 'src/features/Demo/ui/Demo.tsx');
-    expect(demo).toContain("from '@/shared/ui/Button'");
-    expect(demo).toContain("from '@/features/Demo/model/selectors'");
-    // Already-aliased, relative and package specifiers stay untouched.
-    expect(demo).toContain("from '@/shared/lib/utils/classNames'");
-    expect(demo).toContain("from './Demo.module.scss'");
-    expect(demo).toContain("from 'react'");
-    expect(demo).not.toContain("'shared/ui/Button'");
-    expect(demo).not.toContain("'features/Demo/model/selectors'");
+      const demo = await readFile_(root, 'src/features/Demo/ui/Demo.tsx');
+      expect(demo).toContain("from '@/shared/ui/Button'");
+      expect(demo).toContain("from '@/features/Demo/model/selectors'");
+      // Already-aliased, relative and package specifiers stay untouched.
+      expect(demo).toContain("from '@/shared/lib/utils/classNames'");
+      expect(demo).toContain("from './Demo.module.scss'");
+      expect(demo).toContain("from 'react'");
+      expect(demo).not.toContain("'shared/ui/Button'");
+      expect(demo).not.toContain("'features/Demo/model/selectors'");
 
-    const modelIndex = await readFile_(root, 'src/features/Demo/model/index.ts');
-    expect(modelIndex).toContain("export { useDemo } from '@/features/Demo/lib/useDemo';");
-  });
+      const modelIndex = await readFile_(root, 'src/features/Demo/model/index.ts');
+      expect(modelIndex).toContain("export { useDemo } from '@/features/Demo/lib/useDemo';");
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('is idempotent: a second --fix run reports 0 changes (REQ-R4)', async () => {
-    const first = await runTool(['--fix', '--root=' + root]);
-    expect(first.exitCode).toBe(0);
-    const snapshot = await readFile_(root, 'src/features/Demo/ui/Demo.tsx');
+  it(
+    'is idempotent: a second --fix run reports 0 changes (REQ-R4)',
+    async () => {
+      const first = await runTool(['--fix', '--root=' + root]);
+      expect(first.exitCode).toBe(0);
+      const snapshot = await readFile_(root, 'src/features/Demo/ui/Demo.tsx');
 
-    const second = await runTool(['--fix', '--root=' + root]);
-    expect(second.exitCode).toBe(0);
-    expect(second.stdout).toContain('Rewrote 0 module specifier(s)');
-    expect(await readFile_(root, 'src/features/Demo/ui/Demo.tsx')).toBe(snapshot);
-  });
+      const second = await runTool(['--fix', '--root=' + root]);
+      expect(second.exitCode).toBe(0);
+      expect(second.stdout).toContain('Rewrote 0 module specifier(s)');
+      expect(await readFile_(root, 'src/features/Demo/ui/Demo.tsx')).toBe(snapshot);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 });

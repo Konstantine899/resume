@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { SPAWN_HOOK_TIMEOUT_MS, SPAWN_TEST_TIMEOUT_MS } from './support/cliTimeouts.mts';
 
 /**
  * REQ-Q3 / REQ-Q4.2–4.11 — generator CLI integration tests (spec-phase workflow).
@@ -116,58 +117,78 @@ describe('generate:slice CLI — validation and exit codes (REQ-G1/G2)', () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it('rejects non-PascalCase slice names before writing anything (REQ-Q4.2)', async () => {
-    for (const badName of ['lowercase', 'with-dash']) {
-      const result = await runCli(['--root=' + root, 'features', badName]);
-      expect(result.exitCode, `name "${badName}"`).toBe(1);
-      expect(result.stdout + result.stderr).toContain('Invalid slice name');
-      expect(result.stdout + result.stderr).toContain(badName);
-    }
-    expect(existsSync(path.join(root, 'src'))).toBe(false);
-  });
+  it(
+    'rejects non-PascalCase slice names before writing anything (REQ-Q4.2)',
+    async () => {
+      for (const badName of ['lowercase', 'with-dash']) {
+        const result = await runCli(['--root=' + root, 'features', badName]);
+        expect(result.exitCode, `name "${badName}"`).toBe(1);
+        expect(result.stdout + result.stderr).toContain('Invalid slice name');
+        expect(result.stdout + result.stderr).toContain(badName);
+      }
+      expect(existsSync(path.join(root, 'src'))).toBe(false);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('rejects a typo layer with Unknown layer (REQ-G2)', async () => {
-    const result = await runCli(['--root=' + root, 'nope', 'GoodName']);
-    expect(result.exitCode).toBe(1);
-    expect(result.stdout + result.stderr).toContain('Unknown layer');
-    expect(existsSync(path.join(root, 'src'))).toBe(false);
-  });
+  it(
+    'rejects a typo layer with Unknown layer (REQ-G2)',
+    async () => {
+      const result = await runCli(['--root=' + root, 'nope', 'GoodName']);
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout + result.stderr).toContain('Unknown layer');
+      expect(existsSync(path.join(root, 'src'))).toBe(false);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('rejects a valid-but-not-generated FSD layer with a targeted hint (REQ-G2)', async () => {
-    for (const layer of ['shared', 'app']) {
-      const result = await runCli(['--root=' + root, layer, 'GoodName']);
-      expect(result.exitCode, `layer "${layer}"`).toBe(1);
-      const output = result.stdout + result.stderr;
-      expect(output).toContain(`Layer "${layer}" is a valid FSD layer but not a generator layer`);
-      expect(output).not.toContain('Unknown layer');
-    }
-    // shared = kit: the hint must point at the manual phase-A pair in AGENTS.md.
-    const shared = await runCli(['--root=' + root, 'shared', 'GoodName']);
-    const output = shared.stdout + shared.stderr;
-    expect(output).toContain('hand-made');
-    expect(output).toContain('AGENTS.md § Spec-driven features');
-    expect(existsSync(path.join(root, 'src'))).toBe(false);
-  });
+  it(
+    'rejects a valid-but-not-generated FSD layer with a targeted hint (REQ-G2)',
+    async () => {
+      for (const layer of ['shared', 'app']) {
+        const result = await runCli(['--root=' + root, layer, 'GoodName']);
+        expect(result.exitCode, `layer "${layer}"`).toBe(1);
+        const output = result.stdout + result.stderr;
+        expect(output).toContain(`Layer "${layer}" is a valid FSD layer but not a generator layer`);
+        expect(output).not.toContain('Unknown layer');
+      }
+      // shared = kit: the hint must point at the manual phase-A pair in AGENTS.md.
+      const shared = await runCli(['--root=' + root, 'shared', 'GoodName']);
+      const output = shared.stdout + shared.stderr;
+      expect(output).toContain('hand-made');
+      expect(output).toContain('AGENTS.md § Spec-driven features');
+      expect(existsSync(path.join(root, 'src'))).toBe(false);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('rejects missing/extra positional arguments with a usage message', async () => {
-    const missing = await runCli(['--root=' + root, 'features']);
-    expect(missing.exitCode).toBe(1);
-    expect(missing.stdout + missing.stderr).toContain('Usage');
+  it(
+    'rejects missing/extra positional arguments with a usage message',
+    async () => {
+      const missing = await runCli(['--root=' + root, 'features']);
+      expect(missing.exitCode).toBe(1);
+      expect(missing.stdout + missing.stderr).toContain('Usage');
 
-    const extra = await runCli(['--root=' + root, 'features', 'Ok', 'Stray']);
-    expect(extra.exitCode).toBe(1);
-    expect(extra.stdout + extra.stderr).toContain('Usage');
-  });
+      const extra = await runCli(['--root=' + root, 'features', 'Ok', 'Stray']);
+      expect(extra.exitCode).toBe(1);
+      expect(extra.stdout + extra.stderr).toContain('Usage');
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('redirects writes through the SLICE_ROOT env when --root is absent (REQ-Q3)', async () => {
-    const result = await runCli(['features', 'EnvSlice'], { env: { SLICE_ROOT: root } });
-    expect(result.exitCode).toBe(0);
-    expect(existsSync(path.join(root, 'src', 'features', 'EnvSlice', 'spec', 'SPEC.md'))).toBe(
-      true
-    );
-    // The real repository must stay untouched.
-    expect(existsSync(path.resolve(REPO_ROOT, 'src/features/EnvSlice'))).toBe(false);
-  });
+  it(
+    'redirects writes through the SLICE_ROOT env when --root is absent (REQ-Q3)',
+    async () => {
+      const result = await runCli(['features', 'EnvSlice'], { env: { SLICE_ROOT: root } });
+      expect(result.exitCode).toBe(0);
+      expect(existsSync(path.join(root, 'src', 'features', 'EnvSlice', 'spec', 'SPEC.md'))).toBe(
+        true
+      );
+      // The real repository must stay untouched.
+      expect(existsSync(path.resolve(REPO_ROOT, 'src/features/EnvSlice'))).toBe(false);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 });
 
 describe('generate:slice CLI — phase A default spec scaffold (REQ-G14)', () => {
@@ -182,116 +203,140 @@ describe('generate:slice CLI — phase A default spec scaffold (REQ-G14)', () =>
     await rm(root, { recursive: true, force: true });
   });
 
-  it('base tree is exactly spec/SPEC.md + spec/TODO.md, nothing else (REQ-Q4.10)', async () => {
-    const result = await runCli(['--root=' + root, 'features', 'TreeBase']);
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain('Created src/features/TreeBase');
+  it(
+    'base tree is exactly spec/SPEC.md + spec/TODO.md, nothing else (REQ-Q4.10)',
+    async () => {
+      const result = await runCli(['--root=' + root, 'features', 'TreeBase']);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('Created src/features/TreeBase');
 
-    const files = await listFiles(path.join(root, 'src', 'features', 'TreeBase'));
-    expect(files).toEqual(['spec/SPEC.md', 'spec/TODO.md']);
-  });
+      const files = await listFiles(path.join(root, 'src', 'features', 'TreeBase'));
+      expect(files).toEqual(['spec/SPEC.md', 'spec/TODO.md']);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('SPEC frontmatter starts at draft and the template carries the required sections', async () => {
-    const result = await runCli(['--root=' + root, 'features', 'DraftSlice']);
-    expect(result.exitCode).toBe(0);
+  it(
+    'SPEC frontmatter starts at draft and the template carries the required sections',
+    async () => {
+      const result = await runCli(['--root=' + root, 'features', 'DraftSlice']);
+      expect(result.exitCode).toBe(0);
 
-    const spec = await readFile(
-      path.join(root, 'src', 'features', 'DraftSlice', 'spec', 'SPEC.md'),
-      'utf8'
-    );
-    expect(spec).toContain('status: draft');
-    expect(spec).toContain('## Цель');
-    expect(spec).toContain('## Критерии приёмки');
-    expect(spec).toContain('## Планируемые файлы');
-    expect(spec).toContain('`index.ts`');
-    expect(spec).toContain('`model/types/types.ts`');
-  });
+      const spec = await readFile(
+        path.join(root, 'src', 'features', 'DraftSlice', 'spec', 'SPEC.md'),
+        'utf8'
+      );
+      expect(spec).toContain('status: draft');
+      expect(spec).toContain('## Цель');
+      expect(spec).toContain('## Критерии приёмки');
+      expect(spec).toContain('## Планируемые файлы');
+      expect(spec).toContain('`index.ts`');
+      expect(spec).toContain('`model/types/types.ts`');
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('TODO carries the storeReducers Work unit iff --with-slice (REQ-G11/G14)', async () => {
-    const plain = await runCli(['--root=' + root, 'features', 'PlainA']);
-    expect(plain.exitCode).toBe(0);
-    const plainTodo = await readFile(
-      path.join(root, 'src', 'features', 'PlainA', 'spec', 'TODO.md'),
-      'utf8'
-    );
-    expect(plainTodo).toContain('## Рабочие единицы');
-    expect(plainTodo).not.toContain('storeReducers');
+  it(
+    'TODO carries the storeReducers Work unit iff --with-slice (REQ-G11/G14)',
+    async () => {
+      const plain = await runCli(['--root=' + root, 'features', 'PlainA']);
+      expect(plain.exitCode).toBe(0);
+      const plainTodo = await readFile(
+        path.join(root, 'src', 'features', 'PlainA', 'spec', 'TODO.md'),
+        'utf8'
+      );
+      expect(plainTodo).toContain('## Рабочие единицы');
+      expect(plainTodo).not.toContain('storeReducers');
 
-    const sliced = await runCli(['--root=' + root, '--with-slice', 'features', 'SlicedA']);
-    expect(sliced.exitCode).toBe(0);
-    const slicedTodo = await readFile(
-      path.join(root, 'src', 'features', 'SlicedA', 'spec', 'TODO.md'),
-      'utf8'
-    );
-    expect(slicedTodo).toContain('src/storeReducers.ts');
-    expect(slicedTodo).toContain('slicedASlice');
-    expect(slicedTodo).toContain('model/slices/slicedASlice');
-    // Composition-root steps live in the TODO, never on the console (REQ-G11).
-    expect(sliced.stdout).not.toContain('Next steps');
-    expect(sliced.stdout).toContain('spec/TODO.md');
-  });
+      const sliced = await runCli(['--root=' + root, '--with-slice', 'features', 'SlicedA']);
+      expect(sliced.exitCode).toBe(0);
+      const slicedTodo = await readFile(
+        path.join(root, 'src', 'features', 'SlicedA', 'spec', 'TODO.md'),
+        'utf8'
+      );
+      expect(slicedTodo).toContain('src/storeReducers.ts');
+      expect(slicedTodo).toContain('slicedASlice');
+      expect(slicedTodo).toContain('model/slices/slicedASlice');
+      // Composition-root steps live in the TODO, never on the console (REQ-G11).
+      expect(sliced.stdout).not.toContain('Next steps');
+      expect(sliced.stdout).toContain('spec/TODO.md');
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('rerun without --force exits 1 and changes zero bytes (REQ-G5, CRITICAL)', async () => {
-    const layerDir = path.join(root, 'src', 'features');
-    const first = await runCli(['--root=' + root, 'features', 'RerunSlice']);
-    expect(first.exitCode).toBe(0);
+  it(
+    'rerun without --force exits 1 and changes zero bytes (REQ-G5, CRITICAL)',
+    async () => {
+      const layerDir = path.join(root, 'src', 'features');
+      const first = await runCli(['--root=' + root, 'features', 'RerunSlice']);
+      expect(first.exitCode).toBe(0);
 
-    const before = await snapshot(layerDir);
-    expect(Object.keys(before).length).toBeGreaterThan(0);
+      const before = await snapshot(layerDir);
+      expect(Object.keys(before).length).toBeGreaterThan(0);
 
-    const second = await runCli(['--root=' + root, 'features', 'RerunSlice']);
-    expect(second.exitCode).toBe(1);
-    const output = second.stdout + second.stderr;
-    expect(output).toContain('Target');
-    expect(output).toContain('Remove it manually or rerun with --force');
+      const second = await runCli(['--root=' + root, 'features', 'RerunSlice']);
+      expect(second.exitCode).toBe(1);
+      const output = second.stdout + second.stderr;
+      expect(output).toContain('Target');
+      expect(output).toContain('Remove it manually or rerun with --force');
 
-    // Byte-identical tree: no file rewritten, no file added, no staging leftover.
-    const after = await snapshot(layerDir);
-    expect(after).toEqual(before);
-  });
+      // Byte-identical tree: no file rewritten, no file added, no staging leftover.
+      const after = await snapshot(layerDir);
+      expect(after).toEqual(before);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('--dry-run prints the spec tree and writes nothing (REQ-G7)', async () => {
-    const result = await runCli(['--root=' + root, '--dry-run', 'features', 'DrySlice']);
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain('spec/SPEC.md');
-    expect(result.stdout).toContain('spec/TODO.md');
-    expect(existsSync(path.join(root, 'src'))).toBe(false);
-  });
+  it(
+    '--dry-run prints the spec tree and writes nothing (REQ-G7)',
+    async () => {
+      const result = await runCli(['--root=' + root, '--dry-run', 'features', 'DrySlice']);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('spec/SPEC.md');
+      expect(result.stdout).toContain('spec/TODO.md');
+      expect(existsSync(path.join(root, 'src'))).toBe(false);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('--force replaces the spec pair but never deletes code or foreign files (REQ-G14/G5)', async () => {
-    const sliceDir = path.join(root, 'src', 'features', 'ForceSlice');
-    // Phase A → scaffold (approved) so the slice also holds generator code.
-    const first = await runCli(['--root=' + root, 'features', 'ForceSlice']);
-    expect(first.exitCode).toBe(0);
-    await approveSpec(sliceDir);
-    const scaffolded = await runCli(['--root=' + root, '--scaffold', 'features', 'ForceSlice']);
-    expect(scaffolded.exitCode).toBe(0);
+  it(
+    '--force replaces the spec pair but never deletes code or foreign files (REQ-G14/G5)',
+    async () => {
+      const sliceDir = path.join(root, 'src', 'features', 'ForceSlice');
+      // Phase A → scaffold (approved) so the slice also holds generator code.
+      const first = await runCli(['--root=' + root, 'features', 'ForceSlice']);
+      expect(first.exitCode).toBe(0);
+      await approveSpec(sliceDir);
+      const scaffolded = await runCli(['--root=' + root, '--scaffold', 'features', 'ForceSlice']);
+      expect(scaffolded.exitCode).toBe(0);
 
-    // A foreign file at the slice root.
-    await writeFile(path.join(sliceDir, 'notes.txt'), 'keep me');
-    // A human-edited SPEC — owned by phase A, so --force replaces it.
-    const specPath = path.join(sliceDir, 'spec', 'SPEC.md');
-    await writeFile(specPath, '---\nstatus: approved\n---\n# CUSTOM-MARKER\n');
+      // A foreign file at the slice root.
+      await writeFile(path.join(sliceDir, 'notes.txt'), 'keep me');
+      // A human-edited SPEC — owned by phase A, so --force replaces it.
+      const specPath = path.join(sliceDir, 'spec', 'SPEC.md');
+      await writeFile(specPath, '---\nstatus: approved\n---\n# CUSTOM-MARKER\n');
 
-    const forced = await runCli(['--root=' + root, '--force', 'features', 'ForceSlice']);
-    expect(forced.exitCode).toBe(0);
+      const forced = await runCli(['--root=' + root, '--force', 'features', 'ForceSlice']);
+      expect(forced.exitCode).toBe(0);
 
-    // Spec pair replaced with the phase-A template again.
-    const specAfter = await readFile(specPath, 'utf8');
-    expect(specAfter).not.toContain('CUSTOM-MARKER');
-    expect(specAfter).toContain('status: draft');
+      // Spec pair replaced with the phase-A template again.
+      const specAfter = await readFile(specPath, 'utf8');
+      expect(specAfter).not.toContain('CUSTOM-MARKER');
+      expect(specAfter).toContain('status: draft');
 
-    // Code and foreign files survive and foreign files are reported.
-    expect(existsSync(path.join(sliceDir, 'index.ts'))).toBe(true);
-    expect(existsSync(path.join(sliceDir, 'ui', 'ForceSlice', 'ForceSlice.tsx'))).toBe(true);
-    expect(await readFile(path.join(sliceDir, 'notes.txt'), 'utf8')).toBe('keep me');
-    const output = forced.stdout + forced.stderr;
-    expect(output).toContain('notes.txt');
+      // Code and foreign files survive and foreign files are reported.
+      expect(existsSync(path.join(sliceDir, 'index.ts'))).toBe(true);
+      expect(existsSync(path.join(sliceDir, 'ui', 'ForceSlice', 'ForceSlice.tsx'))).toBe(true);
+      expect(await readFile(path.join(sliceDir, 'notes.txt'), 'utf8')).toBe('keep me');
+      const output = forced.stdout + forced.stderr;
+      expect(output).toContain('notes.txt');
 
-    // No .old-* / .tmp-* leftovers in the layer directory.
-    const layerEntries = await readdir(path.join(root, 'src', 'features'));
-    expect(layerEntries).toEqual(['ForceSlice']);
-  });
+      // No .old-* / .tmp-* leftovers in the layer directory.
+      const layerEntries = await readdir(path.join(root, 'src', 'features'));
+      expect(layerEntries).toEqual(['ForceSlice']);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 });
 
 describe('generate:slice CLI — phase B --scaffold gate and tree (REQ-G15, REQ-G8)', () => {
@@ -306,111 +351,131 @@ describe('generate:slice CLI — phase B --scaffold gate and tree (REQ-G15, REQ-
     await rm(root, { recursive: true, force: true });
   });
 
-  it('exits 1 without spec/SPEC.md and points at the phase-A command (REQ-Q4.11)', async () => {
-    const result = await runCli(['--root=' + root, '--scaffold', 'features', 'NeverMade']);
-    expect(result.exitCode).toBe(1);
-    const output = result.stdout + result.stderr;
-    expect(output).toContain('phase A');
-    expect(output).toContain('generate:slice');
-    // Nothing was created: no slice dir, no staging leftovers.
-    expect(existsSync(path.join(root, 'src', 'features', 'NeverMade'))).toBe(false);
-    expect(existsSync(path.join(root, 'src'))).toBe(false);
-  });
+  it(
+    'exits 1 without spec/SPEC.md and points at the phase-A command (REQ-Q4.11)',
+    async () => {
+      const result = await runCli(['--root=' + root, '--scaffold', 'features', 'NeverMade']);
+      expect(result.exitCode).toBe(1);
+      const output = result.stdout + result.stderr;
+      expect(output).toContain('phase A');
+      expect(output).toContain('generate:slice');
+      // Nothing was created: no slice dir, no staging leftovers.
+      expect(existsSync(path.join(root, 'src', 'features', 'NeverMade'))).toBe(false);
+      expect(existsSync(path.join(root, 'src'))).toBe(false);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('exits 1 while status is draft and changes zero bytes (REQ-Q4.11, CRITICAL)', async () => {
-    const sliceDir = path.join(root, 'src', 'features', 'DraftSlice');
-    const phaseA = await runCli(['--root=' + root, 'features', 'DraftSlice']);
-    expect(phaseA.exitCode).toBe(0);
-    const before = await snapshot(sliceDir);
+  it(
+    'exits 1 while status is draft and changes zero bytes (REQ-Q4.11, CRITICAL)',
+    async () => {
+      const sliceDir = path.join(root, 'src', 'features', 'DraftSlice');
+      const phaseA = await runCli(['--root=' + root, 'features', 'DraftSlice']);
+      expect(phaseA.exitCode).toBe(0);
+      const before = await snapshot(sliceDir);
 
-    const result = await runCli(['--root=' + root, '--scaffold', 'features', 'DraftSlice']);
-    expect(result.exitCode).toBe(1);
-    const output = result.stdout + result.stderr;
-    expect(output).toContain('draft');
-    expect(output).toContain('approved');
-    expect(await snapshot(sliceDir)).toEqual(before);
-  });
+      const result = await runCli(['--root=' + root, '--scaffold', 'features', 'DraftSlice']);
+      expect(result.exitCode).toBe(1);
+      const output = result.stdout + result.stderr;
+      expect(output).toContain('draft');
+      expect(output).toContain('approved');
+      expect(await snapshot(sliceDir)).toEqual(before);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('emits the base code tree when status is approved (REQ-Q4.11)', async () => {
-    const sliceDir = path.join(root, 'src', 'features', 'ApprovedBase');
-    const phaseA = await runCli(['--root=' + root, 'features', 'ApprovedBase']);
-    expect(phaseA.exitCode).toBe(0);
-    await approveSpec(sliceDir);
+  it(
+    'emits the base code tree when status is approved (REQ-Q4.11)',
+    async () => {
+      const sliceDir = path.join(root, 'src', 'features', 'ApprovedBase');
+      const phaseA = await runCli(['--root=' + root, 'features', 'ApprovedBase']);
+      expect(phaseA.exitCode).toBe(0);
+      await approveSpec(sliceDir);
 
-    const result = await runCli(['--root=' + root, '--scaffold', 'features', 'ApprovedBase']);
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout).toContain('spec/TODO.md');
+      const result = await runCli(['--root=' + root, '--scaffold', 'features', 'ApprovedBase']);
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('spec/TODO.md');
 
-    const files = await listFiles(sliceDir);
-    expect(files).toEqual(
-      [
-        'index.ts',
-        'model/types/types.ts',
-        'spec/SPEC.md',
-        'spec/TODO.md',
-        'ui/ApprovedBase/ApprovedBase.module.scss',
-        'ui/ApprovedBase/ApprovedBase.stories.tsx',
-        'ui/ApprovedBase/ApprovedBase.test.tsx',
-        'ui/ApprovedBase/ApprovedBase.tsx',
-      ].sort()
-    );
-  });
+      const files = await listFiles(sliceDir);
+      expect(files).toEqual(
+        [
+          'index.ts',
+          'model/types/types.ts',
+          'spec/SPEC.md',
+          'spec/TODO.md',
+          'ui/ApprovedBase/ApprovedBase.module.scss',
+          'ui/ApprovedBase/ApprovedBase.stories.tsx',
+          'ui/ApprovedBase/ApprovedBase.test.tsx',
+          'ui/ApprovedBase/ApprovedBase.tsx',
+        ].sort()
+      );
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('--scaffold --with-slice adds slices/<name>Slice.ts, selectors and the test', async () => {
-    const sliceDir = path.join(root, 'src', 'features', 'ApprovedSlice');
-    const phaseA = await runCli(['--root=' + root, '--with-slice', 'features', 'ApprovedSlice']);
-    expect(phaseA.exitCode).toBe(0);
-    await approveSpec(sliceDir);
+  it(
+    '--scaffold --with-slice adds slices/<name>Slice.ts, selectors and the test',
+    async () => {
+      const sliceDir = path.join(root, 'src', 'features', 'ApprovedSlice');
+      const phaseA = await runCli(['--root=' + root, '--with-slice', 'features', 'ApprovedSlice']);
+      expect(phaseA.exitCode).toBe(0);
+      await approveSpec(sliceDir);
 
-    const result = await runCli([
-      '--root=' + root,
-      '--scaffold',
-      '--with-slice',
-      'features',
-      'ApprovedSlice',
-    ]);
-    expect(result.exitCode).toBe(0);
+      const result = await runCli([
+        '--root=' + root,
+        '--scaffold',
+        '--with-slice',
+        'features',
+        'ApprovedSlice',
+      ]);
+      expect(result.exitCode).toBe(0);
 
-    const files = await listFiles(sliceDir);
-    expect(files).toEqual(
-      [
-        'index.ts',
-        'model/selectors/selectors.ts',
-        'model/slices/approvedSliceSlice.test.ts',
-        'model/slices/approvedSliceSlice.ts',
-        'model/types/types.ts',
-        'spec/SPEC.md',
-        'spec/TODO.md',
-        'ui/ApprovedSlice/ApprovedSlice.module.scss',
-        'ui/ApprovedSlice/ApprovedSlice.stories.tsx',
-        'ui/ApprovedSlice/ApprovedSlice.test.tsx',
-        'ui/ApprovedSlice/ApprovedSlice.tsx',
-      ].sort()
-    );
-  });
+      const files = await listFiles(sliceDir);
+      expect(files).toEqual(
+        [
+          'index.ts',
+          'model/selectors/selectors.ts',
+          'model/slices/approvedSliceSlice.test.ts',
+          'model/slices/approvedSliceSlice.ts',
+          'model/types/types.ts',
+          'spec/SPEC.md',
+          'spec/TODO.md',
+          'ui/ApprovedSlice/ApprovedSlice.module.scss',
+          'ui/ApprovedSlice/ApprovedSlice.stories.tsx',
+          'ui/ApprovedSlice/ApprovedSlice.test.tsx',
+          'ui/ApprovedSlice/ApprovedSlice.tsx',
+        ].sort()
+      );
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('preserves the human-owned spec/ byte-identical through scaffolding (REQ-G15)', async () => {
-    const sliceDir = path.join(root, 'src', 'features', 'SpecOwned');
-    const phaseA = await runCli(['--root=' + root, 'features', 'SpecOwned']);
-    expect(phaseA.exitCode).toBe(0);
-    await approveSpec(sliceDir);
-    // Human annotation that the generator must never touch.
-    await writeFile(
-      path.join(sliceDir, 'spec', 'SPEC.md'),
-      (await readFile(path.join(sliceDir, 'spec', 'SPEC.md'), 'utf8')) +
-        '\n<!-- human-note: keep me -->\n'
-    );
-    const before = await snapshot(path.join(sliceDir, 'spec'));
+  it(
+    'preserves the human-owned spec/ byte-identical through scaffolding (REQ-G15)',
+    async () => {
+      const sliceDir = path.join(root, 'src', 'features', 'SpecOwned');
+      const phaseA = await runCli(['--root=' + root, 'features', 'SpecOwned']);
+      expect(phaseA.exitCode).toBe(0);
+      await approveSpec(sliceDir);
+      // Human annotation that the generator must never touch.
+      await writeFile(
+        path.join(sliceDir, 'spec', 'SPEC.md'),
+        (await readFile(path.join(sliceDir, 'spec', 'SPEC.md'), 'utf8')) +
+          '\n<!-- human-note: keep me -->\n'
+      );
+      const before = await snapshot(path.join(sliceDir, 'spec'));
 
-    const first = await runCli(['--root=' + root, '--scaffold', 'features', 'SpecOwned']);
-    expect(first.exitCode).toBe(0);
-    // Rerun without --force: scaffold always swaps, spec still untouched.
-    const second = await runCli(['--root=' + root, '--scaffold', 'features', 'SpecOwned']);
-    expect(second.exitCode).toBe(0);
+      const first = await runCli(['--root=' + root, '--scaffold', 'features', 'SpecOwned']);
+      expect(first.exitCode).toBe(0);
+      // Rerun without --force: scaffold always swaps, spec still untouched.
+      const second = await runCli(['--root=' + root, '--scaffold', 'features', 'SpecOwned']);
+      expect(second.exitCode).toBe(0);
 
-    expect(await snapshot(path.join(sliceDir, 'spec'))).toEqual(before);
-    expect(existsSync(path.join(sliceDir, 'index.ts'))).toBe(true);
-  });
+      expect(await snapshot(path.join(sliceDir, 'spec'))).toEqual(before);
+      expect(existsSync(path.join(sliceDir, 'index.ts'))).toBe(true);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 });
 
 describe('generate:slice CLI — Plan-files extras skeletons (REQ-G16, REQ-Q4.12)', () => {
@@ -447,79 +512,91 @@ describe('generate:slice CLI — Plan-files extras skeletons (REQ-G16, REQ-Q4.12
     return sliceDir;
   }
 
-  it('scaffolds extra components as skeletons and prints non-ui paths as manual (REQ-Q4.12)', async () => {
-    const sliceDir = await phaseAWithPlanExtras('ExtrasBase', [
-      '- `ui/ExtraPanel/ExtraPanel.tsx`',
-      '- `lib/handmade.ts`',
-    ]);
+  it(
+    'scaffolds extra components as skeletons and prints non-ui paths as manual (REQ-Q4.12)',
+    async () => {
+      const sliceDir = await phaseAWithPlanExtras('ExtrasBase', [
+        '- `ui/ExtraPanel/ExtraPanel.tsx`',
+        '- `lib/handmade.ts`',
+      ]);
 
-    const result = await runCli(['--root=' + root, '--scaffold', 'features', 'ExtrasBase']);
-    expect(result.exitCode, result.stdout + result.stderr).toBe(0);
+      const result = await runCli(['--root=' + root, '--scaffold', 'features', 'ExtrasBase']);
+      expect(result.exitCode, result.stdout + result.stderr).toBe(0);
 
-    // The whole quad is emitted for the listed component.
-    const files = await listFiles(sliceDir);
-    for (const rel of [
-      'ui/ExtraPanel/ExtraPanel.tsx',
-      'ui/ExtraPanel/ExtraPanel.test.tsx',
-      'ui/ExtraPanel/ExtraPanel.stories.tsx',
-      'ui/ExtraPanel/ExtraPanel.module.scss',
-    ]) {
-      expect(files).toContain(rel);
-    }
+      // The whole quad is emitted for the listed component.
+      const files = await listFiles(sliceDir);
+      for (const rel of [
+        'ui/ExtraPanel/ExtraPanel.tsx',
+        'ui/ExtraPanel/ExtraPanel.test.tsx',
+        'ui/ExtraPanel/ExtraPanel.stories.tsx',
+        'ui/ExtraPanel/ExtraPanel.module.scss',
+      ]) {
+        expect(files).toContain(rel);
+      }
 
-    // Skeleton content: TODO(spec) marker in the body, it.todo test instead
-    // of the real one.
-    const extra = await readFile(path.join(sliceDir, 'ui/ExtraPanel/ExtraPanel.tsx'), 'utf8');
-    expect(extra).toContain('// TODO(spec): implement per ../../spec/SPEC.md');
-    const extraTest = await readFile(
-      path.join(sliceDir, 'ui/ExtraPanel/ExtraPanel.test.tsx'),
-      'utf8'
-    );
-    expect(extraTest).toContain("it.todo('renders with default testid')");
-    expect(extraTest).not.toContain('render, screen');
+      // Skeleton content: TODO(spec) marker in the body, it.todo test instead
+      // of the real one.
+      const extra = await readFile(path.join(sliceDir, 'ui/ExtraPanel/ExtraPanel.tsx'), 'utf8');
+      expect(extra).toContain('// TODO(spec): implement per ../../spec/SPEC.md');
+      const extraTest = await readFile(
+        path.join(sliceDir, 'ui/ExtraPanel/ExtraPanel.test.tsx'),
+        'utf8'
+      );
+      expect(extraTest).toContain("it.todo('renders with default testid')");
+      expect(extraTest).not.toContain('render, screen');
 
-    // The standard component keeps its REAL test (no skeleton contamination).
-    const mainTest = await readFile(
-      path.join(sliceDir, 'ui/ExtrasBase/ExtrasBase.test.tsx'),
-      'utf8'
-    );
-    expect(mainTest).toContain('render, screen');
+      // The standard component keeps its REAL test (no skeleton contamination).
+      const mainTest = await readFile(
+        path.join(sliceDir, 'ui/ExtrasBase/ExtrasBase.test.tsx'),
+        'utf8'
+      );
+      expect(mainTest).toContain('render, screen');
 
-    // Non-ui listed path is reported for hand creation, not emitted.
-    expect(result.stdout).toContain('manual: lib/handmade.ts');
-    expect(existsSync(path.join(sliceDir, 'lib'))).toBe(false);
-  });
+      // Non-ui listed path is reported for hand creation, not emitted.
+      expect(result.stdout).toContain('manual: lib/handmade.ts');
+      expect(existsSync(path.join(sliceDir, 'lib'))).toBe(false);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('registers a component from ANY of its quad paths (e.g. a lone test entry)', async () => {
-    const sliceDir = await phaseAWithPlanExtras('ExtrasQuad', [
-      '- `ui/OnlyListed/OnlyListed.test.tsx`',
-    ]);
+  it(
+    'registers a component from ANY of its quad paths (e.g. a lone test entry)',
+    async () => {
+      const sliceDir = await phaseAWithPlanExtras('ExtrasQuad', [
+        '- `ui/OnlyListed/OnlyListed.test.tsx`',
+      ]);
 
-    const result = await runCli(['--root=' + root, '--scaffold', 'features', 'ExtrasQuad']);
-    expect(result.exitCode, result.stdout + result.stderr).toBe(0);
+      const result = await runCli(['--root=' + root, '--scaffold', 'features', 'ExtrasQuad']);
+      expect(result.exitCode, result.stdout + result.stderr).toBe(0);
 
-    const files = await listFiles(sliceDir);
-    expect(files).toContain('ui/OnlyListed/OnlyListed.tsx');
-    expect(files).toContain('ui/OnlyListed/OnlyListed.module.scss');
-    // Standard paths from the template are never re-registered as extras.
-    expect(result.stdout).not.toContain('manual: ui/OnlyListed');
-  });
+      const files = await listFiles(sliceDir);
+      expect(files).toContain('ui/OnlyListed/OnlyListed.tsx');
+      expect(files).toContain('ui/OnlyListed/OnlyListed.module.scss');
+      // Standard paths from the template are never re-registered as extras.
+      expect(result.stdout).not.toContain('manual: ui/OnlyListed');
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 
-  it('treats scaffolded extras as generator-owned on rerun (no foreign resurrect)', async () => {
-    const sliceDir = await phaseAWithPlanExtras('ExtrasRerun', [
-      '- `ui/RerunPanel/RerunPanel.tsx`',
-    ]);
+  it(
+    'treats scaffolded extras as generator-owned on rerun (no foreign resurrect)',
+    async () => {
+      const sliceDir = await phaseAWithPlanExtras('ExtrasRerun', [
+        '- `ui/RerunPanel/RerunPanel.tsx`',
+      ]);
 
-    const first = await runCli(['--root=' + root, '--scaffold', 'features', 'ExtrasRerun']);
-    expect(first.exitCode).toBe(0);
-    const second = await runCli(['--root=' + root, '--scaffold', 'features', 'ExtrasRerun']);
-    expect(second.exitCode).toBe(0);
-    // Exactly the human-owned spec pair stays foreign — the scaffolded extra
-    // must be generator-owned, not resurrected as "kept" (4 kept would mean
-    // the extra leaked into the foreign set).
-    expect(second.stdout).toContain('Kept 2 foreign file(s)');
-    expect(existsSync(path.join(sliceDir, 'ui/RerunPanel/RerunPanel.tsx'))).toBe(true);
-  });
+      const first = await runCli(['--root=' + root, '--scaffold', 'features', 'ExtrasRerun']);
+      expect(first.exitCode).toBe(0);
+      const second = await runCli(['--root=' + root, '--scaffold', 'features', 'ExtrasRerun']);
+      expect(second.exitCode).toBe(0);
+      // Exactly the human-owned spec pair stays foreign — the scaffolded extra
+      // must be generator-owned, not resurrected as "kept" (4 kept would mean
+      // the extra leaked into the foreign set).
+      expect(second.stdout).toContain('Kept 2 foreign file(s)');
+      expect(existsSync(path.join(sliceDir, 'ui/RerunPanel/RerunPanel.tsx'))).toBe(true);
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 });
 
 describe('generate:slice CLI — template content (REQ-Q4.6, REQ-T1–T8)', () => {
@@ -547,7 +624,7 @@ describe('generate:slice CLI — template content (REQ-Q4.6, REQ-T1–T8)', () =
     for (const rel of await listFiles(sliceDir)) {
       files[rel] = await readFile(path.join(sliceDir, rel), 'utf8');
     }
-  }, 60_000);
+  }, SPAWN_HOOK_TIMEOUT_MS);
 
   afterAll(async () => {
     await rm(root, { recursive: true, force: true });
@@ -654,12 +731,16 @@ describe('generate:slice CLI — template content (REQ-Q4.6, REQ-T1–T8)', () =
 });
 
 describe('generate:slice CLI — .gitignore allowlists spec files everywhere (REQ-G14)', () => {
-  it('git check-ignore reports NOT ignored for every generator layer', async () => {
-    for (const layer of ['features', 'entities', 'pages', 'widgets']) {
-      const result = await runGitIgnore(`src/${layer}/Probe/spec/SPEC.md`);
-      expect(result.exitCode, `src/${layer}/Probe/spec/SPEC.md must not be ignored`).toBe(1);
-      const todo = await runGitIgnore(`src/${layer}/Probe/spec/TODO.md`);
-      expect(todo.exitCode, `src/${layer}/Probe/spec/TODO.md must not be ignored`).toBe(1);
-    }
-  });
+  it(
+    'git check-ignore reports NOT ignored for every generator layer',
+    async () => {
+      for (const layer of ['features', 'entities', 'pages', 'widgets']) {
+        const result = await runGitIgnore(`src/${layer}/Probe/spec/SPEC.md`);
+        expect(result.exitCode, `src/${layer}/Probe/spec/SPEC.md must not be ignored`).toBe(1);
+        const todo = await runGitIgnore(`src/${layer}/Probe/spec/TODO.md`);
+        expect(todo.exitCode, `src/${layer}/Probe/spec/TODO.md must not be ignored`).toBe(1);
+      }
+    },
+    SPAWN_TEST_TIMEOUT_MS
+  );
 });
