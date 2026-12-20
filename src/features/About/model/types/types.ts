@@ -21,6 +21,9 @@ export interface StackCatalogEntry {
   name?: string;
 }
 
+/** E2 §6 query lifecycle states the HomePage maps from `getPublicAbout`. */
+export type AboutStatus = 'uninitialized' | 'pending' | 'fulfilled' | 'rejected';
+
 export interface AboutFeatureProps {
   className?: string;
   'data-testid'?: string;
@@ -30,6 +33,11 @@ export interface AboutFeatureProps {
    * component renders no seed/i18n fallback (never invented content).
    */
   content?: AboutContent | null;
+  /**
+   * E2 §6 query lifecycle state: first-load skeleton and settled-empty hide
+   * rules. Omitted keeps the bare-render compatibility behavior.
+   */
+  status?: AboutStatus;
   /**
    * Technology catalog for the stack badges (WU-3, Design C): HomePage reads
    * `selectAllTechnologies` and passes it down. Without the prop the badges

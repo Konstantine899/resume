@@ -7,6 +7,7 @@ import { Heading } from '@/shared/ui/Heading';
 import { Link } from '@/shared/ui/Link';
 import { Paragraph } from '@/shared/ui/Paragraph';
 import { Section } from '@/shared/ui/Section';
+import { Skeleton } from '@/shared/ui/Skeleton';
 import { Fragment } from 'react';
 import type { AboutFeatureProps, StackCatalogEntry } from '../../model/types/types';
 import styles from './About.module.scss';
@@ -26,13 +27,50 @@ export const About: React.FC<AboutFeatureProps> = ({
   className = '',
   'data-testid': testId = 'about',
   content,
+  status,
   technologies,
 }) => {
-  const { language } = useLanguage();
+  const { t, language } = useLanguage();
+
+  // E2 §6 states: first-load skeleton only when nothing is loaded yet; a
+  // background refetch or rejected refetch with loaded content keeps it.
+  // Without `status` (bare renders) the legacy nullable-content behavior stays.
+  const isFirstLoad = status === 'pending' && content == null;
+  // A settled empty query is hidden entirely — including uninitialized.
+  const hideSection = status !== undefined && status !== 'pending' && content == null;
+
+  if (hideSection) return null;
 
   // E2 §4.6: `undefined` and `[]` both render no stack badges — no
   // PROFILE_STACK or seed fallback in production.
   const stackKeys = content?.stack ?? [];
+
+  if (isFirstLoad) {
+    return (
+      <Section
+        size="xl"
+        id="about"
+        className={classNames(styles.aboutSection, className)}
+        data-testid={testId}
+      >
+        <AnimatedSection delay={200}>
+          <div className={styles.stack}>
+            <div
+              className={styles.panel}
+              data-testid="about-skeleton"
+              aria-busy="true"
+              aria-label={t('aboutLoading')}
+            >
+              <Skeleton variant="text" width="60%" height={36} />
+              {[0, 1, 2].map((index) => (
+                <Skeleton key={index} variant="text" width="100%" />
+              ))}
+            </div>
+          </div>
+        </AnimatedSection>
+      </Section>
+    );
+  }
 
   return (
     <Section
