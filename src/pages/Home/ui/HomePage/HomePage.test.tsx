@@ -49,6 +49,7 @@ const apiMocks = vi.hoisted(() => ({
   initiate: vi.fn(() => () => undefined),
   jobsInitiate: vi.fn(() => () => undefined),
   contactInitiate: vi.fn(() => () => undefined),
+  aboutQueryState: { status: 'uninitialized' as string | undefined, error: undefined as unknown },
   projectsQueryState: { status: 'uninitialized' as string | undefined },
   jobsQueryState: { status: 'uninitialized' as string | undefined },
   contactQueryState: { status: 'uninitialized' as string | undefined },
@@ -59,12 +60,17 @@ vi.mock('@/shared/api', async (importOriginal) => {
   const getProjects = actual.apiSlice.endpoints.getProjects;
   const getJobs = actual.apiSlice.endpoints.getJobs;
   const getContactContent = actual.apiSlice.endpoints.getContactContent;
+  const getPublicAbout = actual.apiSlice.endpoints.getPublicAbout;
   return {
     ...actual,
     apiSlice: {
       ...actual.apiSlice,
       endpoints: {
         ...actual.apiSlice.endpoints,
+        getPublicAbout: {
+          ...getPublicAbout,
+          select: () => () => apiMocks.aboutQueryState,
+        },
         getProjects: {
           ...getProjects,
           select: () => () => apiMocks.projectsQueryState,
@@ -258,6 +264,8 @@ const renderHome = (
     skills?: PublicSkillCategoryDto[];
     skillsRejected?: boolean;
     about?: PublicAboutDto | null;
+    aboutStatus?: string;
+    aboutError?: unknown;
     contact?: ContactContentDto | null;
     contactStatus?: string;
   } = {}
@@ -273,7 +281,10 @@ const renderHome = (
   apiMocks.projectsQueryState.status = options.status ?? 'uninitialized';
   apiMocks.jobsQueryState.status = options.jobsStatus ?? 'uninitialized';
   apiMocks.contactQueryState.status = options.contactStatus ?? 'uninitialized';
-  return render(<Provider store={store}>{ui}</Provider>);
+  apiMocks.aboutQueryState.status = options.aboutStatus ?? 'uninitialized';
+  apiMocks.aboutQueryState.error = options.aboutError;
+  const result = render(<Provider store={store}>{ui}</Provider>);
+  return { ...result, store };
 };
 
 describe('HomePage: skip-link integration (R3)', () => {
@@ -382,6 +393,82 @@ describe('HomePage: About content wiring (E2 §4.6)', () => {
     expect(calls.length).toBeGreaterThan(0);
     expect(calls[0]?.[0]?.content).toBeNull();
   });
+});
+
+// E2 §6: HomePage maps the getPublicAbout query status into About and logs
+// an explicit HomePage-level error when the query is rejected without content
+// (in addition to the baseQuery `[api] Request failed` log).
+describe('HomePage: About query states and error logging (E2 §6)', () => {
+  const ABOUT_DTO: PublicAboutDto = {
+    fullName: 'State Server Name',
+    descriptions: [{ en: 'State pitch EN', ru: 'STATE_PITCH_RU' }],
+    stats: { aboutStatYears: { en: '5+ years', ru: 'STATE_STAT_RU' } },
+    ctaLabel: { en: 'Hire me', ru: 'STATE_CTA_RU' },
+    stack: ['react'],
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+  });
+
+  it.each(['uninitialized', 'pending', 'fulfilled', 'rejected'] as const)(
+    'maps getPublicAbout status %s into the About status prop',
+    (status) => {
+      vi.mocked(About).mockClear();
+
+      renderHome(<HomePage />, { aboutStatus: status });
+
+      const calls = vi.mocked(About).mock.calls;
+      const props = calls[calls.length - 1]?.[0];
+      expect(props?.status).toBe(status);
+      expect(props).not.toHaveProperty('onRetry');
+    }
+  );
+
+  it('logs once when rejected without content and does not repeat on re-render', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const error = { status: 500, data: { message: 'boom' } };
+
+    const { rerender, store } = renderHome(<HomePage />, {
+      aboutStatus: 'rejected',
+      aboutError: error,
+    });
+
+    expect(consoleError).toHaveBeenCalledTimes(1);
+    expect(consoleError).toHaveBeenCalledWith('[home] About content failed to load', error);
+
+    rerender(
+      <Provider store={store}>
+        <HomePage />
+      </Provider>
+    );
+
+    expect(consoleError).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not log when rejected but loaded content is retained', () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    renderHome(<HomePage />, {
+      about: ABOUT_DTO,
+      aboutStatus: 'rejected',
+      aboutError: { status: 500 },
+    });
+
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it.each(['pending', 'fulfilled', 'uninitialized'] as const)(
+    'does not log for status %s without content',
+    (status) => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+      renderHome(<HomePage />, { aboutStatus: status });
+
+      expect(consoleError).not.toHaveBeenCalled();
+    }
+  );
 });
 
 // WU-3 (contract v3, SPEC E-3): HomePage reads the Technology catalog and

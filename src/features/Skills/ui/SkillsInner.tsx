@@ -60,7 +60,9 @@ export const SkillsInner: React.FC<SkillsFeatureProps> = ({
             <Heading level={2} size="4xl" className={styles.title}>
               {t('mySkills')}
             </Heading>
-            <Paragraph theme="muted" align="center" className={styles.emptyState}>
+            {/* tertiary (--color-text-secondary) passes axe AA on --background-secondary;
+                muted (#666d7a on #e8e6e3) sits below the 4.5:1 threshold. */}
+            <Paragraph theme="tertiary" align="center" className={styles.emptyState}>
               {t('skillsEmpty')}
             </Paragraph>
           </Container>

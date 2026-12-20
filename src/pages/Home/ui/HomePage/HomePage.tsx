@@ -18,7 +18,7 @@ import { selectAllProjects } from '@/features/AdminMyWork/model/selectors/select
 // adminSkills slice — the vitrina stays store-free (Design C / R-5).
 import { selectSkillsData } from '@/features/AdminSkills/model/selectors/selectors';
 import { apiSlice, PUBLIC_QUERY_SUBSCRIPTION_OPTIONS } from '@/shared/api';
-import { About } from '@/features/About';
+import { About, type AboutStatus } from '@/features/About';
 import { Contact, type ContactStatus } from '@/features/Contact';
 import { MyWork, type MyWorkStatus } from '@/features/MyWork';
 import { Skills } from '@/features/Skills';
@@ -26,15 +26,19 @@ import { WorkHistory, type WorkHistoryStatus } from '@/features/WorkHistory';
 import { Nav } from '@/widgets/Nav';
 import { Link } from '@/shared/ui/Link';
 import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import styles from './HomePage.module.scss';
 
+type AboutQueryState = { status?: string; error?: unknown };
 type ProjectsQueryState = { status?: string; error?: unknown };
 type JobsQueryState = { status?: string; error?: unknown };
 type ContactQueryState = { status?: string; error?: unknown };
 
 type ApiRootState = Parameters<ReturnType<typeof apiSlice.endpoints.getProjects.select>>[0];
+
+const selectAboutQuery = (state: unknown): AboutQueryState =>
+  apiSlice.endpoints.getPublicAbout.select()(state as ApiRootState) as AboutQueryState;
 
 const selectProjectsQuery = (state: unknown): ProjectsQueryState =>
   apiSlice.endpoints.getProjects.select()(state as ApiRootState) as ProjectsQueryState;
@@ -44,6 +48,14 @@ const selectJobsQuery = (state: unknown): JobsQueryState =>
 
 const selectContactQuery = (state: unknown): ContactQueryState =>
   apiSlice.endpoints.getContactContent.select()(state as ApiRootState) as ContactQueryState;
+
+const toAboutStatus = (status: string | undefined): AboutStatus | undefined =>
+  status === 'uninitialized' ||
+  status === 'pending' ||
+  status === 'fulfilled' ||
+  status === 'rejected'
+    ? status
+    : undefined;
 
 const toMyWorkStatus = (status: string | undefined): MyWorkStatus | undefined =>
   status === 'uninitialized' ||
@@ -79,6 +91,22 @@ export const HomePage: React.FC = () => {
   // props and keep their store-free fallback (bare tests render without
   // a Provider).
   const aboutContent = useSelector(selectAboutContent);
+  // E2 §6: the getPublicAbout query state drives skeleton/hide rules.
+  const aboutQuery = useSelector((state: unknown) => selectAboutQuery(state));
+  const aboutStatus = toAboutStatus(aboutQuery.status);
+  const loggedAboutErrorRef = useRef<{ error: unknown } | null>(null);
+  useEffect(() => {
+    if (aboutStatus !== 'rejected' || aboutContent !== null) return;
+    if (
+      loggedAboutErrorRef.current !== null &&
+      loggedAboutErrorRef.current.error === aboutQuery.error
+    ) {
+      return;
+    }
+    loggedAboutErrorRef.current = { error: aboutQuery.error };
+    // eslint-disable-next-line no-console
+    console.error('[home] About content failed to load', aboutQuery.error);
+  }, [aboutStatus, aboutContent, aboutQuery.error]);
   const contactContent = useSelector(selectContactContent);
   // MyWork pagination (spec src/features/MyWork, owner 2026-10-08): pages
   // reads the read model, MyWork stays store-free and receives ALL projects.
@@ -142,7 +170,7 @@ export const HomePage: React.FC = () => {
             the same order (the standalone "home" anchor was dropped, so nav
             anchors and render order are one list, not two). */}
         <main id="main-content" className={styles.mainContent}>
-          <About content={aboutContent} technologies={technologies} />
+          <About content={aboutContent} status={aboutStatus} technologies={technologies} />
           <Skills content={skillsContent} />
           <MyWork
             content={allProjects}
