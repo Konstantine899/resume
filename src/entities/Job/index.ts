@@ -38,6 +38,5 @@ export {
   sortJobsByDate,
 } from './lib/utils';
 
-// Zod schemas (store read/envelope — plan_workhistory_crud §6)
-export { JobSchema, JobsEnvelopeSchema } from './model/schemes/schema';
-export type { JobRecord, JobsEnvelope } from './model/schemes/schema';
+// Zod schema (record validation — plan_workhistory_crud §6)
+export { JobSchema } from './model/schemes/schema';

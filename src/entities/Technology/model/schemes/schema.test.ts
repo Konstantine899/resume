@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { TECHNOLOGIES_SEED } from '../constants/constants';
 import type { Technology } from '../types/types';
-import { TechnologySchema, TechnologiesEnvelopeSchema } from './schema';
+import { TechnologySchema } from './schema';
 
 const VALID: Technology = {
   key: 'react',
@@ -86,35 +86,5 @@ describe('TechnologySchema', () => {
 
   it('rejects a non-boolean invertInDark', () => {
     expect(TechnologySchema.safeParse({ ...VALID, invertInDark: 'yes' }).success).toBe(false);
-  });
-});
-
-describe('TechnologiesEnvelopeSchema', () => {
-  it('accepts { v: 2, technologies } with valid records', () => {
-    expect(TechnologiesEnvelopeSchema.safeParse({ v: 2, technologies: [VALID] }).success).toBe(
-      true
-    );
-  });
-
-  it('rejects an unknown version (future migration guard)', () => {
-    expect(TechnologiesEnvelopeSchema.safeParse({ v: 1, technologies: [VALID] }).success).toBe(
-      false
-    );
-    expect(TechnologiesEnvelopeSchema.safeParse({ v: 3, technologies: [VALID] }).success).toBe(
-      false
-    );
-  });
-
-  it('rejects a missing technologies field', () => {
-    expect(TechnologiesEnvelopeSchema.safeParse({ v: 1 }).success).toBe(false);
-  });
-
-  it('rejects an invalid record inside the envelope', () => {
-    expect(
-      TechnologiesEnvelopeSchema.safeParse({
-        v: 1,
-        technologies: [{ ...VALID, key: '' }],
-      }).success
-    ).toBe(false);
   });
 });

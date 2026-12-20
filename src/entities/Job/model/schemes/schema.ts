@@ -2,21 +2,16 @@
 // Job zod schemas (plan_workhistory_crud §6/§7)
 // ============================================
 //
-// Two schemas, one source of truth:
-// - `JobSchema` — the full record: normalizes what is read from
-//   localStorage and validates what is persisted. Dates arrive as ISO
-//   strings after JSON and are revived by `z.coerce.date()` (A11 — the
-//   entity contract types them as Date and `sortJobsByDate` calls
-//   `.getTime()`, so a string would NaN-sort the vitrina).
-// - `JobsEnvelopeSchema` — reads/writes the envelope `{ v: 1, data }` under
-//   `resume.jobs`; `v` is a migration guard, unknown versions fall back to
-//   the seed (§7).
+// One schema, one source of truth:
+// - `JobSchema` — the full record: validates server DTOs and admin write
+//   payloads (E2: jobs are server-backed, no localStorage envelope any
+//   more). Dates arrive as ISO strings after JSON and are revived by
+//   `z.coerce.date()` (A11 — the entity contract types them as Date and
+//   `sortJobsByDate` calls `.getTime()`, so a string would NaN-sort the
+//   vitrina).
 //
 // The admin FORM schema (zodResolver + i18n error keys, §7 table) lands in
 // WU-6 derived from this shape — messages are NOT set here (i18n-first).
-//
-// NOTE: schema.ts was planned for WU-6, but WU-2's storage already needs
-// EnvelopeSchema.safeParse (WU-2 bullet) — pulled forward, noted in PR #175.
 
 import { z } from 'zod';
 
@@ -59,16 +54,7 @@ export const JobSchema = z.object({
   featured: z.boolean(),
 });
 
-/** The exact envelope persisted under `resume.jobs` (§5). */
-export const JobsEnvelopeSchema = z.object({
-  v: z.literal(1),
-  data: z.array(JobSchema),
-});
-
-export type JobRecord = z.infer<typeof JobSchema>;
-export type JobsEnvelope = z.infer<typeof JobsEnvelopeSchema>;
-
 // Compile-time guard: the schema's inferred output must stay assignable
 // to the FSD contract — a schema drift breaks the build, not the runtime.
-const _contractCheck: Job = {} as JobRecord;
+const _contractCheck: Job = {} as z.infer<typeof JobSchema>;
 void _contractCheck;

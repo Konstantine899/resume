@@ -2,11 +2,10 @@
 // Project zod schemas (plan_projects_crud §5, §7)
 // ============================================
 //
-// Three schemas, one source of truth:
-// - `ProjectSchema` — the full collection record: normalizes what is read
-//   from localStorage and validates what is persisted.
-// - `ProjectsEnvelopeSchema` — reads the envelope `{ v: 1, projects }`;
-//   `v` is a migration guard, unknown versions fall back to the seed (§7).
+// Two schemas, one source of truth:
+// - `ProjectSchema` — the collection record: validates server DTOs and
+//   admin write payloads (E2: projects are server-backed, no localStorage
+//   envelope any more).
 // - `ProjectFormDataSchema` — the admin form (react-hook-form zodResolver);
 //   derived via `.omit()` from `ProjectSchema`, so form fields and record
 //   fields can NEVER drift apart.
@@ -48,8 +47,8 @@ const linkSchema = z.union([
  *   browser-normalized `/\host` (backslash is a slash in special-scheme
  *   URLs, OPEN-2 rev.3);
  * - absolute `https://` | `http://` — http was already accepted by the
- *   legacy bare `z.url()`; rejecting it would silently invalidate the
- *   stored envelope on hydration (readProjects → safeParse → seed);
+ *   legacy bare `z.url()`; rejecting it would silently invalidate an
+ *   existing server DTO on read;
  * - `data:image/…` — strict raster prefix + 512K-char cap (defense in
  *   depth; the branch exists REGARDLESS of the FileUpload pilot, OPEN-6
  *   governs only where the pilot writes, not this schema).
@@ -111,12 +110,6 @@ export const ProjectSchema = z.object({
   updatedAt: z.iso.datetime().optional(),
 });
 
-/** The exact envelope persisted under `resume.projects` (§4). */
-export const ProjectsEnvelopeSchema = z.object({
-  v: z.literal(1),
-  projects: z.array(ProjectSchema),
-});
-
 /** Form fields only — `id`/`createdAt`/`updatedAt` are system-managed. */
 export const ProjectFormDataSchema = ProjectSchema.omit({
   id: true,
@@ -125,7 +118,6 @@ export const ProjectFormDataSchema = ProjectSchema.omit({
 });
 
 export type ProjectFormData = z.infer<typeof ProjectFormDataSchema>;
-export type ProjectsEnvelope = z.infer<typeof ProjectsEnvelopeSchema>;
 
 // Compile-time guard: the schema's inferred output must stay assignable
 // to the FSD contract — a schema drift breaks the build, not the runtime.

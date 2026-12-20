@@ -2,15 +2,14 @@
 // Technology zod schemas (technologies-crud SPEC D1)
 // ============================================
 //
-// Two schemas, one source of truth:
-// - `TechnologySchema` — the catalog record: normalizes what is read from
-//   localStorage and validates what is persisted. Field rules (slug key,
-//   https URL OR internal /images/... path — tech-icon-upload A3) live
-//   HERE; cross-record rules (uniqueness, edit-mode key immutability)
-//   belong to the feature-level form factory (D2 layering: entities never
-//   know about each other).
-// - `TechnologiesEnvelopeSchema` — reads the envelope `{ v: 1, technologies }`;
-//   `v` is a migration guard, unknown versions fall back to the seed.
+// One schema, one source of truth:
+// - `TechnologySchema` — the catalog record: validates server DTOs and
+//   admin write payloads (E2: technologies are server-backed, no
+//   localStorage envelope any more). Field rules (slug key, https URL OR
+//   internal /images/... path — tech-icon-upload A3) live HERE;
+//   cross-record rules (uniqueness, edit-mode key immutability) belong to
+//   the feature-level form factory (D2 layering: entities never know about
+//   each other).
 //
 // Messages are NOT set here — the admin form maps failures to i18n keys (i18n-first).
 
@@ -50,14 +49,6 @@ export const TechnologySchema = z.object({
     z.string().min(1).max(80).optional()
   ),
 });
-
-/** The exact envelope persisted under `technologies` (SPEC D1). */
-export const TechnologiesEnvelopeSchema = z.object({
-  v: z.literal(2),
-  technologies: z.array(TechnologySchema),
-});
-
-export type TechnologiesEnvelope = z.infer<typeof TechnologiesEnvelopeSchema>;
 
 // Compile-time guard: the schema's inferred output must stay assignable
 // to the FSD contract — a schema drift breaks the build, not the runtime.

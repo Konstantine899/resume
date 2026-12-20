@@ -6,13 +6,13 @@
 // ONLY the inputs of the given `field` (scope honesty — the row Pencil's
 // promise), validates through the SHARED per-field slices
 // (./ProjectForm/lib/fieldSchemas, R-B5 — no second source of truth) and
-// saves a ONE-field partial through the §3 pipeline: snapshot → merge →
-// persistProjects → dispatch.
+// saves a ONE-field partial through the E2 §4.2 update mutation (id in the
+// URL) — no localStorage.
 //
 // Notes:
 // - metric-N rows use the indexed `metricFieldSchema` slice; toUpdateDto
 //   splices the entry against the record's existing metrics array.
-// - Save is disabled while pristine (JobForm parity); persist failure
+// - Save is disabled while pristine (JobForm parity); a failed mutation
 //   toasts projectSaveError and keeps the modal open.
 // - The PAGE modal owns the title/aria-dialog-name (A12) — no h2 here.
 

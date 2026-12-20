@@ -9,9 +9,9 @@
 // the deleted TECH_ICONS enum no longer exists).
 //
 // Invariants:
-// - persist BEFORE dispatch (§3): record/patch built ONCE by
-//   makeProjectRecord/makeUpdatePatch, persisted array contains the SAME
-//   object that is dispatched — store === storage byte-for-byte.
+// - E2 §4.2: the RTK Query create/update mutation is the ONLY write path —
+//   the DTO is built once by toProjectCreateDto/toProjectUpdateDto and tag
+//   invalidation refetches the server-backed slice; no localStorage.
 // - WU-6 (SPEC R-6): this form is DATA-ONLY — no reset/delete, no
 //   confirms. Delete lives in the list rows, reset in the vitrina header
 //   (the page owns the modals).
@@ -100,7 +100,7 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
   // E2 §4.2: server-side RFC 7807 failure surfaced at form level.
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // The schema transforms raw DOM strings into the persisted contract
+  // The schema transforms raw DOM strings into the record/write contract
   // (link null, metrics string[], year number) — three generics keep the
   // resolver's input/output types honest (zodResolver<Input, _, Output>).
   const {
