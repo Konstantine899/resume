@@ -183,7 +183,7 @@
   }
 }
 
-// Stack badges (shared PROFILE_STACK) — scannable tech proof in the panel
+// Stack badges (content.stack keys resolved via the catalog) — scannable tech proof in the panel
 .stackBadges {
   display: flex;
   flex-wrap: wrap;

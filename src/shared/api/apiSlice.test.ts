@@ -4,17 +4,11 @@ import { storeReducers } from '@/storeReducers';
 import { apiSlice, baseQueryWithReauth, PUBLIC_QUERY_SUBSCRIPTION_OPTIONS } from './apiSlice';
 import * as authToken from './authToken';
 
-const { publishAboutUpdate } = vi.hoisted(() => ({ publishAboutUpdate: vi.fn() }));
-
-vi.mock('@/shared/lib/contentSync/contentSync', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/shared/lib/contentSync/contentSync')>()),
-  publishAboutUpdate,
-}));
-
 const makeStore = () =>
   configureStore({
     reducer: storeReducers,
     middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(apiSlice.middleware),
+    enhancers: (getDefaultEnhancers) => getDefaultEnhancers({ autoBatch: { type: 'tick' } }),
   });
 
 const jsonResponse = (body: unknown, status = 200) =>
@@ -26,7 +20,6 @@ const jsonResponse = (body: unknown, status = 200) =>
 describe('apiSlice (fetch-based)', () => {
   beforeEach(() => {
     authToken.clear();
-    publishAboutUpdate.mockClear();
     vi.restoreAllMocks();
   });
 
@@ -137,31 +130,118 @@ describe('apiSlice (fetch-based)', () => {
     expect(authToken.getAccessToken()).toBeNull();
   });
 
-  it('updateAboutPortrait persists through the injected seam', async () => {
+  it('getAboutContent GETs /about with the server updatedAt', async () => {
+    const about = {
+      fullName: 'Konstantine',
+      descriptions: [],
+      stats: {},
+      ctaLabel: null,
+      updatedAt: '2026-10-28T10:00:00.000Z',
+    };
+    const { fetchMock, requests } = captureFetch(() => jsonResponse(about));
+    global.fetch = fetchMock as unknown as typeof fetch;
     const store = makeStore();
-    const persist = vi.fn(() => true);
-    const content = { fullName: 'Konstantine', portrait: '/images/about/me.png' };
 
-    const result = await store
-      .dispatch(apiSlice.endpoints.updateAboutPortrait.initiate({ content, persist }))
-      .unwrap();
+    const result = await store.dispatch(apiSlice.endpoints.getAboutContent.initiate()).unwrap();
 
-    expect(persist).toHaveBeenCalledTimes(1);
-    expect(persist).toHaveBeenCalledWith(content);
-    expect(result).toEqual({ document: content });
+    const request = requests[0] as Request;
+    expect(new URL(request.url).pathname).toBe('/about');
+    expect(request.method).toBe('GET');
+    expect(result).toEqual(about);
   });
 
-  it('updateAboutPortrait rejects when the seam returns false', async () => {
+  it('updateAboutContent PUTs a flat body with expectedUpdatedAt and returns updatedAt', async () => {
+    const updated = {
+      fullName: 'Konstantine',
+      descriptions: [{ en: 'Hi', ru: 'Привет' }],
+      stats: {},
+      ctaLabel: null,
+      stack: ['react'],
+      updatedAt: '2026-10-28T10:01:00.000Z',
+    };
+    const input = {
+      fullName: 'Konstantine',
+      descriptions: [{ en: 'Hi', ru: 'Привет' }],
+      stats: {},
+      ctaLabel: null,
+      stack: ['react'],
+      expectedUpdatedAt: '2026-10-28T10:00:00.000Z',
+    };
+    const { fetchMock, requests, bodies } = captureFetch(() => jsonResponse(updated));
+    global.fetch = fetchMock as unknown as typeof fetch;
     const store = makeStore();
-    const persist = vi.fn(() => false);
-    const content = { fullName: 'Konstantine', portrait: '/images/about/me.png' };
+
+    const result = await store
+      .dispatch(apiSlice.endpoints.updateAboutContent.initiate(input))
+      .unwrap();
+
+    const request = requests[0] as Request;
+    expect(new URL(request.url).pathname).toBe('/about');
+    expect(request.method).toBe('PUT');
+    const body = JSON.parse(bodies[0] as string);
+    expect(body).toEqual(input);
+    expect(body).not.toHaveProperty('v');
+    expect(body).not.toHaveProperty('content');
+    expect(result.updatedAt).toBe('2026-10-28T10:01:00.000Z');
+  });
+
+  it('updateAboutContent invalidates AboutContent and refetches an active admin GET', async () => {
+    const initial = {
+      fullName: 'Konstantine',
+      descriptions: [],
+      stats: {},
+      ctaLabel: null,
+      updatedAt: '2026-10-28T10:00:00.000Z',
+    };
+    const updated = { ...initial, updatedAt: '2026-10-28T10:01:00.000Z' };
+    const { fetchMock, requests } = captureFetch((request) =>
+      request.method === 'PUT' ? jsonResponse(updated) : jsonResponse(initial)
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const store = makeStore();
+
+    const subscription = store.dispatch(apiSlice.endpoints.getAboutContent.initiate());
+    await subscription;
+    const getCount = () =>
+      requests.filter(
+        (request) => request.method === 'GET' && new URL(request.url).pathname === '/about'
+      ).length;
+    expect(getCount()).toBe(1);
+
+    await store
+      .dispatch(
+        apiSlice.endpoints.updateAboutContent.initiate({
+          fullName: 'Konstantine',
+          descriptions: [],
+          stats: {},
+          ctaLabel: null,
+          expectedUpdatedAt: '2026-10-28T10:00:00.000Z',
+        })
+      )
+      .unwrap();
+    await vi.waitFor(() => expect(getCount()).toBeGreaterThanOrEqual(2));
+    subscription.unsubscribe();
+  });
+
+  it('updateAboutContent rejects on error without side effects', async () => {
+    global.fetch = vi
+      .fn()
+      .mockResolvedValue(jsonResponse({ title: 'Conflict' }, 409)) as unknown as typeof fetch;
+    const store = makeStore();
 
     await expect(
-      store.dispatch(apiSlice.endpoints.updateAboutPortrait.initiate({ content, persist })).unwrap()
-    ).rejects.toMatchObject({
-      status: 500,
-      data: { message: 'persist-failed' },
-    });
+      store
+        .dispatch(
+          apiSlice.endpoints.updateAboutContent.initiate({
+            fullName: 'Konstantine',
+            descriptions: [],
+            stats: {},
+            ctaLabel: null,
+            expectedUpdatedAt: '2026-10-28T10:00:00.000Z',
+          })
+        )
+        .unwrap()
+    ).rejects.toMatchObject({ status: 409 });
   });
 });
 
@@ -345,7 +425,6 @@ describe('baseQueryWithReauth', () => {
 describe('apiSlice endpoint wiring', () => {
   beforeEach(() => {
     authToken.clear();
-    publishAboutUpdate.mockClear();
     vi.restoreAllMocks();
   });
 
@@ -474,77 +553,49 @@ describe('apiSlice endpoint wiring', () => {
     expect(doc.stack).toEqual(['react', 'nodejs']);
   });
 
-  it('publishes the About revision after a successful PUT', async () => {
-    const dto = {
-      fullName: 'Konstantine',
-      descriptions: [],
-      stats: {},
-      ctaLabel: null,
-      updatedAt: '2026-10-28T10:00:00.000Z',
-    };
-    global.fetch = vi.fn().mockResolvedValue(jsonResponse(dto)) as unknown as typeof fetch;
-    const store = makeStore();
-
-    await store.dispatch(apiSlice.endpoints.updateAboutContent.initiate(dto)).unwrap();
-
-    expect(publishAboutUpdate).toHaveBeenCalledWith('2026-10-28T10:00:00.000Z');
+  it('does not expose removed About side-effect endpoints', () => {
+    const endpoints = apiSlice.endpoints as Record<string, unknown>;
+    expect(endpoints.updateAboutPortrait).toBeUndefined();
+    expect(endpoints.publishAboutUpdate).toBeUndefined();
+    expect(endpoints.removeMedia).toBeUndefined();
   });
 
-  it('falls back to the current time when the About PUT has no updatedAt', async () => {
+  it('publishes nothing after a successful About PUT (no contentSync side effect)', async () => {
     const dto = {
       fullName: 'Konstantine',
       descriptions: [],
       stats: {},
       ctaLabel: null,
+      expectedUpdatedAt: '2026-10-28T10:00:00.000Z',
     };
-    global.fetch = vi.fn().mockResolvedValue(jsonResponse(dto)) as unknown as typeof fetch;
+    const updated = { ...dto, expectedUpdatedAt: undefined, updatedAt: '2026-10-28T10:00:01.000Z' };
+    const { fetchMock, bodies } = captureFetch(() => jsonResponse(updated));
+    global.fetch = fetchMock as unknown as typeof fetch;
     const store = makeStore();
 
-    await store.dispatch(apiSlice.endpoints.updateAboutContent.initiate(dto)).unwrap();
+    const result = await store
+      .dispatch(apiSlice.endpoints.updateAboutContent.initiate(dto))
+      .unwrap();
 
-    expect(publishAboutUpdate).toHaveBeenCalledWith(expect.any(String));
-    expect(publishAboutUpdate).not.toHaveBeenCalledWith(undefined);
+    expect(result.updatedAt).toBe('2026-10-28T10:00:01.000Z');
+    expect(JSON.parse(bodies[0] as string)).toEqual(dto);
   });
 
-  it('does NOT publish when the About PUT fails', async () => {
+  it('does not publish when the About PUT fails', async () => {
     const dto = {
       fullName: 'Konstantine',
       descriptions: [],
       stats: {},
       ctaLabel: null,
+      expectedUpdatedAt: '2026-10-28T10:00:00.000Z',
     };
-    global.fetch = vi
-      .fn()
-      .mockResolvedValue(jsonResponse({ message: 'nope' }, 500)) as unknown as typeof fetch;
+    const { fetchMock } = captureFetch(() => jsonResponse({ message: 'nope' }, 500));
+    global.fetch = fetchMock as unknown as typeof fetch;
     const store = makeStore();
 
     await expect(
       store.dispatch(apiSlice.endpoints.updateAboutContent.initiate(dto)).unwrap()
     ).rejects.toMatchObject({ status: 500 });
-    expect(publishAboutUpdate).not.toHaveBeenCalled();
-  });
-
-  it('publishes the portrait document revision', async () => {
-    const store = makeStore();
-    const persist = vi.fn(() => true);
-    const content = { fullName: 'Konstantine', updatedAt: '2026-10-28T11:00:00.000Z' };
-
-    await store
-      .dispatch(apiSlice.endpoints.updateAboutPortrait.initiate({ content, persist }))
-      .unwrap();
-
-    expect(publishAboutUpdate).toHaveBeenCalledWith('2026-10-28T11:00:00.000Z');
-  });
-
-  it('does NOT publish when the portrait persist seam fails', async () => {
-    const store = makeStore();
-    const persist = vi.fn(() => false);
-    const content = { fullName: 'Konstantine', updatedAt: '2026-10-28T11:00:00.000Z' };
-
-    await expect(
-      store.dispatch(apiSlice.endpoints.updateAboutPortrait.initiate({ content, persist })).unwrap()
-    ).rejects.toMatchObject({ status: 500 });
-    expect(publishAboutUpdate).not.toHaveBeenCalled();
   });
 
   it('register and refresh store the access token from the response', async () => {

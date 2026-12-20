@@ -1,41 +1,37 @@
 // ============================================
-// aboutContent slice — plan About CRUD §4
+// aboutContent slice — server-backed About read model (E2 §4.6)
 // ============================================
 //
-// Stage-1 store for the About document. Two rules define it:
-// - `updateAboutContent` is a FULL REPLACE (§4): the admin form always
-//   submits every field, so there is no partial payload to merge.
-// - Lazy hydration: the stored document is read on the FIRST reducer
-//   call — i.e. at configureStore — not at module import (lesson
-//   resume-rtk-lazy-hydration: a module-level initialState would freeze
-//   whatever localStorage held when the bundle loaded).
+// Server-backed read model: the slice starts empty (null = nothing loaded)
+// and is populated ONLY by the `getPublicAbout` query success (DTO →
+// domain via the entity adapter) or by `setDocument`. There is no
+// localStorage hydration, no production seed fallback and no UI-driven CRUD
+// or reset reducer — writer paths go through the RTK Query
+// `updateAboutContent` mutation and the subsequent tag invalidation refetch.
 //
-// Side effects (localStorage writes) live in `storage.ts`; callers
-// persist FIRST and dispatch only when persist returned success (§4).
+// `matchRejected` intentionally has NO handler: a failed refetch keeps the
+// previously loaded document instead of wiping it.
 
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
-import type { AboutContent } from '@/entities/AboutContent';
-import { createAboutSeed } from '../services/seed';
-import { readAboutContent } from '../services/storage';
+import { adaptAboutContent, type AboutContent } from '@/entities/AboutContent';
+import { apiSlice } from '@/shared/api';
 
 const aboutContentSlice = createSlice({
   name: 'aboutContent',
-  // Placeholder for RTK's typing; the real first state comes from the
-  // hydration wrapper below.
-  initialState: createAboutSeed(),
+  initialState: null as AboutContent | null,
   reducers: {
-    updateAboutContent(_state, action: PayloadAction<AboutContent>) {
+    setDocument(_state, action: PayloadAction<AboutContent | null>) {
       return action.payload;
     },
-    resetToDefaults() {
-      return createAboutSeed();
-    },
+  },
+  extraReducers: (builder) => {
+    builder.addMatcher(apiSlice.endpoints.getPublicAbout.matchFulfilled, (_state, action) =>
+      adaptAboutContent(action.payload)
+    );
   },
 });
 
-export const { updateAboutContent, resetToDefaults } = aboutContentSlice.actions;
+export const { setDocument } = aboutContentSlice.actions;
 
-/** Store → stored document → seed: every unreadable state lands on the seed (§7). */
-export const aboutContentReducer: typeof aboutContentSlice.reducer = (state, action) =>
-  aboutContentSlice.reducer(state ?? readAboutContent() ?? createAboutSeed(), action);
+export const aboutContentReducer: typeof aboutContentSlice.reducer = aboutContentSlice.reducer;

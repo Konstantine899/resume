@@ -12,6 +12,7 @@ export {
 export * from './authToken';
 export { extractProblemDetails, getRequestId } from './problem';
 export type {
+  AboutContentDto,
   ContactContentDto,
   ContactMessageAdminDto,
   ContactMessageAdminStatus,
@@ -32,8 +33,7 @@ export type {
   SiteSettingsDto,
   SkillCategoryUpsertDto,
   TechnologyUpsertDto,
-  UpdateAboutPortraitArg,
-  UpdateAboutPortraitResult,
+  UpdateAboutContentInput,
   AuthCredentials,
   AuthTokenResponse,
   AuthUser,

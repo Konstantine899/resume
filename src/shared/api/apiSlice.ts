@@ -12,8 +12,6 @@ import type { BaseQueryFn, FetchArgs, FetchBaseQueryError } from '@reduxjs/toolk
 
 import { authToken } from './authToken';
 import { getRequestId } from './problem';
-import { publishAboutUpdate } from '@/shared/lib/contentSync/contentSync';
-import { removeMedia } from '@/shared/lib/imageUpload';
 import type {
   AuthCredentials,
   AuthTokenResponse,
@@ -37,8 +35,7 @@ import type {
   SiteSettingsDto,
   SkillCategoryUpsertDto,
   TechnologyUpsertDto,
-  UpdateAboutPortraitArg,
-  UpdateAboutPortraitResult,
+  UpdateAboutContentInput,
   UpdatePreferencesInput,
 } from './types';
 
@@ -286,29 +283,6 @@ export const apiSlice = createApi({
       invalidatesTags: ['Technology'],
     }),
 
-    // WU-14 (admin-about-table): unchanged persist-through-seam behavior.
-    updateAboutPortrait: builder.mutation<UpdateAboutPortraitResult, UpdateAboutPortraitArg>({
-      queryFn: async (arg) => {
-        const { content, persist } = arg;
-        if (!(await persist(content))) {
-          return { error: { status: 500, data: { message: 'persist-failed' } } };
-        }
-        return { data: { document: content } };
-      },
-      invalidatesTags: ['AboutContent'],
-      async onQueryStarted(_arg, { queryFulfilled }) {
-        try {
-          const { data } = await queryFulfilled;
-          publishAboutUpdate(
-            (data as { document?: { updatedAt?: string } }).document?.updatedAt ??
-              new Date().toISOString()
-          );
-        } catch {
-          // Failure state remains local; callers surface toast.
-        }
-      },
-    }),
-
     // Auth endpoints (Plan 2 step 2).
     login: builder.mutation<AuthTokenResponse, AuthCredentials>({
       query: (credentials) => ({
@@ -386,26 +360,10 @@ export const apiSlice = createApi({
       query: () => '/about',
       providesTags: ['AboutContent'],
     }),
-    updateAboutContent: builder.mutation<AboutContentDto, AboutContentDto>({
+    /** Flat PUT /about body: full replace + required `expectedUpdatedAt`. */
+    updateAboutContent: builder.mutation<AboutContentDto, UpdateAboutContentInput>({
       query: (body) => ({ url: '/about', method: 'PUT', body }),
       invalidatesTags: ['AboutContent'],
-      async onQueryStarted(_arg, { queryFulfilled }) {
-        try {
-          const { data, meta } = await queryFulfilled;
-          publishAboutUpdate(
-            (data as { updatedAt?: string }).updatedAt ?? new Date().toISOString()
-          );
-          const headers = (meta as { response?: { headers?: Headers } } | undefined)?.response
-            ?.headers;
-          const replacedKey = headers?.get('x-replaced-media-key');
-          if (typeof replacedKey === 'string' && replacedKey.trim().length > 0) {
-            void removeMedia(replacedKey.trim()).catch(() => undefined);
-          }
-        } catch {
-          // Failure state remains local; callers surface toast.
-        }
-      },
-      transformResponse: (response: unknown) => response as AboutContentDto,
     }),
 
     // Contact messages (admin inbox, Phase 4).

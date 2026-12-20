@@ -11,6 +11,7 @@ import { Sun, Moon, Globe } from 'lucide-react';
 import { useTheme } from '@/shared/lib/contexts/ThemeContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { mediaUrl } from '@/shared/lib/media';
+import type { AboutContent } from '@/entities/AboutContent';
 import { apiSlice } from '@/shared/api/apiSlice';
 import { selectAuthUser } from '../../model/selectors/selectors';
 import { userSet, signedOut } from '../../model/slices/authSlice';
@@ -36,8 +37,10 @@ export const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({
   const isAdmin = isAdminProp ?? user?.role === 'admin';
 
   const [resumeUrl, setResumeUrl] = useState<string | null>(null);
+  // E2 §4.6: the public About query populates the server-backed slice;
+  // the avatar menu only reads the portrait — no admin fetch/dispatch here.
   const storePortrait = useSelector(
-    (state: unknown) => (state as { aboutContent?: { portrait?: string } })?.aboutContent?.portrait
+    (state: { aboutContent?: AboutContent | null }) => state.aboutContent?.portrait
   );
   const avatarSrc = storePortrait && storePortrait.trim() ? mediaUrl(storePortrait) : '';
 
@@ -52,25 +55,6 @@ export const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({
       .catch(() => {
         if (cancelled) return;
         setResumeUrl(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [dispatch]);
-
-  useEffect(() => {
-    let cancelled = false;
-    dispatch(apiSlice.endpoints.getAboutContent.initiate())
-      .unwrap()
-      .then((data: unknown) => {
-        if (cancelled || !data || typeof data !== 'object') return;
-        const content = { ...(data as Record<string, unknown>) };
-        delete content.id;
-        delete content.updatedAt;
-        dispatch({ type: 'aboutContent/updateAboutContent', payload: content });
-      })
-      .catch(() => {
-        if (cancelled) return;
       });
     return () => {
       cancelled = true;

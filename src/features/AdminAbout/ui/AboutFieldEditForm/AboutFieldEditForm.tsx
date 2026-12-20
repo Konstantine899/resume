@@ -26,6 +26,7 @@ import { classNames } from '@/shared/lib/utils/classNames';
 import { Button } from '@/shared/ui/Button';
 import { Form } from '@/shared/ui/Form';
 import { Input } from '@/shared/ui/Input';
+import { Paragraph } from '@/shared/ui/Paragraph';
 import { Textarea } from '@/shared/ui/Textarea';
 import { zodResolver } from '@hookform/resolvers/zod';
 import React from 'react';
@@ -58,6 +59,10 @@ export interface AboutFieldEditFormProps {
   onSave: (field: EditAboutField, value: AboutFieldValue) => boolean | Promise<boolean>;
   /** Edit-mode exit — the list clears its selection (key-remounts us). */
   onExitEdit?: () => void;
+  /** Readable save failure (RFC 7807 / stale-version hint) from the parent. */
+  error?: string | null;
+  /** E2 §4.6: no version loaded yet — no save may reach PUT /about. */
+  disabled?: boolean;
   className?: string;
   'data-testid'?: string;
 }
@@ -82,6 +87,8 @@ export const AboutFieldEditForm: React.FC<AboutFieldEditFormProps> = ({
   document,
   onSave,
   onExitEdit,
+  error = null,
+  disabled = false,
   className = '',
   'data-testid': testId = 'about-field-form',
 }) => {
@@ -187,8 +194,19 @@ export const AboutFieldEditForm: React.FC<AboutFieldEditFormProps> = ({
     >
       {renderFields()}
 
+      {error ? (
+        <Paragraph asChild theme="error" size="s" data-testid="about-field-form-error">
+          <span role="alert">{error}</span>
+        </Paragraph>
+      ) : null}
+
       <div className={styles.actions}>
-        <Button type="submit" variant="primary" loading={isSubmitting} disabled={!isDirty}>
+        <Button
+          type="submit"
+          variant="primary"
+          loading={isSubmitting}
+          disabled={!isDirty || disabled}
+        >
           {t('aboutSave')}
         </Button>
         <Button type="button" variant="outline" onClick={() => onExitEdit?.()}>

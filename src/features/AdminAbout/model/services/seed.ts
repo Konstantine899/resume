@@ -8,8 +8,8 @@
 // shared/lib/i18n/config/i18n.ts), so the seed cannot await it, yet a store
 // init must carry real ru copy for every visitor. Drift is impossible:
 // locales-parity.test.ts pins every RU seed text to its ru.json value and
-// seed.test.ts asserts this function against ru.json. `resetToDefaults`
-// always returns this.
+// seed.test.ts asserts this function against ru.json. Fixture-only (E2 §4.6):
+// production paths never import this seed.
 
 import { DEVELOPER_DATA } from '@/entities/Developer';
 import type { AboutContent } from '@/entities/AboutContent';

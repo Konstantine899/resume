@@ -8,7 +8,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PROJECTS } from '@/entities/Project';
 import { About } from '@/features/About';
 import { Contact } from '@/features/Contact';
-import { createAboutSeed, persistAboutContent, removeAboutContent } from '@/features/AdminAbout';
 import { createContactSeed } from '@/features/AdminContact';
 import { MyWork } from '@/features/MyWork';
 import { Skills } from '@/features/Skills';
@@ -16,6 +15,7 @@ import { WorkHistory } from '@/features/WorkHistory';
 import { apiSlice, PUBLIC_QUERY_SUBSCRIPTION_OPTIONS } from '@/shared/api';
 import type {
   ContactContentDto,
+  PublicAboutDto,
   PublicJobDto,
   PublicProjectDto,
   PublicSkillCategoryDto,
@@ -184,6 +184,26 @@ const seedSkills = (store: HomeStore, skills: PublicSkillCategoryDto[]) => {
   });
 };
 
+// Seed the aboutContent read model through the same fulfilled action the
+// real getPublicAbout query produces (E2 §4.6).
+const seedAbout = (store: HomeStore, about: PublicAboutDto | null) => {
+  store.dispatch({
+    type: 'api/executeQuery/fulfilled',
+    payload: about,
+    meta: {
+      arg: {
+        endpointName: 'getPublicAbout',
+        originalArgs: undefined,
+        queryCacheKey: 'getPublicAbout(undefined)',
+        type: 'query',
+      },
+      requestId: 'home-page-about-test',
+      requestStatus: 'fulfilled',
+      fulfilledTimeStamp: Date.now(),
+    },
+  });
+};
+
 // Seed the contactContent read model through the same fulfilled action the
 // real getContactContent query produces (E2 §4.5).
 const seedContact = (store: HomeStore, contact: ContactContentDto | null) => {
@@ -237,6 +257,7 @@ const renderHome = (
     technologies?: PublicTechnologyDto[];
     skills?: PublicSkillCategoryDto[];
     skillsRejected?: boolean;
+    about?: PublicAboutDto | null;
     contact?: ContactContentDto | null;
     contactStatus?: string;
   } = {}
@@ -247,6 +268,7 @@ const renderHome = (
   if (options.technologies) seedTechnologies(store, options.technologies);
   if (options.skills) seedSkills(store, options.skills);
   if (options.skillsRejected) seedSkillsRejected(store);
+  if (options.about !== undefined) seedAbout(store, options.about);
   if (options.contact !== undefined) seedContact(store, options.contact);
   apiMocks.projectsQueryState.status = options.status ?? 'uninitialized';
   apiMocks.jobsQueryState.status = options.jobsStatus ?? 'uninitialized';
@@ -284,35 +306,81 @@ describe('HomePage: skip-link integration (R3)', () => {
   });
 });
 
-// WU-2 (plan About CRUD §10): HomePage reads the AboutContent slice and
-// passes it down — the vitrina itself stays store-free (Design C).
-describe('HomePage: About content wiring (WU-2)', () => {
+// E2 §4.6 (Design C): HomePage reads the server-backed aboutContent slice
+// and passes the adapted document (nullable) into About — no localStorage
+// hydration, no production seed fallback.
+
+describe('HomePage: About content wiring (E2 §4.6)', () => {
   afterEach(() => {
-    removeAboutContent();
+    localStorage.clear();
     vi.clearAllMocks();
   });
 
-  it('passes the persisted About content from the store into About', () => {
-    const seeded = createAboutSeed();
-    seeded.fullName = 'WU2 Store Name';
-    persistAboutContent(seeded);
-    vi.mocked(About).mockClear(); // drop calls from the skip-link tests above
+  const ABOUT_DTO: PublicAboutDto = {
+    fullName: 'WU2 Server Name',
+    descriptions: [{ en: 'Server pitch EN', ru: 'WU2_PITCH_RU' }],
+    stats: { aboutStatYears: { en: '5+ years', ru: 'WU2_STAT_YEARS_RU' } },
+    ctaLabel: { en: 'Hire me', ru: 'WU2_CTA_RU' },
+    stack: ['react', 'typescript'],
+  };
 
-    renderHome(<HomePage />);
+  it('passes the getPublicAbout content from the store into About', () => {
+    vi.mocked(About).mockClear(); // drop calls from earlier tests
+
+    renderHome(<HomePage />, { about: ABOUT_DTO });
 
     const calls = vi.mocked(About).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
-    expect(calls[0]?.[0]?.content?.fullName).toBe('WU2 Store Name');
+    expect(calls[0]?.[0]?.content).toEqual({
+      fullName: 'WU2 Server Name',
+      descriptions: [{ en: 'Server pitch EN', ru: 'WU2_PITCH_RU' }],
+      stats: { aboutStatYears: { en: '5+ years', ru: 'WU2_STAT_YEARS_RU' } },
+      ctaLabel: { en: 'Hire me', ru: 'WU2_CTA_RU' },
+      stack: ['react', 'typescript'],
+    });
   });
 
-  it('falls back to the seed when localStorage is empty', () => {
-    vi.mocked(About).mockClear(); // drop calls from the skip-link tests above
+  it('normalizes an absent stack in the getPublicAbout DTO to []', () => {
+    const { stack: _stack, ...withoutStack } = ABOUT_DTO;
+    void _stack;
+    vi.mocked(About).mockClear();
+
+    renderHome(<HomePage />, { about: withoutStack });
+
+    const calls = vi.mocked(About).mock.calls;
+    expect(calls[0]?.[0]?.content?.stack).toEqual([]);
+  });
+
+  it('passes null content (no seed) when no getPublicAbout data has arrived', () => {
+    localStorage.setItem(
+      'resume.about.content',
+      JSON.stringify({
+        v: 1,
+        content: {
+          fullName: 'Legacy localStorage Name',
+          descriptions: [],
+          stats: {},
+          ctaLabel: null,
+        },
+      })
+    );
+    vi.mocked(About).mockClear();
 
     renderHome(<HomePage />);
 
     const calls = vi.mocked(About).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
-    expect(calls[0]?.[0]?.content?.fullName).toBe(createAboutSeed().fullName);
+    expect(calls[0]?.[0]?.content).toBeNull();
+  });
+
+  it('passes null content when getPublicAbout fulfills with null', () => {
+    vi.mocked(About).mockClear();
+
+    renderHome(<HomePage />, { about: null });
+
+    const calls = vi.mocked(About).mock.calls;
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls[0]?.[0]?.content).toBeNull();
   });
 });
 

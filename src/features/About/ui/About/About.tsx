@@ -1,4 +1,3 @@
-import { DEVELOPER_DATA, PROFILE_STACK } from '@/entities/Developer';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
 import { AnimatedSection } from '@/shared/ui/AnimatedSection';
@@ -12,14 +11,6 @@ import { Fragment } from 'react';
 import type { AboutFeatureProps, StackCatalogEntry } from '../../model/types/types';
 import styles from './About.module.scss';
 import { mediaSrcSet, mediaUrl } from '@/shared/lib/media';
-
-/** Recruiter-audit P1 stats — data-backed, translatable, never invented. */
-const STATS_KEYS = [
-  'aboutStatYears',
-  'aboutStatProjects',
-  'aboutStatUsers',
-  'aboutStatRemote',
-] as const;
 
 /**
  * Contract v3 (SPEC E-3): `stack` carries slug keys only — the display name
@@ -37,17 +28,11 @@ export const About: React.FC<AboutFeatureProps> = ({
   content,
   technologies,
 }) => {
-  const { t, language } = useLanguage();
+  const { language } = useLanguage();
 
-  // Contract v2 (SPEC D13): the CTA row is optional — `null` means the admin
-  // deleted it, so the link disappears entirely. `undefined` (no content prop)
-  // keeps the original i18n fallback.
-  const ctaText = content ? content.ctaLabel : undefined;
-
-  // Contract v3 (SPEC E-2): `undefined` — no prop, or a legacy document
-  // without the field — keeps the original PROFILE_STACK badges byte-for-byte;
-  // `[]` is the admin's intentional "no stack" and renders no badges at all.
-  const stackKeys = content?.stack === undefined ? PROFILE_STACK : content.stack;
+  // E2 §4.6: `undefined` and `[]` both render no stack badges — no
+  // PROFILE_STACK or seed fallback in production.
+  const stackKeys = content?.stack ?? [];
 
   return (
     <Section
@@ -65,30 +50,19 @@ export const About: React.FC<AboutFeatureProps> = ({
                 review fix, was a silent level-3). size="4xl" keeps the
                 original visual scale — level alone would jump to 6xl. */}
             <Heading level={1} size="4xl" className={styles.title}>
-              {content?.fullName ?? DEVELOPER_DATA.fullName}
+              {content?.fullName ?? ''}
             </Heading>
             {/* Recruiter-audit P1: expanded multi-paragraph pitch (i18n both
-                locales). Contract v2 (D13): with content every paragraph of
-                the array is mapped (the seed ships three); without content the
-                ORIGINAL three defaults render byte-identically. An empty or
-                short array simply renders fewer/no paragraphs — no crash. */}
+                locales). Without content nothing is invented — no seed
+                paragraphs render. */}
             <div className={styles.description}>
-              {content ? (
-                content.descriptions.map((paragraph, index) => (
-                  <Paragraph key={index} theme="muted">
-                    {paragraph[language]}
-                  </Paragraph>
-                ))
-              ) : (
-                <>
-                  <Paragraph theme="muted">{t('aboutDescription')}</Paragraph>
-                  <Paragraph theme="muted">{t('aboutDescription2')}</Paragraph>
-                  <Paragraph theme="muted">{t('aboutDescription3')}</Paragraph>
-                </>
-              )}
+              {content?.descriptions.map((paragraph, index) => (
+                <Paragraph key={index} theme="muted">
+                  {paragraph[language]}
+                </Paragraph>
+              ))}
             </div>
-            {/* Stack badges — `content.stack` resolved against the catalog
-                (contract v3), PROFILE_STACK as the legacy fallback. */}
+            {/* Stack badges — resolved against the catalog (contract v3). */}
             {stackKeys.length > 0 && (
               <ul className={styles.stackBadges} data-testid="about-stack">
                 {stackKeys.map((stackKey) => (
@@ -101,12 +75,9 @@ export const About: React.FC<AboutFeatureProps> = ({
               </ul>
             )}
             {/* Stats row — translatable facts, separated by decorative dots.
-                Contract v2 (D13): with content every record entry renders in
-                insertion order (custom stats show the raw value — no i18n
-                label on the main page); a deleted key simply disappears.
-                Without content the original four i18n stats render as-is. */}
+                Without content no fallback stats are invented. */}
             <div className={styles.stats} data-testid="about-stats">
-              {content
+              {content?.stats
                 ? Object.entries(content.stats).map(([key, value], index) => (
                     <Fragment key={key}>
                       {index > 0 && (
@@ -117,20 +88,11 @@ export const About: React.FC<AboutFeatureProps> = ({
                       <span className={styles.stat}>{value[language]}</span>
                     </Fragment>
                   ))
-                : STATS_KEYS.map((key, index) => (
-                    <Fragment key={key}>
-                      {index > 0 && (
-                        <span className={styles.statSeparator} aria-hidden="true">
-                          ·
-                        </span>
-                      )}
-                      <span className={styles.stat}>{t(key)}</span>
-                    </Fragment>
-                  ))}
+                : null}
             </div>
-            {/* CTA row — `null` = deleted by the admin → the link is hidden
-                (D13); no content prop → the original i18n fallback. */}
-            {ctaText !== null && (
+            {/* CTA row — `null` = deleted by the admin → the link is hidden;
+                no content → no link (no seed fallback). */}
+            {content && content.ctaLabel !== null && (
               <Link
                 href="#contact"
                 unstyled
@@ -138,7 +100,7 @@ export const About: React.FC<AboutFeatureProps> = ({
                 underline="never"
                 className={styles.ctaButton}
               >
-                {ctaText?.[language] ?? t('getInTouch')}
+                {content.ctaLabel[language]}
               </Link>
             )}
           </div>

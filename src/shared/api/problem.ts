@@ -66,6 +66,9 @@ export const extractProblemDetails = (error: unknown): ProblemDetails => {
   const data = errorObj.data;
 
   if (isProblemDetails(data)) {
+    if (typeof data.status !== 'number' && typeof errorObj.status === 'number') {
+      return { ...data, status: errorObj.status };
+    }
     return data;
   }
 

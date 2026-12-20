@@ -7,16 +7,12 @@ import { PublicContentBootstrap } from '@/app/bootstrap';
 import { AppRouter } from '@/pages/AppRouter';
 import './app/styles/globals/index.scss';
 
-import React, { useCallback, useEffect, useRef } from 'react';
-import { CONTENT_SYNC_CHANNEL } from '@/shared/lib/contentSync/contentSync';
+import React, { useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
 import { apiSlice } from '@/shared/api/apiSlice';
 import { selectAuthUser } from '@/features/Auth/model/selectors/selectors';
 import { bootstrapSession } from '@/features/Auth';
-import { updateAboutContent } from '@/features/AdminAbout/model/slices/aboutContentSlice';
-import { readAboutContent } from '@/features/AdminAbout/model/services/storage';
-import type { AboutContent } from '@/entities/AboutContent';
 import { ToastProvider } from './shared/lib/contexts/ToastContext';
 import { useTheme } from '@/shared/lib/contexts/ThemeContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
@@ -31,33 +27,14 @@ import { storeReducers } from './storeReducers';
  * Store → Toast → I18n → Theme → Router (RTK provider outermost, per spec —
  * review fix reordered it back; routes: `/` showcase, `/admin` lazy page
  * module).
+ *
+ * E2 §4.6: public content refresh is owned by `PublicContentBootstrap`
+ * (single initiation + RTK Query refetchOnFocus/refetchOnReconnect) and by
+ * tag invalidation after admin mutations. The old About poll/merge loop
+ * (BroadcastChannel + focus + visibilitychange + localStorage merge) is gone.
  */
 const SessionBootstrap: React.FC = () => {
   const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
-
-  const loadedAboutRevisionRef = useRef<string | null>(null);
-
-  const loadAbout = useCallback(async () => {
-    try {
-      const data = await dispatch(
-        apiSlice.endpoints.getAboutContent.initiate(undefined, { forceRefetch: true })
-      ).unwrap();
-      if (!data) return;
-      if (loadedAboutRevisionRef.current === data.updatedAt) return;
-      const content = { ...data } as Record<string, unknown>;
-      delete content.id;
-      delete content.updatedAt;
-      // Keep locally saved stack when backend response hasn't persisted it yet.
-      if (!Array.isArray(content.stack)) {
-        const local = readAboutContent();
-        if (Array.isArray(local?.stack)) content.stack = local.stack;
-      }
-      dispatch(updateAboutContent(content as unknown as AboutContent));
-      loadedAboutRevisionRef.current = (data as { updatedAt?: string }).updatedAt ?? null;
-    } catch {
-      // Design C: keep seed fallback when API is unavailable or empty.
-    }
-  }, [dispatch]);
 
   useEffect(() => {
     const api = {
@@ -67,34 +44,7 @@ const SessionBootstrap: React.FC = () => {
     void bootstrapSession(dispatch, api);
   }, [dispatch]);
 
-  useEffect(() => {
-    void loadAbout();
-  }, [loadAbout]);
-
-  // Cross-tab publication is treated as invalidation only. Public clients
-  // always reload the canonical backend document before touching the UI.
-  useEffect(() => {
-    if (typeof BroadcastChannel === 'undefined') return;
-    const channel = new BroadcastChannel(CONTENT_SYNC_CHANNEL);
-    channel.onmessage = () => {
-      void loadAbout();
-    };
-    const onFocus = () => {
-      void loadAbout();
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        void loadAbout();
-      }
-    };
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => {
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      channel.close();
-    };
-  }, [loadAbout]);
+  return null;
 };
 
 const AuthPreferenceSync: React.FC = () => {

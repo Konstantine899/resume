@@ -99,13 +99,13 @@ describe('locale parity (WU-6)', () => {
   });
 
   it('every key with {{placeholders}} carries the same placeholder names in ru (issue #300)', () => {
-    // Whole-set successor of the old aboutResetConfirm point test: a one-sided
+    // Whole-set successor of the old reset-confirm point test: a one-sided
     // placeholder ships a literal `{{name}}` in the other language. A missing
     // ru key collapses to '' via ?? and fails the comparison anyway.
     const enWithPlaceholders = Object.entries(en).filter(
       ([, value]) => placeholderNames(value).length > 0
     );
-    // Vacuous-scan guard: the matcher must actually fire (aboutResetConfirm,
+    // Vacuous-scan guard: the matcher must actually fire (adminAboutDeleteRowName,
     // skillsConfirmDelete*, paginationRange… carry placeholders today).
     expect(enWithPlaceholders.length).toBeGreaterThan(0);
 

@@ -39,9 +39,19 @@ const onExitEdit = vi.fn();
 
 const seed = createAboutSeed();
 
-const renderForm = (field: EditAboutField, document: AboutContent = seed) =>
+const renderForm = (
+  field: EditAboutField,
+  document: AboutContent = seed,
+  props: { error?: string | null; disabled?: boolean } = {}
+) =>
   render(
-    <AboutFieldEditForm field={field} document={document} onSave={onSave} onExitEdit={onExitEdit} />
+    <AboutFieldEditForm
+      field={field}
+      document={document}
+      onSave={onSave}
+      onExitEdit={onExitEdit}
+      {...props}
+    />
   );
 
 /** The form's Save/Cancel pair (footer-less — the form renders its own). */
@@ -127,6 +137,23 @@ describe('AboutFieldEditForm: pristine gate + cancel (WU-4)', () => {
       target: { value: '10+ years' },
     });
     expect(saveButton()).toBeEnabled();
+  });
+
+  it('displays the parent error prop as an alert', () => {
+    renderForm('fullName', seed, { error: 'Conflict (409) — reload' });
+
+    const alert = screen.getByTestId('about-field-form-error');
+    expect(alert).toHaveTextContent('Conflict (409) — reload');
+    expect(alert).toHaveAttribute('role', 'alert');
+  });
+
+  it('keeps Save disabled when the parent disables saving (no version)', () => {
+    renderForm('stat-aboutStatYears', seed, { disabled: true });
+
+    fireEvent.change(screen.getByLabelText('aboutStatYears · EN'), {
+      target: { value: '10+ years' },
+    });
+    expect(saveButton()).toBeDisabled();
   });
 
   it('Cancel exits without calling onSave', () => {

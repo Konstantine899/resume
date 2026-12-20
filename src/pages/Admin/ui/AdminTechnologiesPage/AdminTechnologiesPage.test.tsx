@@ -21,8 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PROJECTS } from '@/entities/Project';
 import { TECHNOLOGIES_SEED, type Technology } from '@/entities/Technology';
-import { createAboutSeed } from '@/features/AdminAbout';
-import type { PublicProjectDto, TechnologyUpsertDto } from '@/shared/api';
+import type { PublicAboutDto, PublicProjectDto, TechnologyUpsertDto } from '@/shared/api';
 import { renderAdminPage } from '@/shared/tests';
 import { storeReducers } from '@/storeReducers';
 import { AdminTechnologiesPage } from './AdminTechnologiesPage';
@@ -204,11 +203,29 @@ const seedTechnologies = (store: Store, technologies: Technology[]) => {
   store.dispatch(seedTechnologiesAction(technologies));
 };
 
-/** Seed the About section stack (D6 usedKeys union). */
+/** Seed the About section stack (D6 usedKeys union) via the public read model. */
 const seedAboutStack = (store: Store, stack: string[]) => {
+  const about: PublicAboutDto = {
+    fullName: 'Ada Lovelace',
+    descriptions: [],
+    stats: {},
+    ctaLabel: null,
+    stack,
+  };
   store.dispatch({
-    type: 'aboutContent/updateAboutContent',
-    payload: { ...createAboutSeed(), stack },
+    type: 'api/executeQuery/fulfilled',
+    payload: about,
+    meta: {
+      arg: {
+        endpointName: 'getPublicAbout',
+        originalArgs: undefined,
+        queryCacheKey: 'getPublicAbout(undefined)',
+        type: 'query',
+      },
+      requestId: 'admin-technologies-page-about-test',
+      requestStatus: 'fulfilled',
+      fulfilledTimeStamp: Date.now(),
+    },
   });
 };
 

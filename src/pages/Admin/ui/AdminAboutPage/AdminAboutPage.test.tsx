@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderAdminPage } from '@/shared/tests';
@@ -6,20 +6,26 @@ import { AdminAboutPage } from './AdminAboutPage';
 
 vi.mock('@/shared/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api')>();
+  const data = {
+    fullName: 'Ada Lovelace',
+    descriptions: [{ en: 'Hello', ru: 'Привет' }],
+    stats: { aboutStatYears: { en: '6+', ru: '6+' } },
+    ctaLabel: { en: 'Hire', ru: 'Наймите' },
+    stack: ['react'],
+    updatedAt: '2026-10-28T10:00:00.000Z',
+  };
+  const promise = Promise.resolve(data);
+  const result = Object.assign(promise, { unwrap: () => promise, unsubscribe: () => {} });
   return {
     ...actual,
     apiSlice: {
       ...actual.apiSlice,
       endpoints: {
         ...actual.apiSlice.endpoints,
-        updateAboutContent: {
-          ...actual.apiSlice.endpoints.updateAboutContent,
-          initiate: ((_arg: unknown) => {
-            const result = Object.assign(Promise.resolve({ data: {} }), {
-              unwrap: () => Promise.resolve({}),
-            });
-            return () => result;
-          }) as unknown as typeof actual.apiSlice.endpoints.updateAboutContent.initiate,
+        getAboutContent: {
+          ...actual.apiSlice.endpoints.getAboutContent,
+          initiate: (() => () =>
+            result) as unknown as typeof actual.apiSlice.endpoints.getAboutContent.initiate,
         },
       },
     },
@@ -48,10 +54,14 @@ describe('AdminAboutPage (WU-4 section cards)', () => {
     localStorage.clear();
   });
 
-  it('renders the About vitrina with 5 cards', () => {
+  it('renders the About vitrina with 5 cards after admin GET /about loads', async () => {
     renderAdminPage(<AdminAboutPage />);
+
     expect(screen.getByRole('heading', { level: 2, name: 'adminAboutTitle' })).toBeInTheDocument();
-    const cards = screen.getAllByTestId(/^admin-about-card-/);
-    expect(cards).toHaveLength(5);
+
+    await waitFor(() => {
+      expect(screen.getAllByTestId(/^admin-about-card-/)).toHaveLength(5);
+    });
+    expect(screen.queryByTestId('about-editor-loading')).not.toBeInTheDocument();
   });
 });
