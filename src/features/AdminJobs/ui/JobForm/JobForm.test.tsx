@@ -12,6 +12,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Job } from '@/entities/Job';
+import { i18n } from '@/shared/lib/i18n';
 import { JobForm } from './JobForm';
 
 const { requests, addToast, holder } = vi.hoisted(() => ({
@@ -479,6 +480,47 @@ describe('JobForm', () => {
     });
     expect(onExitEdit).not.toHaveBeenCalled();
     expect(screen.getByLabelText('adminJobLocation')).toHaveValue('Berlin');
+  });
+
+  it.each([400, 403])('shows server problem details in the %i toast', async (status) => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    requests.createError = problemError('Denied or invalid', status, `req-job-${status}`);
+    render(<JobForm />);
+    fillValidForm();
+
+    fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
+
+    expect(await screen.findByTestId('job-form-error')).toHaveTextContent(
+      `Validation failed: Denied or invalid (${status})`
+    );
+    expect(addToast).toHaveBeenCalledWith({
+      message: 'Validation failed: Denied or invalid',
+      type: 'error',
+    });
+    expect(errorSpy).toHaveBeenCalledWith('[AdminJobs] job save failed', {
+      status,
+      requestId: `req-job-${status}`,
+    });
+  });
+
+  it('falls back to localized validation copy when a 400 body has no details', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    requests.createError = { status: 400, data: {} };
+    render(<JobForm />);
+    fillValidForm();
+
+    fireEvent.click(screen.getByRole('button', { name: 'adminJobSave' }));
+
+    const inlineError = `${i18n.t('errors.validation')} (400)`;
+    expect(await screen.findByTestId('job-form-error')).toHaveTextContent(inlineError);
+    expect(addToast).toHaveBeenCalledWith({
+      message: i18n.t('errors.validation'),
+      type: 'error',
+    });
+    expect(errorSpy).toHaveBeenCalledWith('[AdminJobs] job save failed', {
+      status: 400,
+      requestId: undefined,
+    });
   });
 
   it('supports add/remove/reorder of description bullets', () => {

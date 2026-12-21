@@ -30,7 +30,7 @@ import {
   type ContactSocialLink,
   type LocalizedText,
 } from '@/entities/ContactContent';
-import { apiSlice } from '@/shared/api';
+import { apiSlice, problemToastMessage } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { useConfirmAction } from '@/shared/lib/hooks/useConfirmAction';
@@ -184,7 +184,7 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
       } catch (error) {
         logContactRequestFailure(`${table} row delete`, error);
         setEditorError(contactProblemMessage(error, t('contactSaveError')));
-        addToast({ message: t('contactSaveError'), type: 'error' });
+        addToast({ message: problemToastMessage(error, t('contactSaveError')), type: 'error' });
         return false; // modal stays open for a retry
       }
     },
@@ -261,7 +261,7 @@ export const ContactEditorForm: React.FC<ContactEditorFormProps> = ({
     } catch (error) {
       logContactRequestFailure('contact email update', error);
       setEditorError(contactProblemMessage(error, t('contactSaveError')));
-      addToast({ message: t('contactSaveError'), type: 'error' });
+      addToast({ message: problemToastMessage(error, t('contactSaveError')), type: 'error' });
     } finally {
       setSavingEmail(false);
     }

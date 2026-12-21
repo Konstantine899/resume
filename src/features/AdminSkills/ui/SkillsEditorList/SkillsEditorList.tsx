@@ -50,7 +50,7 @@ import {
   toSkillCategoryUpsertDto,
   type SkillCategoryData,
 } from '@/entities/Skill';
-import { apiSlice } from '@/shared/api';
+import { apiSlice, problemToastMessage } from '@/shared/api';
 import type { DataTableColumn, SortState } from '@/shared/ui/DataTable';
 import { logSkillRequestFailure, skillProblemMessage } from '../../model/lib/skillRequests';
 import { selectAllSkillsData } from '../../model/selectors/selectors';
@@ -193,7 +193,7 @@ export const SkillsEditorList: React.FC<SkillsEditorListProps> = ({
         error
       );
       setDeleteError(skillProblemMessage(error, t('skillsDeleteError')));
-      addToast({ message: t('skillsDeleteError'), type: 'error' });
+      addToast({ message: problemToastMessage(error, t('skillsDeleteError')), type: 'error' });
       setDeleting(false);
     }
   };

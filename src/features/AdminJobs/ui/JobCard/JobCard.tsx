@@ -22,7 +22,7 @@
 // - ALL copy is i18n (i18n-first); `period` renders as stored (A5).
 // - Collapse state is INTERNAL (no persistence) and keyed per job.id.
 
-import { apiSlice } from '@/shared/api';
+import { apiSlice, problemToastMessage } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
@@ -120,7 +120,7 @@ export const JobCard: React.FC<JobCardProps> = ({
         ).unwrap();
       } catch (error) {
         logJobRequestFailure('job bullet update', error);
-        addToast({ message: t('adminJobSaveError'), type: 'error' });
+        addToast({ message: problemToastMessage(error, t('adminJobSaveError')), type: 'error' });
       }
     })();
   };

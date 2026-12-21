@@ -337,6 +337,30 @@ describe('baseQueryWithReauth', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
+  it('does not retry and emits unauthorized once when the refresh 401s', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    authToken.setAccessToken('stale');
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('', { status: 401 }))
+      .mockResolvedValueOnce(new Response('', { status: 401 }));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const { api, dispatch } = makeBaseQueryApi();
+    const listener = vi.fn();
+    window.addEventListener('unauthorized', listener);
+
+    const result = await baseQueryWithReauth({ url: '/about' }, api as never, {});
+    window.removeEventListener('unauthorized', listener);
+    errorSpy.mockRestore();
+
+    expect(result.error).toMatchObject({ status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(authToken.getAccessToken()).toBeNull();
+    expect(dispatch).toHaveBeenCalledWith({ type: 'auth/signedOut' });
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect((listener.mock.calls[0]?.[0] as CustomEvent).detail).toEqual({ hadSession: true });
+  });
+
   it('signs out when the refresh body parses to null', async () => {
     authToken.setAccessToken('stale');
     global.fetch = vi
@@ -390,6 +414,31 @@ describe('baseQueryWithReauth', () => {
     expect(authToken.getAccessToken()).toBeNull();
     expect(dispatch).toHaveBeenCalledWith({ type: 'auth/signedOut' });
     expect(listener).toHaveBeenCalledTimes(1);
+    expect((listener.mock.calls[0]?.[0] as CustomEvent).detail).toEqual({ hadSession: true });
+  });
+
+  it('emits hadSession=false for an anonymous refresh 401', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    authToken.clear();
+    global.fetch = vi
+      .fn()
+      .mockResolvedValue(new Response('', { status: 401 })) as unknown as typeof fetch;
+    const { api, dispatch } = makeBaseQueryApi();
+    const listener = vi.fn();
+    window.addEventListener('unauthorized', listener);
+
+    const result = await baseQueryWithReauth(
+      { url: '/auth/refresh', method: 'POST' },
+      api as never,
+      {}
+    );
+    window.removeEventListener('unauthorized', listener);
+    errorSpy.mockRestore();
+
+    expect(result.error).toMatchObject({ status: 401 });
+    expect(dispatch).toHaveBeenCalledWith({ type: 'auth/signedOut' });
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect((listener.mock.calls[0]?.[0] as CustomEvent).detail).toEqual({ hadSession: false });
   });
 
   it('dedupes concurrent refreshes into a single request', async () => {
@@ -898,5 +947,158 @@ describe('apiSlice E2 public content', () => {
       key: 'react',
       url: 'https://cdn.example/react.svg',
     });
+  });
+
+  it('updateSiteSettings PUTs the payload and refetches SiteSettings', async () => {
+    const updated = { resumeUrl: '/resume.pdf' };
+    const { fetchMock, requests, bodies } = captureFetch((request) =>
+      request.method === 'PUT' ? jsonResponse(updated) : jsonResponse({ resumeUrl: null })
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const store = makeStore();
+
+    const subscription = store.dispatch(apiSlice.endpoints.getSiteSettings.initiate());
+    await subscription;
+    const getCount = () =>
+      requests.filter(
+        (request) => request.method === 'GET' && new URL(request.url).pathname === '/site/settings'
+      ).length;
+    expect(getCount()).toBe(1);
+
+    await store
+      .dispatch(apiSlice.endpoints.updateSiteSettings.initiate({ resumeUrl: '/resume.pdf' }))
+      .unwrap();
+    await vi.waitFor(() => expect(getCount()).toBeGreaterThanOrEqual(2));
+
+    const putIndex = requests.findIndex((request) => request.method === 'PUT');
+    expect(new URL((requests[putIndex] as Request).url).pathname).toBe('/site/settings');
+    expect(JSON.parse(bodies[putIndex] as string)).toEqual({ resumeUrl: '/resume.pdf' });
+    subscription.unsubscribe();
+  });
+
+  it('contact, skill, job and technology mutations invalidate their public tags', async () => {
+    const counts: Record<string, number> = {};
+    const { fetchMock } = captureFetch((request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === 'GET' && path.startsWith('/public/')) {
+        counts[path] = (counts[path] ?? 0) + 1;
+        if (path === '/public/contact') {
+          return jsonResponse({ email: 'a@b.c', texts: {}, formTexts: {}, socialLinks: {} });
+        }
+        return jsonResponse([]);
+      }
+      if (request.method === 'DELETE') return new Response(null, { status: 204 });
+      if (path === '/contact') {
+        return jsonResponse({ email: 'a@b.c', texts: {}, formTexts: {}, socialLinks: {} });
+      }
+      if (path === '/skills') {
+        return jsonResponse({ category: 'frontend', categoryName: 'Frontend', technologies: [] });
+      }
+      if (path === '/jobs') return jsonResponse({ id: 'j1', company: 'Co' });
+      if (path === '/technologies') {
+        return jsonResponse({ key: 'react', url: 'https://cdn.example/react.svg' });
+      }
+      return jsonResponse({});
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const store = makeStore();
+
+    const contactSub = store.dispatch(apiSlice.endpoints.getContactContent.initiate());
+    const skillsSub = store.dispatch(apiSlice.endpoints.getSkills.initiate());
+    const jobsSub = store.dispatch(apiSlice.endpoints.getJobs.initiate());
+    const techSub = store.dispatch(apiSlice.endpoints.getTechnologies.initiate());
+    await Promise.all([contactSub, skillsSub, jobsSub, techSub]);
+    const initial = { ...counts };
+
+    await store
+      .dispatch(
+        apiSlice.endpoints.updateContactContent.initiate({
+          email: 'a@b.c',
+          texts: {},
+          formTexts: {},
+          socialLinks: {},
+        })
+      )
+      .unwrap();
+    await vi.waitFor(() =>
+      expect(counts['/public/contact']).toBeGreaterThan(initial['/public/contact'] as number)
+    );
+
+    await store
+      .dispatch(
+        apiSlice.endpoints.upsertSkillCategory.initiate({
+          category: 'frontend',
+          categoryName: 'Frontend',
+          technologies: [],
+        })
+      )
+      .unwrap();
+    await vi.waitFor(() =>
+      expect(counts['/public/skills']).toBeGreaterThan(initial['/public/skills'] as number)
+    );
+
+    await store
+      .dispatch(apiSlice.endpoints.createJob.initiate({ company: 'Co' } as never))
+      .unwrap();
+    await vi.waitFor(() =>
+      expect(counts['/public/jobs']).toBeGreaterThan(initial['/public/jobs'] as number)
+    );
+
+    await store
+      .dispatch(
+        apiSlice.endpoints.upsertTechnology.initiate({
+          key: 'react',
+          url: 'https://cdn.example/react.svg',
+        })
+      )
+      .unwrap();
+    await vi.waitFor(() =>
+      expect(counts['/public/technologies']).toBeGreaterThan(
+        initial['/public/technologies'] as number
+      )
+    );
+
+    contactSub.unsubscribe();
+    skillsSub.unsubscribe();
+    jobsSub.unsubscribe();
+    techSub.unsubscribe();
+  });
+
+  it('propagates 400/403/409 problem payloads with requestId and no session side effects', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const listener = vi.fn();
+    window.addEventListener('unauthorized', listener);
+
+    for (const status of [400, 403, 409]) {
+      const problem = { title: `Problem ${status}`, detail: 'Nope', status };
+      const { fetchMock } = captureFetch(
+        () =>
+          new Response(JSON.stringify(problem), {
+            status,
+            headers: { 'content-type': 'application/json', 'x-request-id': `req-${status}` },
+          })
+      );
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const store = makeStore();
+
+      await expect(
+        store
+          .dispatch(
+            apiSlice.endpoints.updateAboutContent.initiate({
+              fullName: 'Konstantine',
+              descriptions: [],
+              stats: {},
+              ctaLabel: null,
+              expectedUpdatedAt: '2026-10-28T10:00:00.000Z',
+            })
+          )
+          .unwrap()
+      ).rejects.toMatchObject({ status, data: problem, requestId: `req-${status}` });
+      expect(store.getState().auth.user).toBeNull();
+    }
+
+    window.removeEventListener('unauthorized', listener);
+    errorSpy.mockRestore();
+    expect(listener).not.toHaveBeenCalled();
   });
 });

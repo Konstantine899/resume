@@ -15,7 +15,7 @@
 // message and log `x-request-id`; success toasts, resets and exits.
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { apiSlice } from '@/shared/api';
+import { apiSlice, problemToastMessage } from '@/shared/api';
 import { mediaUrl, isMediaKey } from '@/shared/lib/media';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
@@ -194,7 +194,7 @@ export const TechnologyForm: React.FC<TechnologyFormProps> = ({
     } catch (error) {
       logSkillRequestFailure('technology save', error);
       setSaveError(skillProblemMessage(error, t('skillsSaveError')));
-      addToast({ message: t('skillsSaveError'), type: 'error' });
+      addToast({ message: problemToastMessage(error, t('skillsSaveError')), type: 'error' });
     }
   });
 

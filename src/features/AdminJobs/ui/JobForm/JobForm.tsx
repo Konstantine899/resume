@@ -30,7 +30,7 @@
 // no id/timestamps); a problem keeps the form values and surfaces at form
 // level along with an x-request-id log; ALL copy is i18n.
 
-import { apiSlice } from '@/shared/api';
+import { apiSlice, problemToastMessage } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
@@ -169,7 +169,7 @@ export const JobForm: React.FC<JobFormProps> = ({
     } catch (error) {
       logJobRequestFailure('job save', error);
       setSaveError(jobProblemMessage(error, t('adminJobSaveError')));
-      addToast({ message: t('adminJobSaveError'), type: 'error' });
+      addToast({ message: problemToastMessage(error, t('adminJobSaveError')), type: 'error' });
     }
   });
 

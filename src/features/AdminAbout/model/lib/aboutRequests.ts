@@ -13,7 +13,7 @@
 
 import type { AboutContent, LocalizedText } from '@/entities/AboutContent';
 import type { ProblemDetails, PublicAboutDto, UpdateAboutContentInput } from '@/shared/api';
-import { extractProblemDetails, getRequestId } from '@/shared/api';
+import { extractProblemDetails, formatProblemDetails, getRequestId } from '@/shared/api';
 import type { ZodError } from 'zod';
 
 const copyLocalized = (value: LocalizedText): LocalizedText => ({ en: value.en, ru: value.ru });
@@ -80,13 +80,8 @@ export const extractAboutVersion = (value: unknown): string | null => {
 };
 
 /** Human-readable RFC 7807 message using title/detail/status. */
-export const formatAboutProblem = (problem: ProblemDetails, fallback: string): string => {
-  const parts = [problem.title, problem.detail].filter(
-    (part): part is string => typeof part === 'string' && part.trim().length > 0
-  );
-  const base = parts.length > 0 ? parts.join(': ') : fallback;
-  return typeof problem.status === 'number' ? `${base} (${problem.status})` : base;
-};
+export const formatAboutProblem = (problem: ProblemDetails, fallback: string): string =>
+  formatProblemDetails(problem, fallback);
 
 /** Problem message straight from an RTK Query / fetch error. */
 export const aboutProblemMessage = (error: unknown, fallback: string): string =>

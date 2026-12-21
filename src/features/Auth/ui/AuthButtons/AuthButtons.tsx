@@ -1,10 +1,11 @@
 import { Button } from '@/shared/ui/Button';
 import React, { useContext, useState } from 'react';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { ReactReduxContext } from 'react-redux';
 
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { selectAuthUser, selectIsAdmin } from '../../model/selectors/selectors';
+import { setAuthModalOpen } from '../../model/slices/authSlice';
 
 import { AuthModal } from '../AuthModal/AuthModal';
 import { UserAvatarMenu } from '../UserAvatarMenu/UserAvatarMenu';
@@ -50,11 +51,14 @@ const AnonymousAuthButtons: React.FC = () => {
 
 const ConnectedAuthButtons: React.FC = () => {
   const { t } = useLanguage();
-  const [open, setOpen] = useState(false);
+  const dispatch = useDispatch();
   const [variant, setVariant] = useState<'login' | 'register'>('login');
 
   const user = useSelector(selectAuthUser);
   const isAdmin = useSelector(selectIsAdmin);
+  const modalOpen = useSelector(
+    (state: { auth?: { authModalOpen?: boolean } }) => state.auth?.authModalOpen === true
+  );
 
   if (!user) {
     return (
@@ -65,7 +69,7 @@ const ConnectedAuthButtons: React.FC = () => {
           size="sm"
           onClick={() => {
             setVariant('login');
-            setOpen(true);
+            dispatch(setAuthModalOpen(true));
           }}
         >
           {t('auth.loginOpen')}
@@ -76,15 +80,18 @@ const ConnectedAuthButtons: React.FC = () => {
           size="sm"
           onClick={() => {
             setVariant('register');
-            setOpen(true);
+            dispatch(setAuthModalOpen(true));
           }}
         >
           {t('auth.registerOpen')}
         </Button>
         <AuthModal
-          open={open}
+          open={modalOpen}
           variant={variant}
-          onClose={() => setOpen(false)}
+          onClose={() => {
+            setVariant('login');
+            dispatch(setAuthModalOpen(false));
+          }}
           onVariantChange={setVariant}
         />
       </>

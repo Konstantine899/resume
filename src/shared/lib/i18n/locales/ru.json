@@ -480,5 +480,10 @@
   "adminAboutStatsTable": "Таблица показателей",
   "adminAboutCtaEn": "Текст CTA (Английский)",
   "adminAboutCtaRu": "Текст CTA (Русский)",
-  "skillsSelectTechnology": "Выберите технологию"
+  "skillsSelectTechnology": "Выберите технологию",
+  "sessionExpired": "Сессия истекла. Войдите снова.",
+  "errors.validation": "Проверьте введённые данные.",
+  "errors.permissionDenied": "У вас нет прав на выполнение этого действия.",
+  "errors.conflict": "Данные были изменены в другом месте. Обновите и повторите попытку.",
+  "errors.unauthorized": "Требуется авторизация."
 }

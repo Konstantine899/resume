@@ -24,7 +24,7 @@
 
 import type { ContactContent, ContactSocialLink } from '@/entities/ContactContent';
 import { ContactContentSchema, SOCIAL_HREF_MAX, SOCIAL_NAME_MAX } from '@/entities/ContactContent';
-import { apiSlice } from '@/shared/api';
+import { apiSlice, problemToastMessage } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { isSafeHref } from '@/shared/lib/utils';
@@ -144,7 +144,7 @@ export const ContactSocialForm: React.FC<ContactSocialFormProps> = ({
     } catch (error) {
       logContactRequestFailure('social row save', error);
       setSaveError(contactProblemMessage(error, t('contactSaveError')));
-      addToast({ message: t('contactSaveError'), type: 'error' });
+      addToast({ message: problemToastMessage(error, t('contactSaveError')), type: 'error' });
     }
   };
 

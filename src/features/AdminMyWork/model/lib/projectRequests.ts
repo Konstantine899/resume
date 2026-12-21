@@ -9,7 +9,7 @@
 // - failures log the `x-request-id` for server-side correlation.
 
 import type { ProjectUpdateDto, ProblemDetails } from '@/shared/api';
-import { extractProblemDetails, getRequestId } from '@/shared/api';
+import { extractProblemDetails, formatProblemDetails, getRequestId } from '@/shared/api';
 
 /** Strip fields the update endpoint rejects / never accepts on write. */
 export const sanitizeProjectUpdateDto = (body: ProjectUpdateDto): ProjectUpdateDto => {
@@ -19,13 +19,8 @@ export const sanitizeProjectUpdateDto = (body: ProjectUpdateDto): ProjectUpdateD
 };
 
 /** Human-readable RFC 7807 message using detail/title/status. */
-export const formatProjectProblem = (problem: ProblemDetails, fallback: string): string => {
-  const parts = [problem.title, problem.detail].filter(
-    (part): part is string => typeof part === 'string' && part.trim().length > 0
-  );
-  const base = parts.length > 0 ? parts.join(': ') : fallback;
-  return typeof problem.status === 'number' ? `${base} (${problem.status})` : base;
-};
+export const formatProjectProblem = (problem: ProblemDetails, fallback: string): string =>
+  formatProblemDetails(problem, fallback);
 
 /** Problem message straight from an RTK Query / fetch error. */
 export const projectProblemMessage = (error: unknown, fallback: string): string =>

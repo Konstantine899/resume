@@ -20,7 +20,7 @@
 //   modal open, surfaces at form level and logs the x-request-id.
 // - The PAGE modal owns the title/aria-dialog-name (A12) — no h2 here.
 
-import { apiSlice, type JobUpdateDto } from '@/shared/api';
+import { apiSlice, problemToastMessage, type JobUpdateDto } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
@@ -172,7 +172,7 @@ export const FieldEditForm: React.FC<FieldEditFormProps> = ({
     } catch (error) {
       logJobRequestFailure(`job field update (${field})`, error);
       setSaveError(jobProblemMessage(error, t('adminJobSaveError')));
-      addToast({ message: t('adminJobSaveError'), type: 'error' });
+      addToast({ message: problemToastMessage(error, t('adminJobSaveError')), type: 'error' });
     }
   });
 

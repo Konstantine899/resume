@@ -46,9 +46,11 @@ vi.mock('@/app/providers', () => {
   };
 });
 
-vi.mock('react-redux', () => {
+vi.mock('react-redux', async () => {
+  const React = await import('react');
   const store = { getState: () => ({}) };
   return {
+    ReactReduxContext: React.createContext(null),
     useDispatch: () => h.dispatch,
     useSelector: () => h.user.current,
     useStore: () => store,

@@ -6,6 +6,7 @@ import { ZodError } from 'zod';
 
 import { AboutContentSchema, type AboutContent } from '@/entities/AboutContent';
 import type { ProblemDetails } from '@/shared/api';
+import { i18n } from '@/shared/lib/i18n';
 
 import {
   aboutContentViolation,
@@ -146,6 +147,21 @@ describe('RFC 7807 formatting', () => {
     const stale = { status: 409, data: { title: 'Conflict' } };
     expect(aboutSaveErrorMessage(stale, 'Fallback', 'Reload and retry')).toBe(
       'Conflict (409) — Reload and retry'
+    );
+  });
+
+  it('falls back to localized 400/403/409 status copy when the body is empty', () => {
+    expect(formatAboutProblem({ status: 400 }, 'Fallback')).toBe(
+      `${i18n.t('errors.validation')} (400)`
+    );
+    expect(formatAboutProblem({ status: 403 }, 'Fallback')).toBe(
+      `${i18n.t('errors.permissionDenied')} (403)`
+    );
+    expect(formatAboutProblem({ status: 409 }, 'Fallback')).toBe(
+      `${i18n.t('errors.conflict')} (409)`
+    );
+    expect(aboutProblemMessage({ status: 401, data: {} }, 'Fallback')).toBe(
+      `${i18n.t('errors.unauthorized')} (401)`
     );
   });
 });

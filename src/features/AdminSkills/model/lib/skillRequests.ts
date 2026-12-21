@@ -10,16 +10,11 @@
 // validation paths, so errors are surfaced at the form/modal level only.
 
 import type { ProblemDetails } from '@/shared/api';
-import { extractProblemDetails, getRequestId } from '@/shared/api/problem';
+import { extractProblemDetails, formatProblemDetails, getRequestId } from '@/shared/api';
 
 /** Human-readable RFC 7807 message using title/detail/status. */
-export const formatSkillProblem = (problem: ProblemDetails, fallback: string): string => {
-  const parts = [problem.title, problem.detail].filter(
-    (part): part is string => typeof part === 'string' && part.trim().length > 0
-  );
-  const base = parts.length > 0 ? parts.join(': ') : fallback;
-  return typeof problem.status === 'number' ? `${base} (${problem.status})` : base;
-};
+export const formatSkillProblem = (problem: ProblemDetails, fallback: string): string =>
+  formatProblemDetails(problem, fallback);
 
 /** Problem message straight from an RTK Query / fetch error. */
 export const skillProblemMessage = (error: unknown, fallback: string): string =>
