@@ -102,7 +102,7 @@ export const SkillsInner: React.FC<SkillsFeatureProps> = ({
               <EmptyState
                 title={t('skillsLoadError')}
                 action={
-                  <Button type="button" variant="outline" onClick={() => onRetry?.()}>
+                  <Button type="button" variant="primary" onClick={() => onRetry?.()}>
                     {t('skillsRetry')}
                   </Button>
                 }

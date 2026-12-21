@@ -98,7 +98,7 @@ export const About: React.FC<AboutFeatureProps> = ({
                   </Heading>
                 }
                 action={
-                  <Button type="button" variant="outline" onClick={() => onRetry?.()}>
+                  <Button type="button" variant="primary" onClick={() => onRetry?.()}>
                     {t('aboutRetry')}
                   </Button>
                 }
