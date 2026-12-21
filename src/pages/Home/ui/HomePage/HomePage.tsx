@@ -37,17 +37,23 @@ type ContactQueryState = { status?: string; error?: unknown };
 
 type ApiRootState = Parameters<ReturnType<typeof apiSlice.endpoints.getProjects.select>>[0];
 
-const selectAboutQuery = (state: unknown): AboutQueryState =>
-  apiSlice.endpoints.getPublicAbout.select()(state as ApiRootState) as AboutQueryState;
+// Endpoint selectors are created ONCE at module scope and passed to
+// `useSelector` as stable references: every `.select()` call builds a NEW
+// memoized selector instance, so calling it lazily inside a wrapper would
+// hand react-redux a fresh identity and re-trigger the dev warning
+// "Selector unknown returned a different result when called with the same
+// parameters" (the returned object is re-created on each store read).
+const selectAboutQuery: (state: ApiRootState) => AboutQueryState =
+  apiSlice.endpoints.getPublicAbout.select();
 
-const selectProjectsQuery = (state: unknown): ProjectsQueryState =>
-  apiSlice.endpoints.getProjects.select()(state as ApiRootState) as ProjectsQueryState;
+const selectProjectsQuery: (state: ApiRootState) => ProjectsQueryState =
+  apiSlice.endpoints.getProjects.select();
 
-const selectJobsQuery = (state: unknown): JobsQueryState =>
-  apiSlice.endpoints.getJobs.select()(state as ApiRootState) as JobsQueryState;
+const selectJobsQuery: (state: ApiRootState) => JobsQueryState =
+  apiSlice.endpoints.getJobs.select();
 
-const selectContactQuery = (state: unknown): ContactQueryState =>
-  apiSlice.endpoints.getContactContent.select()(state as ApiRootState) as ContactQueryState;
+const selectContactQuery: (state: ApiRootState) => ContactQueryState =
+  apiSlice.endpoints.getContactContent.select();
 
 const toAboutStatus = (status: string | undefined): AboutStatus | undefined =>
   status === 'uninitialized' ||
@@ -92,7 +98,7 @@ export const HomePage: React.FC = () => {
   // a Provider).
   const aboutContent = useSelector(selectAboutContent);
   // E2 §6: the getPublicAbout query state drives skeleton/hide rules.
-  const aboutQuery = useSelector((state: unknown) => selectAboutQuery(state));
+  const aboutQuery = useSelector(selectAboutQuery);
   const aboutStatus = toAboutStatus(aboutQuery.status);
   const loggedAboutErrorRef = useRef<{ error: unknown } | null>(null);
   useEffect(() => {
@@ -112,7 +118,7 @@ export const HomePage: React.FC = () => {
   // reads the read model, MyWork stays store-free and receives ALL projects.
   const allProjects = useSelector(selectAllProjects);
   // E2 §4.2: the endpoint query state drives loading/error/retry.
-  const projectsQuery = useSelector((state: unknown) => selectProjectsQuery(state));
+  const projectsQuery = useSelector(selectProjectsQuery);
   const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const handleProjectsRetry = useCallback(() => {
     void dispatch(
@@ -128,9 +134,9 @@ export const HomePage: React.FC = () => {
   const skillsContent = useSelector(selectSkillsData);
   // E2 §4.4: the getJobs endpoint query state drives skeleton/hide rules.
   const jobsContent = useSelector(selectSortedJobs);
-  const jobsQuery = useSelector((state: unknown) => selectJobsQuery(state));
+  const jobsQuery = useSelector(selectJobsQuery);
   // E2 §4.5: the getContactContent query state drives loading/error/retry.
-  const contactQuery = useSelector((state: unknown) => selectContactQuery(state));
+  const contactQuery = useSelector(selectContactQuery);
   const handleContactRetry = useCallback(() => {
     void dispatch(
       apiSlice.endpoints.getContactContent.initiate(undefined, {
