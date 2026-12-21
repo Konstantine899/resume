@@ -3,6 +3,8 @@ import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
 import { Paragraph } from '@/shared/ui/Paragraph';
 import { AnimatedSection } from '@/shared/ui/AnimatedSection';
+import { Button } from '@/shared/ui/Button';
+import { EmptyState } from '@/shared/ui/EmptyState';
 import { Section } from '@/shared/ui/Section';
 import { Container } from '@/shared/ui/Container';
 import { Heading } from '@/shared/ui/Heading';
@@ -24,6 +26,7 @@ export const SkillsInner: React.FC<SkillsFeatureProps> = ({
   'data-testid': testId = 'skills',
   content,
   status,
+  onRetry,
 }) => {
   const { t } = useLanguage();
   const { addToast } = useToast();
@@ -49,11 +52,10 @@ export const SkillsInner: React.FC<SkillsFeatureProps> = ({
 
   // E2 §6 states: first-load skeleton only when nothing is loaded yet; a
   // pending background refetch with loaded content keeps rendering it.
+  // Every section always renders: rejected shows an error placeholder with
+  // retry, settled empty shows the empty placeholder instead of hiding.
   const isFirstLoad = status === 'pending' && data.length === 0;
-  // A settled empty query is hidden entirely — including uninitialized.
-  const hideSection = status !== undefined && status !== 'pending' && data.length === 0;
-
-  if (hideSection) return null;
+  const isError = status === 'rejected' && data.length === 0;
 
   if (isFirstLoad) {
     return (
@@ -75,6 +77,36 @@ export const SkillsInner: React.FC<SkillsFeatureProps> = ({
                   <Skeleton key={index} variant="rounded" width="100%" height={280} />
                 ))}
               </CardGrid>
+            </div>
+          </Container>
+        </AnimatedSection>
+      </Section>
+    );
+  }
+
+  if (isError) {
+    return (
+      <Section
+        size="xl"
+        id="skills"
+        className={classNames(styles.skillsSection, className)}
+        aria-label={t('skillsAriaLabel')}
+        data-testid={testId}
+      >
+        <AnimatedSection animation="fadeUp">
+          <Container size="lg" padding="lg">
+            <Heading level={2} size="4xl" className={styles.title}>
+              {t('mySkills')}
+            </Heading>
+            <div data-testid="skills-error">
+              <EmptyState
+                title={t('skillsLoadError')}
+                action={
+                  <Button type="button" variant="outline" onClick={() => onRetry?.()}>
+                    {t('skillsRetry')}
+                  </Button>
+                }
+              />
             </div>
           </Container>
         </AnimatedSection>

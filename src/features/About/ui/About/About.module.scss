@@ -82,6 +82,13 @@
   }
 }
 
+// Compact placeholder stage for empty/error states — same width cap as `.stack`, but deliberately omits its responsive min-heights so an empty About block does not reserve the whole loaded-content stage
+.placeholder {
+  width: 100%;
+  max-width: $container-xl;
+  margin: 0 auto;
+}
+
 // Content panel (adapted from reference: absolute bg-white_A700 bottom-[0] common-column) — static card below 640px, absolute top-pinned full-width card from 640px up; content column starts at the top of the About block
 .panel {
   position: relative;
@@ -156,6 +163,12 @@
   @media (width >= 1280px) {
     font-size: 36px; // --text-4xl (Heading h3), reference 37px @1200
     line-height: 1.25; // reference 123.6%
+  }
+
+  // Placeholder headings are standalone: lift the panel's text-column cap and bottom margin (0,2,0 beats the responsive `.title` rules)
+  &.placeholderTitle {
+    max-width: none;
+    margin-bottom: 0;
   }
 }
 

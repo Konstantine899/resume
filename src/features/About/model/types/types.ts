@@ -34,10 +34,12 @@ export interface AboutFeatureProps {
    */
   content?: AboutContent | null;
   /**
-   * E2 §6 query lifecycle state: first-load skeleton and settled-empty hide
-   * rules. Omitted keeps the bare-render compatibility behavior.
+   * E2 §6 query lifecycle state: first-load skeleton, error placeholder and
+   * empty placeholder. Omitted keeps the bare-render compatibility behavior.
    */
   status?: AboutStatus;
+  /** Retry callback for the error placeholder (wired by HomePage). */
+  onRetry?: () => void;
   /**
    * Technology catalog for the stack badges (WU-3, Design C): HomePage reads
    * `selectAllTechnologies` and passes it down. Without the prop the badges

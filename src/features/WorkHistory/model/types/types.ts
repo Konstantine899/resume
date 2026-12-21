@@ -13,8 +13,13 @@ export interface WorkHistoryProps {
    * render the empty state, not the seed).
    */
   content?: Job[];
-  /** Query lifecycle state: first-load skeleton and empty-result hide rules. */
+  /**
+   * Query lifecycle state: first-load skeleton, error placeholder with retry
+   * and empty placeholder (the section always renders).
+   */
   status?: WorkHistoryStatus;
+  /** Retry callback for the error placeholder (wired by HomePage). */
+  onRetry?: () => void;
 
   'data-testid'?: string;
 }

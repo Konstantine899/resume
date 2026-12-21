@@ -56,7 +56,7 @@ const selectJobsQuery: (state: ApiRootState) => JobsQueryState =
 const selectContactQuery: (state: ApiRootState) => ContactQueryState =
   apiSlice.endpoints.getContactContent.select();
 
-// E2 §6: the getSkills query state drives the Skills skeleton/hide rules.
+// E2 §6: the getSkills query state drives Skills skeleton/error/empty states.
 const selectSkillsQuery: (state: ApiRootState) => SkillsQueryState =
   apiSlice.endpoints.getSkills.select();
 
@@ -110,7 +110,7 @@ export const HomePage: React.FC = () => {
   // props and keep their store-free fallback (bare tests render without
   // a Provider).
   const aboutContent = useSelector(selectAboutContent);
-  // E2 §6: the getPublicAbout query state drives skeleton/hide rules.
+  // E2 §6: the getPublicAbout query state drives skeleton/error/empty states.
   const aboutQuery = useSelector(selectAboutQuery);
   const aboutStatus = toAboutStatus(aboutQuery.status);
   const loggedAboutErrorRef = useRef<{ error: unknown } | null>(null);
@@ -141,16 +141,40 @@ export const HomePage: React.FC = () => {
       })
     );
   }, [dispatch]);
+  const handleAboutRetry = useCallback(() => {
+    void dispatch(
+      apiSlice.endpoints.getPublicAbout.initiate(undefined, {
+        forceRefetch: true,
+        subscriptionOptions: PUBLIC_QUERY_SUBSCRIPTION_OPTIONS,
+      })
+    );
+  }, [dispatch]);
   // Server-backed (E2 §4.3): pages reads the adminSkills slice populated by
   // `getSkills`; `Skills` falls back to the entity seed only when neither
   // `content` nor `status` is passed (bare/Storybook consumers). HomePage
   // always passes both, so the seed never reaches production.
   const skillsContent = useSelector(selectSkillsData);
-  // E2 §6: query state for the Skills skeleton/hide rules (no retry wiring).
+  // E2 §6: query state for the Skills skeleton/error/empty states.
   const skillsQuery = useSelector(selectSkillsQuery);
-  // E2 §4.4: the getJobs endpoint query state drives skeleton/hide rules.
+  const handleSkillsRetry = useCallback(() => {
+    void dispatch(
+      apiSlice.endpoints.getSkills.initiate(undefined, {
+        forceRefetch: true,
+        subscriptionOptions: PUBLIC_QUERY_SUBSCRIPTION_OPTIONS,
+      })
+    );
+  }, [dispatch]);
+  // E2 §4.4: the getJobs endpoint query state drives skeleton/error/empty states.
   const jobsContent = useSelector(selectSortedJobs);
   const jobsQuery = useSelector(selectJobsQuery);
+  const handleJobsRetry = useCallback(() => {
+    void dispatch(
+      apiSlice.endpoints.getJobs.initiate(undefined, {
+        forceRefetch: true,
+        subscriptionOptions: PUBLIC_QUERY_SUBSCRIPTION_OPTIONS,
+      })
+    );
+  }, [dispatch]);
   // E2 §4.5: the getContactContent query state drives loading/error/retry.
   const contactQuery = useSelector(selectContactQuery);
   const handleContactRetry = useCallback(() => {
@@ -192,15 +216,28 @@ export const HomePage: React.FC = () => {
             the same order (the standalone "home" anchor was dropped, so nav
             anchors and render order are one list, not two). */}
         <main id="main-content" className={styles.mainContent}>
-          <About content={aboutContent} status={aboutStatus} technologies={technologies} />
-          <Skills content={skillsContent} status={toSkillsStatus(skillsQuery.status)} />
+          <About
+            content={aboutContent}
+            status={aboutStatus}
+            technologies={technologies}
+            onRetry={handleAboutRetry}
+          />
+          <Skills
+            content={skillsContent}
+            status={toSkillsStatus(skillsQuery.status)}
+            onRetry={handleSkillsRetry}
+          />
           <MyWork
             content={allProjects}
             status={toMyWorkStatus(projectsQuery.status)}
             technologies={technologies}
             onRetry={handleProjectsRetry}
           />
-          <WorkHistory content={jobsContent} status={toWorkHistoryStatus(jobsQuery.status)} />
+          <WorkHistory
+            content={jobsContent}
+            status={toWorkHistoryStatus(jobsQuery.status)}
+            onRetry={handleJobsRetry}
+          />
           <Contact
             content={contactContent}
             status={toContactStatus(contactQuery.status)}
