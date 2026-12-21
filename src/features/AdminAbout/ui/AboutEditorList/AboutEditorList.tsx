@@ -784,9 +784,7 @@ const AboutEditorDocument: React.FC<AboutEditorDocumentProps> = ({
         technologiesCatalog.length === 0 ? (
           <EmptyState
             title={<Heading>{t('adminAboutCardTechnologies')}</Heading>}
-            description={
-              <Paragraph theme="muted">{t('adminAboutTechnologiesPlaceholder')}</Paragraph>
-            }
+            description={t('adminAboutTechnologiesPlaceholder')}
           />
         ) : (
           <>

@@ -15,7 +15,23 @@ beforeAll(() => {
       dispatchEvent: () => false,
     })) as typeof window.matchMedia;
   }
-  vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => ({}) }));
+  // Real `Response` (fetchBaseQuery needs clone/text/headers/status). The
+  // public collection endpoints are typed as arrays, so `{}` would make the
+  // read-model reducers throw on `.map`; answer them with `[]`.
+  const arrayEndpoints = [
+    '/public/projects',
+    '/public/skills',
+    '/public/jobs',
+    '/public/technologies',
+  ];
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const body = arrayEndpoints.some((path) => url.endsWith(path)) ? [] : {};
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  });
 });
 
 describe('App smoke', () => {

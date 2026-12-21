@@ -164,6 +164,8 @@ describe('Skills', () => {
       render(<Skills content={[]} />);
 
       expect(screen.getByText('skillsEmpty')).toBeInTheDocument();
+      // AA (empty-state paragraph keeps the tertiary theme).
+      expect(screen.getByText('skillsEmpty')).toHaveAttribute('data-theme', 'tertiary');
       // Explicit [] is a real empty result, not a seed fallback.
       expect(screen.queryByText('Frontend')).not.toBeInTheDocument();
     });
