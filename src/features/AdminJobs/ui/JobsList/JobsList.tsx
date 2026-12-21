@@ -20,7 +20,7 @@
 //   (useMemo sorts a copy).
 // - ALL copy is i18n (i18n-first); `period` renders as stored (A5).
 
-import { apiSlice } from '@/shared/api';
+import { apiSlice, problemToastMessage } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { useConfirmAction } from '@/shared/lib/hooks/useConfirmAction';
@@ -101,7 +101,7 @@ export const JobsList: React.FC<JobsListProps> = ({
       } catch (error) {
         logJobRequestFailure('job delete', error);
         setDeleteError(jobProblemMessage(error, t('adminJobDeleteError')));
-        addToast({ message: t('adminJobDeleteError'), type: 'error' });
+        addToast({ message: problemToastMessage(error, t('adminJobDeleteError')), type: 'error' });
         return false;
       }
     },

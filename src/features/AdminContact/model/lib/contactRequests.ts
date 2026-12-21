@@ -13,7 +13,7 @@
 import type { ContactContent, LocalizedText } from '@/entities/ContactContent';
 import { SOCIAL_NAME_MAX } from '@/entities/ContactContent';
 import type { ContactContentDto, ProblemDetails } from '@/shared/api';
-import { extractProblemDetails, getRequestId } from '@/shared/api';
+import { extractProblemDetails, formatProblemDetails, getRequestId } from '@/shared/api';
 import { isSafeHref } from '@/shared/lib/utils';
 import type { ZodError } from 'zod';
 
@@ -53,13 +53,8 @@ export const toContactContentDto = (content: ContactContent): ContactContentDto 
 };
 
 /** Human-readable RFC 7807 message using title/detail/status. */
-export const formatContactProblem = (problem: ProblemDetails, fallback: string): string => {
-  const parts = [problem.title, problem.detail].filter(
-    (part): part is string => typeof part === 'string' && part.trim().length > 0
-  );
-  const base = parts.length > 0 ? parts.join(': ') : fallback;
-  return typeof problem.status === 'number' ? `${base} (${problem.status})` : base;
-};
+export const formatContactProblem = (problem: ProblemDetails, fallback: string): string =>
+  formatProblemDetails(problem, fallback);
 
 /** Problem message straight from an RTK Query / fetch error. */
 export const contactProblemMessage = (error: unknown, fallback: string): string =>

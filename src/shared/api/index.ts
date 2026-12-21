@@ -10,7 +10,13 @@ export {
   PUBLIC_QUERY_SUBSCRIPTION_OPTIONS,
 } from './apiSlice';
 export * from './authToken';
-export { extractProblemDetails, getRequestId } from './problem';
+export {
+  extractProblemDetails,
+  formatProblemDetails,
+  getRequestId,
+  problemStatusI18nKey,
+  problemToastMessage,
+} from './problem';
 export type {
   AboutContentDto,
   ContactContentDto,
@@ -34,6 +40,8 @@ export type {
   SkillCategoryUpsertDto,
   TechnologyUpsertDto,
   UpdateAboutContentInput,
+  UserLanguage,
+  UserTheme,
   AuthCredentials,
   AuthTokenResponse,
   AuthUser,

@@ -22,7 +22,7 @@
 
 import { ContactContentSchema } from '@/entities/ContactContent';
 import type { ContactContent, LocalizedText } from '@/entities/ContactContent';
-import { apiSlice } from '@/shared/api';
+import { apiSlice, problemToastMessage } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { Button } from '@/shared/ui/Button';
@@ -158,7 +158,7 @@ export const ContactRowForm: React.FC<ContactRowFormProps> = ({
     } catch (error) {
       logContactRequestFailure(`${table} row save`, error);
       setSaveError(contactProblemMessage(error, t('contactSaveError')));
-      addToast({ message: t('contactSaveError'), type: 'error' });
+      addToast({ message: problemToastMessage(error, t('contactSaveError')), type: 'error' });
     }
   });
 

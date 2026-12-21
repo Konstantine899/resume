@@ -3,6 +3,7 @@
 
 import { ContactContentSchema, type ContactContent } from '@/entities/ContactContent';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { i18n } from '@/shared/lib/i18n';
 
 import {
   contactContentViolation,
@@ -117,6 +118,18 @@ describe('formatContactProblem', () => {
     expect(formatContactProblem({}, 'contactSaveError')).toBe('contactSaveError');
     expect(formatContactProblem({ title: '   ', status: 500 }, 'contactSaveError')).toBe(
       'contactSaveError (500)'
+    );
+  });
+
+  it('falls back to localized 400/403/409 status copy for empty bodies', () => {
+    expect(formatContactProblem({ status: 400 }, 'contactSaveError')).toBe(
+      `${i18n.t('errors.validation')} (400)`
+    );
+    expect(formatContactProblem({ status: 403 }, 'contactSaveError')).toBe(
+      `${i18n.t('errors.permissionDenied')} (403)`
+    );
+    expect(formatContactProblem({ status: 409 }, 'contactSaveError')).toBe(
+      `${i18n.t('errors.conflict')} (409)`
     );
   });
 });

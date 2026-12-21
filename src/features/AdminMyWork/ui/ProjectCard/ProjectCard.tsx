@@ -37,7 +37,7 @@ import { toSafeProjectLink } from '@/entities/Project';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
-import { apiSlice } from '@/shared/api';
+import { apiSlice, problemToastMessage } from '@/shared/api';
 import type { BadgeVariant } from '@/shared/ui/Badge';
 import { Badge } from '@/shared/ui/Badge';
 import { IconButton } from '@/shared/ui/Button';
@@ -150,7 +150,7 @@ export function ProjectCard({
       } catch (error) {
         logProjectRequestFailure('project row update', error);
         setActionError(projectProblemMessage(error, t('projectSaveError')));
-        addToast({ message: t('projectSaveError'), type: 'error' });
+        addToast({ message: problemToastMessage(error, t('projectSaveError')), type: 'error' });
       }
     })();
   };

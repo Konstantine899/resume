@@ -10,14 +10,13 @@ import './app/styles/globals/index.scss';
 import React, { useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
-import { apiSlice } from '@/shared/api/apiSlice';
-import { selectAuthUser } from '@/features/Auth/model/selectors/selectors';
-import { bootstrapSession } from '@/features/Auth';
+import { apiSlice } from '@/shared/api';
+import { bootstrapSession, selectAuthUser, SessionExpiryListener } from '@/features/Auth';
 import { ToastProvider } from './shared/lib/contexts/ToastContext';
 import { useTheme } from '@/shared/lib/contexts/ThemeContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import type { Theme } from '@/shared/lib/contexts/ThemeContext/model/types';
-import type { UserTheme, UserLanguage } from '@/shared/api/types';
+import type { UserTheme, UserLanguage } from '@/shared/api';
 import { storeReducers } from './storeReducers';
 
 /**
@@ -78,6 +77,7 @@ const App: React.FC = () => {
         <I18nProvider>
           <ThemeProvider>
             <AuthPreferenceSync />
+            <SessionExpiryListener />
             <AppRouter />
           </ThemeProvider>
         </I18nProvider>

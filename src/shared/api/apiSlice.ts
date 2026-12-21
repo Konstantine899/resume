@@ -55,6 +55,20 @@ const responseOf = (meta: unknown): Response | undefined => {
   return typeof Response !== 'undefined' && response instanceof Response ? response : undefined;
 };
 
+type AuthStateSlice = { auth?: { user?: unknown } };
+
+const hasActiveSession = (
+  api: Parameters<BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError>>[1]
+): boolean => {
+  const state = api.getState() as AuthStateSlice | undefined;
+  return Boolean(state?.auth?.user) || authToken.getAccessToken() !== null;
+};
+
+const emitUnauthorized = (hadSession: boolean): void => {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('unauthorized', { detail: { hadSession } }));
+};
+
 /**
  * `fetchBaseQuery` resolves an empty 204 body to `''` (or `undefined`); public
  * endpoints contractually return `null` for "nothing configured". Normalize
@@ -164,11 +178,10 @@ export const baseQueryWithReauth: BaseQueryFn<
   if (SKIPS_REAUTH(url)) {
     // Login/register/refresh failures never trigger another refresh.
     if (url.endsWith('/auth/refresh')) {
+      const hadSession = hasActiveSession(api);
       authToken.clearAccessToken();
       api.dispatch({ type: 'auth/signedOut' });
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new Event('unauthorized'));
-      }
+      emitUnauthorized(hadSession);
     }
     return result;
   }
@@ -178,11 +191,10 @@ export const baseQueryWithReauth: BaseQueryFn<
     return noContentBaseQuery(args, api, extraOptions);
   }
 
+  const hadSession = hasActiveSession(api);
   authToken.clearAccessToken();
   api.dispatch({ type: 'auth/signedOut' });
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new Event('unauthorized'));
-  }
+  emitUnauthorized(hadSession);
   return result;
 };
 

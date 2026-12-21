@@ -42,7 +42,7 @@ import React, { useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import type { SelectOption } from '@/shared/ui/Select';
 import type { Project } from '@/entities/Project';
-import { apiSlice } from '@/shared/api';
+import { apiSlice, problemToastMessage } from '@/shared/api';
 import { logProjectRequestFailure, projectProblemMessage } from '../../model/lib/projectRequests';
 import { selectAllProjects } from '../../model/selectors/selectors';
 import type { EditProjectField } from '../ProjectForm/lib/fieldSchemas';
@@ -102,7 +102,7 @@ export const MyWorkEditorList: React.FC<MyWorkEditorListProps> = ({
       } catch (error) {
         logProjectRequestFailure('project delete', error);
         setDeleteError(projectProblemMessage(error, t('projectSaveError')));
-        addToast({ message: t('projectSaveError'), type: 'error' });
+        addToast({ message: problemToastMessage(error, t('projectSaveError')), type: 'error' });
         return false;
       }
     },

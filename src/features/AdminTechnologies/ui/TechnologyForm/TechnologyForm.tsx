@@ -38,7 +38,7 @@
 // boolean, the Select speaks 'true'/'false' strings (kit A6 pattern).
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { apiSlice } from '@/shared/api';
+import { apiSlice, problemToastMessage } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { ensureRootWithinGesture, removeUploadedImage } from '@/shared/lib/imageDir';
 import { isMediaKey, mediaUrl } from '@/shared/lib/media';
@@ -188,7 +188,7 @@ export const TechnologyForm: React.FC<TechnologyFormProps> = ({
       await cleanupWrittenFile();
       logTechnologyRequestFailure('technology save', error);
       setSaveError(technologyProblemMessage(error, t('adminTechSaveError')));
-      addToast({ message: t('adminTechSaveError'), type: 'error' });
+      addToast({ message: problemToastMessage(error, t('adminTechSaveError')), type: 'error' });
     }
   });
 

@@ -31,7 +31,7 @@ import {
   toProjectUpdateDto,
 } from '@/entities/Project';
 import { selectAllTechnologies, selectTechnologyKeys } from '@/entities/Technology';
-import { apiSlice } from '@/shared/api';
+import { apiSlice, problemToastMessage } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { mediaUrl } from '@/shared/lib/media';
@@ -188,7 +188,7 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
     } catch (error) {
       logProjectRequestFailure('project save', error);
       setSaveError(projectProblemMessage(error, t('projectSaveError')));
-      addToast({ message: t('projectSaveError'), type: 'error' });
+      addToast({ message: problemToastMessage(error, t('projectSaveError')), type: 'error' });
     }
   });
 

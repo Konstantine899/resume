@@ -34,7 +34,7 @@
 //   guard fired (kit ModalProps.children is required).
 // - ALL copy is i18n (i18n-first).
 
-import { apiSlice } from '@/shared/api';
+import { apiSlice, problemToastMessage } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
@@ -165,7 +165,7 @@ export const TechnologiesList: React.FC<TechnologiesListProps> = ({
       // Failure keeps the modal OPEN for a retry (unified with the forms).
       logTechnologyRequestFailure('technology delete', error);
       setGuardError(technologyProblemMessage(error, t('adminTechDeleteError')));
-      addToast({ message: t('adminTechDeleteError'), type: 'error' });
+      addToast({ message: problemToastMessage(error, t('adminTechDeleteError')), type: 'error' });
       setDeleting(false);
     }
   };

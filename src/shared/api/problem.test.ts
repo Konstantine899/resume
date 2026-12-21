@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { extractProblemDetails, getRequestId } from './problem';
+import { i18n } from '@/shared/lib/i18n';
+import {
+  extractProblemDetails,
+  formatProblemDetails,
+  getRequestId,
+  problemStatusI18nKey,
+  problemToastMessage,
+} from './problem';
 
 describe('problem helpers', () => {
   it('reads x-request-id from a Response', () => {
@@ -50,5 +57,72 @@ describe('problem helpers', () => {
       title: 'network',
       status: undefined,
     });
+  });
+
+  it('maps known problem statuses to localized i18n keys', () => {
+    expect(problemStatusI18nKey(400)).toBe('errors.validation');
+    expect(problemStatusI18nKey(401)).toBe('errors.unauthorized');
+    expect(problemStatusI18nKey(403)).toBe('errors.permissionDenied');
+    expect(problemStatusI18nKey(409)).toBeUndefined();
+    expect(problemStatusI18nKey(undefined)).toBeUndefined();
+
+    for (const key of [
+      'errors.validation',
+      'errors.permissionDenied',
+      'errors.conflict',
+      'errors.unauthorized',
+      'sessionExpired',
+    ]) {
+      expect(i18n.t(key), key).not.toBe(key);
+    }
+  });
+
+  it('formats server problem copy first and falls back to localized status copy', () => {
+    expect(
+      formatProblemDetails(
+        { title: 'Bad request', detail: 'Invalid email', status: 400 },
+        'Fallback'
+      )
+    ).toBe('Bad request: Invalid email (400)');
+    expect(formatProblemDetails({ status: 400 }, 'Fallback')).toBe(
+      `${i18n.t('errors.validation')} (400)`
+    );
+    expect(formatProblemDetails({ status: 403 }, 'Fallback')).toBe(
+      `${i18n.t('errors.permissionDenied')} (403)`
+    );
+    expect(formatProblemDetails({ status: 409 }, 'Fallback')).toBe(
+      `${i18n.t('errors.conflict')} (409)`
+    );
+    expect(formatProblemDetails({ status: 401 }, 'Fallback')).toBe(
+      `${i18n.t('errors.unauthorized')} (401)`
+    );
+    expect(formatProblemDetails({}, 'Fallback')).toBe('Fallback');
+  });
+
+  it('preserves server problem copy for 400/401/403 and falls back to localized status copy without a numeric suffix', () => {
+    expect(
+      problemToastMessage(
+        { status: 400, data: { title: 'Bad request', detail: 'Invalid email', status: 400 } },
+        'Fallback'
+      )
+    ).toBe('Bad request: Invalid email');
+    expect(problemToastMessage({ status: 400, data: {} }, 'Fallback')).toBe(
+      i18n.t('errors.validation')
+    );
+    expect(
+      problemToastMessage({ status: 403, data: { title: 'Forbidden', status: 403 } }, 'Fallback')
+    ).toBe('Forbidden');
+    expect(problemToastMessage({ status: 403, data: {} }, 'Fallback')).toBe(
+      i18n.t('errors.permissionDenied')
+    );
+    expect(problemToastMessage({ status: 401, data: {} }, 'Fallback')).toBe(
+      i18n.t('errors.unauthorized')
+    );
+    expect(problemToastMessage({ status: 409, data: { title: 'Conflict' } }, 'Fallback')).toBe(
+      'Fallback'
+    );
+    expect(problemToastMessage({ status: 422, data: {} }, 'Fallback')).toBe('Fallback');
+    expect(problemToastMessage({ status: 500, data: {} }, 'Fallback')).toBe('Fallback');
+    expect(problemToastMessage(null, 'Fallback')).toBe('Fallback');
   });
 });

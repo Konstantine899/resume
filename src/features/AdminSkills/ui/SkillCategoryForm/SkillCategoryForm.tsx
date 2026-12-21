@@ -26,7 +26,7 @@ import {
   SKILL_CATEGORY_VALUES,
   toSkillCategoryUpsertDto,
 } from '@/entities/Skill';
-import { apiSlice } from '@/shared/api';
+import { apiSlice, problemToastMessage } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
@@ -137,7 +137,7 @@ export const SkillCategoryForm: React.FC<SkillCategoryFormProps> = ({
     } catch (error) {
       logSkillRequestFailure('category save', error);
       setSaveError(skillProblemMessage(error, t('skillsSaveError')));
-      addToast({ message: t('skillsSaveError'), type: 'error' });
+      addToast({ message: problemToastMessage(error, t('skillsSaveError')), type: 'error' });
     }
   });
 

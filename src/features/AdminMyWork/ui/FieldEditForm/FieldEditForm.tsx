@@ -42,7 +42,7 @@ import {
   type ProjectStatus,
 } from '@/entities/Project';
 import { selectAllTechnologies, selectTechnologyKeys } from '@/entities/Technology';
-import { apiSlice } from '@/shared/api';
+import { apiSlice, problemToastMessage } from '@/shared/api';
 import { uploadImage } from '@/shared/lib/imageUpload';
 import {
   logProjectRequestFailure,
@@ -120,7 +120,7 @@ export const FieldEditForm: React.FC<FieldEditFormProps> = ({
     } catch (error) {
       logProjectRequestFailure('project field update', error);
       setSaveError(projectProblemMessage(error, t('projectSaveError')));
-      addToast({ message: t('projectSaveError'), type: 'error' });
+      addToast({ message: problemToastMessage(error, t('projectSaveError')), type: 'error' });
     }
   });
 

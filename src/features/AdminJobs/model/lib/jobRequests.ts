@@ -12,7 +12,7 @@
 // validation paths, so errors are surfaced at the form/modal level only.
 
 import type { JobUpdateDto, ProblemDetails } from '@/shared/api';
-import { extractProblemDetails, getRequestId } from '@/shared/api';
+import { extractProblemDetails, formatProblemDetails, getRequestId } from '@/shared/api';
 
 /** Normalize write-only fields the update endpoint treats specially. */
 export const sanitizeJobUpdateDto = (body: JobUpdateDto): JobUpdateDto => {
@@ -24,13 +24,8 @@ export const sanitizeJobUpdateDto = (body: JobUpdateDto): JobUpdateDto => {
 };
 
 /** Human-readable RFC 7807 message using detail/title/status. */
-export const formatJobProblem = (problem: ProblemDetails, fallback: string): string => {
-  const parts = [problem.title, problem.detail].filter(
-    (part): part is string => typeof part === 'string' && part.trim().length > 0
-  );
-  const base = parts.length > 0 ? parts.join(': ') : fallback;
-  return typeof problem.status === 'number' ? `${base} (${problem.status})` : base;
-};
+export const formatJobProblem = (problem: ProblemDetails, fallback: string): string =>
+  formatProblemDetails(problem, fallback);
 
 /** Problem message straight from an RTK Query / fetch error. */
 export const jobProblemMessage = (error: unknown, fallback: string): string =>

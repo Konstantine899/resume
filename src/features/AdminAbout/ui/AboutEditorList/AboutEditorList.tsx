@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { AboutContentSchema, adaptAboutContent, type AboutContent } from '@/entities/AboutContent';
-import { apiSlice } from '@/shared/api';
+import { apiSlice, problemToastMessage } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { ensureRootWithinGesture } from '@/shared/lib/imageDir';
@@ -306,7 +306,7 @@ const AboutEditorDocument: React.FC<AboutEditorDocumentProps> = ({
         logAboutRequestFailure('about save', error);
         const message = aboutSaveErrorMessage(error, t('aboutSaveError'), t('aboutStaleError'));
         onError(message);
-        addToast({ message: t('aboutSaveError'), type: 'error' });
+        addToast({ message: problemToastMessage(error, t('aboutSaveError')), type: 'error' });
         return false;
       }
     },

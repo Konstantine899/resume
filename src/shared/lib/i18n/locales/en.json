@@ -480,5 +480,10 @@
   "adminAboutStatsTable": "Statistics table",
   "adminAboutCtaEn": "CTA text (English)",
   "adminAboutCtaRu": "CTA text (Russian)",
-  "skillsSelectTechnology": "Select a technology"
+  "skillsSelectTechnology": "Select a technology",
+  "sessionExpired": "Your session has expired. Please sign in again.",
+  "errors.validation": "Please check the entered data.",
+  "errors.permissionDenied": "You do not have permission to perform this action.",
+  "errors.conflict": "The data was changed elsewhere. Reload and try again.",
+  "errors.unauthorized": "Authentication is required."
 }

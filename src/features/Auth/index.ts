@@ -26,6 +26,7 @@ export {
 } from './model/services/sessionBootstrap';
 export { RequireAuth, RequireAdmin } from './model/services/requireAuth';
 export { default as AuthButtons } from './ui/AuthButtons/AuthButtons';
+export { SessionExpiryListener } from './ui/SessionExpiryListener/SessionExpiryListener';
 export { AuthModal } from './ui/AuthModal/AuthModal';
 export { LoginForm } from './ui/LoginForm/LoginForm';
 export { RegisterForm } from './ui/RegisterForm/RegisterForm';
