@@ -4,8 +4,10 @@ import { Job, JOBS, sortJobsByDate, toSafeCompanyUrl } from '@/entities/Job';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
 import { AnimatedSection } from '@/shared/ui/AnimatedSection';
+import { Button } from '@/shared/ui/Button';
 import { WorkHistoryCard } from '@/shared/ui/Card';
 import { Container } from '@/shared/ui/Container';
+import { EmptyState } from '@/shared/ui/EmptyState';
 import { Heading } from '@/shared/ui/Heading';
 import { Paragraph } from '@/shared/ui/Paragraph';
 import { Section } from '@/shared/ui/Section';
@@ -25,13 +27,16 @@ import styles from './WorkHistory.module.scss';
  * query status through props. A bare render (neither content nor status)
  * falls back to the seed via nullish `??`; an explicit [] reaches the empty
  * state, never the seed. First load only (`pending` + no data) shows skeleton
- * rows; a rejected/fulfilled/uninitialized empty result hides the section;
- * loaded data keeps rendering even during a background refetch or rejection.
+ * rows; rejected without data shows an error placeholder with retry;
+ * fulfilled/uninitialized without data shows the empty placeholder; the
+ * section always renders. Loaded data keeps rendering even during a background
+ * refetch or rejection.
  */
 const WorkHistoryInner: React.FC<WorkHistoryProps> = ({
   className = '',
   content,
   status,
+  onRetry,
   'data-testid': testId = 'work-history',
 }) => {
   const { t, language } = useLanguage();
@@ -41,12 +46,9 @@ const WorkHistoryInner: React.FC<WorkHistoryProps> = ({
   const jobs = usesSeed ? sortJobsByDate(JOBS) : (content ?? []);
 
   const isFirstLoad = status === 'pending' && jobs.length === 0;
-  // A settled empty query is hidden entirely — including uninitialized.
-  // An explicit [] without status (bare content prop) still shows empty state.
-  const hideSection =
-    !usesSeed && jobs.length === 0 && status !== undefined && status !== 'pending';
-
-  if (hideSection) return null;
+  // A rejected query without data shows an error placeholder with retry; an
+  // explicit [] without status (bare content prop) still shows empty state.
+  const isError = status === 'rejected' && jobs.length === 0;
 
   // Get description based on current language
   const getDescription = (job: Job): string[] => {
@@ -82,6 +84,17 @@ const WorkHistoryInner: React.FC<WorkHistoryProps> = ({
               {[0, 1, 2].map((index) => (
                 <Skeleton key={index} variant="rounded" width="100%" height={140} />
               ))}
+            </div>
+          ) : isError ? (
+            <div data-testid="work-history-error">
+              <EmptyState
+                title={t('workHistoryLoadError')}
+                action={
+                  <Button type="button" variant="outline" onClick={() => onRetry?.()}>
+                    {t('workHistoryRetry')}
+                  </Button>
+                }
+              />
             </div>
           ) : jobs.length === 0 ? (
             // Empty state (WU-4, i18n R-7: no hardcoded copy)

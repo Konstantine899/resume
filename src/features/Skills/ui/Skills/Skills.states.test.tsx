@@ -5,14 +5,14 @@
 // The server-backed vitrina receives nullable content + query status:
 // - first-load pending (nothing loaded) → skeleton section, no cards/code;
 // - pending refetch with loaded content → keeps the content, no skeleton;
-// - rejected without content → section hidden (no retry, no logging);
+// - rejected without content → visible error placeholder + retry;
 // - rejected with loaded content → keeps the content, no skeleton;
-// - fulfilled/uninitialized without content → hidden;
+// - fulfilled/uninitialized without content → visible empty placeholder;
 // - a defined status never falls back to the SKILLS_DATA seed;
 // - bare renders without status keep the legacy nullable-content behavior.
 
 import type { SkillCategoryData } from '@/entities/Skill';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Skills } from './Skills';
 
@@ -79,43 +79,61 @@ describe('Skills: first-load skeleton (E2 §6)', () => {
 });
 
 describe('Skills: settled empty states (E2 §6)', () => {
-  it.each(['fulfilled', 'rejected', 'uninitialized'] as const)(
-    'hides the section when %s without loaded content',
+  it.each(['fulfilled', 'uninitialized'] as const)(
+    'renders the empty placeholder when %s without loaded content',
     (status) => {
-      const { container } = render(<Skills content={null} status={status} />);
+      render(<Skills content={null} status={status} />);
 
-      expect(container).toBeEmptyDOMElement();
-      expect(document.getElementById('skills')).not.toBeInTheDocument();
+      expect(document.getElementById('skills')).toBeInTheDocument();
+      expect(screen.getByText('skillsEmpty')).toBeInTheDocument();
       expect(screen.queryByTestId('skills-skeleton')).not.toBeInTheDocument();
-      expect(screen.queryByText('skillsEmpty')).not.toBeInTheDocument();
+      expect(screen.queryByText('skillsLoadError')).not.toBeInTheDocument();
+      expect(screen.getByRole('region', { name: 'skillsAriaLabel' })).toBeInTheDocument();
     }
   );
 
-  it('hides the section when rejected with an explicit empty collection', () => {
-    const { container } = render(<Skills content={[]} status="rejected" />);
+  it('renders the error placeholder and retry when rejected without loaded content', () => {
+    const onRetry = vi.fn();
+    render(<Skills content={null} status="rejected" onRetry={onRetry} />);
 
-    expect(container).toBeEmptyDOMElement();
-    expect(document.getElementById('skills')).not.toBeInTheDocument();
+    expect(document.getElementById('skills')).toBeInTheDocument();
+    expect(screen.getByText('skillsLoadError')).toBeInTheDocument();
+    expect(screen.queryByTestId('skills-skeleton')).not.toBeInTheDocument();
+    expect(screen.queryByText('skillsEmpty')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'skillsRetry' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it('hides the section when fulfilled with an explicit empty collection', () => {
-    const { container } = render(<Skills content={[]} status="fulfilled" />);
+  it('renders the error placeholder for rejected with an explicit empty collection', () => {
+    const onRetry = vi.fn();
+    render(<Skills content={[]} status="rejected" onRetry={onRetry} />);
 
-    expect(container).toBeEmptyDOMElement();
-    expect(document.getElementById('skills')).not.toBeInTheDocument();
+    expect(document.getElementById('skills')).toBeInTheDocument();
+    expect(screen.getByText('skillsLoadError')).toBeInTheDocument();
+    expect(screen.queryByText('skillsEmpty')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'skillsRetry' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  it('hides the section when uninitialized with an explicit empty collection', () => {
-    const { container } = render(<Skills content={[]} status="uninitialized" />);
+  it.each(['fulfilled', 'uninitialized'] as const)(
+    'renders the empty placeholder with an explicit empty collection (%s)',
+    (status) => {
+      render(<Skills content={[]} status={status} />);
 
-    expect(container).toBeEmptyDOMElement();
-    expect(document.getElementById('skills')).not.toBeInTheDocument();
-  });
+      expect(document.getElementById('skills')).toBeInTheDocument();
+      expect(screen.getByText('skillsEmpty')).toBeInTheDocument();
+      expect(screen.queryByText('skillsLoadError')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('skills-skeleton')).not.toBeInTheDocument();
+    }
+  );
 
-  it('retains loaded content on a rejected refetch — no skeleton or hide', () => {
+  it('retains loaded content on a rejected refetch — no skeleton or error', () => {
     render(<Skills content={CONTENT} status="rejected" />);
 
     expect(screen.queryByTestId('skills-skeleton')).not.toBeInTheDocument();
+    expect(screen.queryByText('skillsLoadError')).not.toBeInTheDocument();
     expect(screen.getByText('State Frontend')).toBeInTheDocument();
     expect(screen.getByTestId('code-block')).toBeInTheDocument();
   });
@@ -137,15 +155,25 @@ describe('Skills: a defined status never uses the seed (E2 §6)', () => {
     expect(screen.queryByText('Frontend')).not.toBeInTheDocument();
   });
 
-  it.each(['fulfilled', 'rejected', 'uninitialized'] as const)(
-    'settles to hidden with omitted content when status is %s',
+  it.each(['fulfilled', 'uninitialized'] as const)(
+    'settles to the empty placeholder with omitted content when status is %s',
     (status) => {
-      const { container } = render(<Skills status={status} />);
+      render(<Skills status={status} />);
 
-      expect(container).toBeEmptyDOMElement();
+      expect(document.getElementById('skills')).toBeInTheDocument();
+      expect(screen.getByText('skillsEmpty')).toBeInTheDocument();
       expect(screen.queryByText('Frontend')).not.toBeInTheDocument();
     }
   );
+
+  it('settles to the error placeholder with omitted content when status is rejected', () => {
+    render(<Skills status="rejected" />);
+
+    expect(document.getElementById('skills')).toBeInTheDocument();
+    expect(screen.getByText('skillsLoadError')).toBeInTheDocument();
+    expect(screen.queryByText('skillsEmpty')).not.toBeInTheDocument();
+    expect(screen.queryByText('Frontend')).not.toBeInTheDocument();
+  });
 });
 
 describe('Skills: bare renders without status (E2 §6 compatibility)', () => {

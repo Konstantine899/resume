@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { JOBS, type Job } from '@/entities/Job';
 import { WorkHistory } from './WorkHistory';
@@ -160,8 +160,9 @@ describe('WorkHistory: content prop, empty state, memo (WU-4)', () => {
   });
 });
 
-// E2 §4.4 (Design C): query lifecycle status drives first-load skeleton and
-// the settled-empty hide rule; data already loaded keeps rendering.
+// E2 §4.4 (Design C): query lifecycle status drives first-load skeleton,
+// error placeholder with retry and empty placeholder; the section always
+// renders and data already loaded keeps rendering.
 describe('WorkHistory: getJobs query status (E2 §4.4)', () => {
   it('shows the skeleton on first load (pending + no data)', () => {
     render(<WorkHistory content={[]} status="pending" />);
@@ -186,15 +187,32 @@ describe('WorkHistory: getJobs query status (E2 §4.4)', () => {
     }
   );
 
-  it.each(['fulfilled', 'uninitialized', 'rejected'] as const)(
-    'hides the section for a settled empty result (status=%s)',
+  it.each(['fulfilled', 'uninitialized'] as const)(
+    'renders the empty placeholder for a settled empty result (status=%s)',
     (status) => {
       render(<WorkHistory content={[]} status={status} />);
 
-      expect(screen.queryByTestId('work-history')).not.toBeInTheDocument();
-      expect(screen.queryByText('workHistoryEmpty')).not.toBeInTheDocument();
+      expect(document.getElementById('experience')).toBeInTheDocument();
+      expect(screen.getByTestId('work-history')).toBeInTheDocument();
+      expect(screen.getByText('workHistoryEmpty')).toBeInTheDocument();
+      expect(screen.queryByTestId('work-history-skeleton')).not.toBeInTheDocument();
+      expect(screen.queryByText('workHistoryLoadError')).not.toBeInTheDocument();
     }
   );
+
+  it('renders the error placeholder and retry for a rejected empty result', () => {
+    const onRetry = vi.fn();
+    render(<WorkHistory content={[]} status="rejected" onRetry={onRetry} />);
+
+    expect(document.getElementById('experience')).toBeInTheDocument();
+    expect(screen.getByTestId('work-history')).toBeInTheDocument();
+    expect(screen.getByText('workHistoryLoadError')).toBeInTheDocument();
+    expect(screen.queryByText('workHistoryEmpty')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('work-history-skeleton')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'workHistoryRetry' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
 });
 
 // E2 §4.4: only http(s), mailto and tel links may become hrefs; unsafe URL

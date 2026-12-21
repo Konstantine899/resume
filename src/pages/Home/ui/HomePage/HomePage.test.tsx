@@ -47,6 +47,8 @@ const apiMocks = vi.hoisted(() => ({
   // Return a thunk so HomePage's `dispatch(initiate(...))` is a no-op
   // without touching the network.
   initiate: vi.fn(() => () => undefined),
+  aboutInitiate: vi.fn(() => () => undefined),
+  skillsInitiate: vi.fn(() => () => undefined),
   jobsInitiate: vi.fn(() => () => undefined),
   contactInitiate: vi.fn(() => () => undefined),
   aboutQueryState: { status: 'uninitialized' as string | undefined, error: undefined as unknown },
@@ -72,6 +74,7 @@ vi.mock('@/shared/api', async (importOriginal) => {
         getPublicAbout: {
           ...getPublicAbout,
           select: () => () => apiMocks.aboutQueryState,
+          initiate: apiMocks.aboutInitiate as unknown as typeof getPublicAbout.initiate,
         },
         getProjects: {
           ...getProjects,
@@ -91,6 +94,7 @@ vi.mock('@/shared/api', async (importOriginal) => {
         getSkills: {
           ...getSkills,
           select: () => () => apiMocks.skillsQueryState,
+          initiate: apiMocks.skillsInitiate as unknown as typeof getSkills.initiate,
         },
       },
     },
@@ -407,9 +411,25 @@ describe('HomePage: About query states and error logging (E2 §6)', () => {
       const calls = vi.mocked(About).mock.calls;
       const props = calls[calls.length - 1]?.[0];
       expect(props?.status).toBe(status);
-      expect(props).not.toHaveProperty('onRetry');
+      expect(typeof props?.onRetry).toBe('function');
     }
   );
+
+  it('retry initiates getPublicAbout with forceRefetch and public subscription options', () => {
+    vi.mocked(About).mockClear();
+    apiMocks.aboutInitiate.mockClear();
+
+    renderHome(<HomePage />, { aboutStatus: 'rejected' });
+
+    const calls = vi.mocked(About).mock.calls;
+    const props = calls[calls.length - 1]?.[0];
+    props?.onRetry?.();
+
+    expect(apiMocks.aboutInitiate).toHaveBeenCalledWith(undefined, {
+      forceRefetch: true,
+      subscriptionOptions: PUBLIC_QUERY_SUBSCRIPTION_OPTIONS,
+    });
+  });
 
   it('logs once when rejected without content and does not repeat on re-render', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -718,7 +738,7 @@ describe('HomePage: Skills content wiring (E2 §4.3)', () => {
 });
 
 // E2 §6: HomePage maps the getSkills query status into the Skills status prop
-// (skeleton/hide rules live in the vitrina). Skills has no retry — no onRetry.
+// and wires retry (skeleton/error/empty states live in the vitrina).
 describe('HomePage: Skills query states (E2 §6)', () => {
   afterEach(() => {
     vi.clearAllMocks();
@@ -734,9 +754,25 @@ describe('HomePage: Skills query states (E2 §6)', () => {
       const calls = vi.mocked(Skills).mock.calls;
       const props = calls[calls.length - 1]?.[0];
       expect(props?.status).toBe(status);
-      expect(props).not.toHaveProperty('onRetry');
+      expect(typeof props?.onRetry).toBe('function');
     }
   );
+
+  it('retry initiates getSkills with forceRefetch and public subscription options', () => {
+    vi.mocked(Skills).mockClear();
+    apiMocks.skillsInitiate.mockClear();
+
+    renderHome(<HomePage />, { skillsStatus: 'rejected' });
+
+    const calls = vi.mocked(Skills).mock.calls;
+    const props = calls[calls.length - 1]?.[0];
+    props?.onRetry?.();
+
+    expect(apiMocks.skillsInitiate).toHaveBeenCalledWith(undefined, {
+      forceRefetch: true,
+      subscriptionOptions: PUBLIC_QUERY_SUBSCRIPTION_OPTIONS,
+    });
+  });
 });
 
 // WU-1 (plan_workhistory_crud §8): recruiter-audit order — About → Skills →
@@ -805,7 +841,7 @@ describe('HomePage: WorkHistory getJobs wiring (E2 §4.4)', () => {
     const props = calls[calls.length - 1]?.[0];
     expect(props?.content?.map((job) => job.id)).toEqual(['newer', 'middle', 'older']);
     expect(props?.status).toBe('fulfilled');
-    expect(props).not.toHaveProperty('onRetry');
+    expect(typeof props?.onRetry).toBe('function');
   });
 
   it.each(['uninitialized', 'pending', 'fulfilled', 'rejected'] as const)(
@@ -818,9 +854,25 @@ describe('HomePage: WorkHistory getJobs wiring (E2 §4.4)', () => {
       const calls = vi.mocked(WorkHistory).mock.calls;
       const props = calls[calls.length - 1]?.[0];
       expect(props?.status).toBe(status);
-      expect(props).not.toHaveProperty('onRetry');
+      expect(typeof props?.onRetry).toBe('function');
     }
   );
+
+  it('retry initiates getJobs with forceRefetch and public subscription options', () => {
+    vi.mocked(WorkHistory).mockClear();
+    apiMocks.jobsInitiate.mockClear();
+
+    renderHome(<HomePage />, { jobsStatus: 'rejected' });
+
+    const calls = vi.mocked(WorkHistory).mock.calls;
+    const props = calls[calls.length - 1]?.[0];
+    props?.onRetry?.();
+
+    expect(apiMocks.jobsInitiate).toHaveBeenCalledWith(undefined, {
+      forceRefetch: true,
+      subscriptionOptions: PUBLIC_QUERY_SUBSCRIPTION_OPTIONS,
+    });
+  });
 
   it('passes an empty collection through as [] (empty state, NOT seed)', () => {
     vi.mocked(WorkHistory).mockClear();

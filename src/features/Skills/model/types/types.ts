@@ -21,14 +21,17 @@ export interface SkillsFeatureProps {
    * пустое состояние, явный `null` — тоже seed (`content ?? SKILLS_DATA`).
    *
    * С `status` (E2 §6): seed не используется никогда — `content ?? []`,
-   * отсутствие данных решает статус (skeleton / скрытие секции).
+   * отсутствие данных решает статус (skeleton / error+retry / empty).
    * react-redux в `features/Skills` ЗАПРЕЩЁН (R-5 hook-free).
    */
   content?: SkillCategoryData[] | null;
   /**
-   * E2 §6 query lifecycle state: first-load skeleton (`pending` без данных) и
-   * скрытие settled-пустой секции (`fulfilled`/`rejected`/`uninitialized`
-   * без данных). Опущенный `status` сохраняет legacy-поведение выше.
+   * E2 §6 query lifecycle state: first-load skeleton (`pending` без данных),
+   * error+retry (`rejected` без данных) и empty-плейсхолдер
+   * (`fulfilled`/`uninitialized` без данных). Опущенный `status` сохраняет
+   * legacy-поведение выше.
    */
   status?: SkillsStatus;
+  /** Retry callback for the error placeholder (wired by HomePage). */
+  onRetry?: () => void;
 }

@@ -3,6 +3,8 @@ import { classNames } from '@/shared/lib/utils/classNames';
 import { AnimatedSection } from '@/shared/ui/AnimatedSection';
 import { Avatar } from '@/shared/ui/Avatar';
 import { Badge } from '@/shared/ui/Badge';
+import { Button } from '@/shared/ui/Button';
+import { EmptyState } from '@/shared/ui/EmptyState';
 import { Heading } from '@/shared/ui/Heading';
 import { Link } from '@/shared/ui/Link';
 import { Paragraph } from '@/shared/ui/Paragraph';
@@ -29,17 +31,18 @@ export const About: React.FC<AboutFeatureProps> = ({
   content,
   status,
   technologies,
+  onRetry,
 }) => {
   const { t, language } = useLanguage();
 
   // E2 §6 states: first-load skeleton only when nothing is loaded yet; a
   // background refetch or rejected refetch with loaded content keeps it.
   // Without `status` (bare renders) the legacy nullable-content behavior stays.
+  // Every section always renders: settled empty/error show placeholders
+  // instead of hiding the section.
   const isFirstLoad = status === 'pending' && content == null;
-  // A settled empty query is hidden entirely — including uninitialized.
-  const hideSection = status !== undefined && status !== 'pending' && content == null;
-
-  if (hideSection) return null;
+  const isError = status === 'rejected' && content == null;
+  const isEmpty = status !== undefined && content == null;
 
   // E2 §4.6: `undefined` and `[]` both render no stack badges — no
   // PROFILE_STACK or seed fallback in production.
@@ -65,6 +68,71 @@ export const About: React.FC<AboutFeatureProps> = ({
               {[0, 1, 2].map((index) => (
                 <Skeleton key={index} variant="text" width="100%" />
               ))}
+            </div>
+          </div>
+        </AnimatedSection>
+      </Section>
+    );
+  }
+
+  if (isError) {
+    return (
+      <Section
+        size="md"
+        id="about"
+        className={classNames(styles.aboutSection, className)}
+        data-testid={testId}
+      >
+        <AnimatedSection delay={200}>
+          <div className={styles.placeholder}>
+            <div data-testid="about-error">
+              <EmptyState
+                compact
+                title={
+                  <Heading
+                    level={1}
+                    size="4xl"
+                    className={classNames(styles.title, styles.placeholderTitle)}
+                  >
+                    {t('aboutLoadError')}
+                  </Heading>
+                }
+                action={
+                  <Button type="button" variant="primary" onClick={() => onRetry?.()}>
+                    {t('aboutRetry')}
+                  </Button>
+                }
+              />
+            </div>
+          </div>
+        </AnimatedSection>
+      </Section>
+    );
+  }
+
+  if (isEmpty) {
+    return (
+      <Section
+        size="md"
+        id="about"
+        className={classNames(styles.aboutSection, className)}
+        data-testid={testId}
+      >
+        <AnimatedSection delay={200}>
+          <div className={styles.placeholder}>
+            <div data-testid="about-empty">
+              <EmptyState
+                compact
+                title={
+                  <Heading
+                    level={1}
+                    size="4xl"
+                    className={classNames(styles.title, styles.placeholderTitle)}
+                  >
+                    {t('aboutEmpty')}
+                  </Heading>
+                }
+              />
             </div>
           </div>
         </AnimatedSection>
