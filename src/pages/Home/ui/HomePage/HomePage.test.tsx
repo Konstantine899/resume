@@ -53,6 +53,7 @@ const apiMocks = vi.hoisted(() => ({
   projectsQueryState: { status: 'uninitialized' as string | undefined },
   jobsQueryState: { status: 'uninitialized' as string | undefined },
   contactQueryState: { status: 'uninitialized' as string | undefined },
+  skillsQueryState: { status: 'uninitialized' as string | undefined },
 }));
 
 vi.mock('@/shared/api', async (importOriginal) => {
@@ -61,6 +62,7 @@ vi.mock('@/shared/api', async (importOriginal) => {
   const getJobs = actual.apiSlice.endpoints.getJobs;
   const getContactContent = actual.apiSlice.endpoints.getContactContent;
   const getPublicAbout = actual.apiSlice.endpoints.getPublicAbout;
+  const getSkills = actual.apiSlice.endpoints.getSkills;
   return {
     ...actual,
     apiSlice: {
@@ -85,6 +87,10 @@ vi.mock('@/shared/api', async (importOriginal) => {
           ...getContactContent,
           select: () => () => apiMocks.contactQueryState,
           initiate: apiMocks.contactInitiate as unknown as typeof getContactContent.initiate,
+        },
+        getSkills: {
+          ...getSkills,
+          select: () => () => apiMocks.skillsQueryState,
         },
       },
     },
@@ -230,27 +236,6 @@ const seedContact = (store: HomeStore, contact: ContactContentDto | null) => {
   });
 };
 
-const seedSkillsRejected = (store: HomeStore) => {
-  store.dispatch({
-    type: 'api/executeQuery/rejected',
-    error: { message: 'network error' },
-    meta: {
-      arg: {
-        endpointName: 'getSkills',
-        originalArgs: undefined,
-        queryCacheKey: 'getSkills(undefined)',
-        type: 'query',
-      },
-      requestId: 'home-page-skills-rejected',
-      requestStatus: 'rejected',
-      rejectedWithValue: false,
-      requestState: 'complete',
-      aborted: false,
-      condition: false,
-    },
-  });
-};
-
 // HomePage reads the redux store (About/Contact/Projects/Skills/Jobs/
 // Technologies) — every render needs a real store with the root reducers.
 const renderHome = (
@@ -262,7 +247,7 @@ const renderHome = (
     jobsStatus?: string;
     technologies?: PublicTechnologyDto[];
     skills?: PublicSkillCategoryDto[];
-    skillsRejected?: boolean;
+    skillsStatus?: string;
     about?: PublicAboutDto | null;
     aboutStatus?: string;
     aboutError?: unknown;
@@ -275,7 +260,6 @@ const renderHome = (
   if (options.jobs) seedJobs(store, options.jobs);
   if (options.technologies) seedTechnologies(store, options.technologies);
   if (options.skills) seedSkills(store, options.skills);
-  if (options.skillsRejected) seedSkillsRejected(store);
   if (options.about !== undefined) seedAbout(store, options.about);
   if (options.contact !== undefined) seedContact(store, options.contact);
   apiMocks.projectsQueryState.status = options.status ?? 'uninitialized';
@@ -283,6 +267,7 @@ const renderHome = (
   apiMocks.contactQueryState.status = options.contactStatus ?? 'uninitialized';
   apiMocks.aboutQueryState.status = options.aboutStatus ?? 'uninitialized';
   apiMocks.aboutQueryState.error = options.aboutError;
+  apiMocks.skillsQueryState.status = options.skillsStatus ?? 'uninitialized';
   const result = render(<Provider store={store}>{ui}</Provider>);
   return { ...result, store };
 };
@@ -723,12 +708,35 @@ describe('HomePage: Skills content wiring (E2 §4.3)', () => {
   it('passes [] when getSkills is rejected (no seed fallback)', () => {
     vi.mocked(Skills).mockClear();
 
-    renderHome(<HomePage />, { skillsRejected: true });
+    renderHome(<HomePage />, { skillsStatus: 'rejected' });
 
     const calls = vi.mocked(Skills).mock.calls;
     const props = calls[calls.length - 1]?.[0];
     expect(props?.content).toEqual([]);
+    expect(props?.status).toBe('rejected');
   });
+});
+
+// E2 §6: HomePage maps the getSkills query status into the Skills status prop
+// (skeleton/hide rules live in the vitrina). Skills has no retry — no onRetry.
+describe('HomePage: Skills query states (E2 §6)', () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it.each(['uninitialized', 'pending', 'fulfilled', 'rejected'] as const)(
+    'maps getSkills status %s into the Skills status prop',
+    (status) => {
+      vi.mocked(Skills).mockClear();
+
+      renderHome(<HomePage />, { skillsStatus: status });
+
+      const calls = vi.mocked(Skills).mock.calls;
+      const props = calls[calls.length - 1]?.[0];
+      expect(props?.status).toBe(status);
+      expect(props).not.toHaveProperty('onRetry');
+    }
+  );
 });
 
 // WU-1 (plan_workhistory_crud §8): recruiter-audit order — About → Skills →

@@ -7,6 +7,7 @@ import { Section } from '@/shared/ui/Section';
 import { Container } from '@/shared/ui/Container';
 import { Heading } from '@/shared/ui/Heading';
 import { CardGrid } from '@/shared/ui/Card';
+import { Skeleton } from '@/shared/ui/Skeleton';
 import { SKILLS_DATA } from '@/entities/Skill';
 import type { SkillsFeatureProps } from '../model/types/types';
 import { SkillItem } from './SkillItem/SkillItem';
@@ -22,13 +23,10 @@ export const SkillsInner: React.FC<SkillsFeatureProps> = ({
   className = '',
   'data-testid': testId = 'skills',
   content,
+  status,
 }) => {
   const { t } = useLanguage();
   const { addToast } = useToast();
-  // Strict fallback: only an omitted `content` (bare consumers, Storybook)
-  // uses the entity seed. An explicit `[]` from the store renders the empty
-  // state. No react-redux in this slice (R-5 hook-free).
-  const data = content ?? SKILLS_DATA;
 
   // The `developer.ts` snippet moved here from Hero (P9). `SkillsCode` and
   // `SkillsCodeWrapper` are hook-free by contract — `Code` executes function
@@ -41,6 +39,48 @@ export const SkillsInner: React.FC<SkillsFeatureProps> = ({
       duration: success ? 2000 : 3000,
     });
   };
+
+  // Legacy (no `status`, bare consumers/Storybook): only an omitted or null
+  // `content` falls back to the entity seed; an explicit `[]` renders the
+  // empty state. With `status` (E2 §6) the seed is never used — absence of
+  // data is decided by the query state below. No react-redux in this slice
+  // (R-5 hook-free).
+  const data = status === undefined ? (content ?? SKILLS_DATA) : (content ?? []);
+
+  // E2 §6 states: first-load skeleton only when nothing is loaded yet; a
+  // pending background refetch with loaded content keeps rendering it.
+  const isFirstLoad = status === 'pending' && data.length === 0;
+  // A settled empty query is hidden entirely — including uninitialized.
+  const hideSection = status !== undefined && status !== 'pending' && data.length === 0;
+
+  if (hideSection) return null;
+
+  if (isFirstLoad) {
+    return (
+      <Section
+        size="xl"
+        id="skills"
+        className={classNames(styles.skillsSection, className)}
+        aria-label={t('skillsAriaLabel')}
+        data-testid={testId}
+      >
+        <AnimatedSection animation="fadeUp">
+          <Container size="lg" padding="lg">
+            <Heading level={2} size="4xl" className={styles.title}>
+              {t('mySkills')}
+            </Heading>
+            <div data-testid="skills-skeleton" aria-busy="true" aria-label={t('loading')}>
+              <CardGrid columns={2} gap="md" className={styles.categoriesList}>
+                {[0, 1, 2, 3].map((index) => (
+                  <Skeleton key={index} variant="rounded" width="100%" height={280} />
+                ))}
+              </CardGrid>
+            </div>
+          </Container>
+        </AnimatedSection>
+      </Section>
+    );
+  }
 
   // Empty state handling (`[]` is a real empty result, not a seed fallback).
   if (data.length === 0) {

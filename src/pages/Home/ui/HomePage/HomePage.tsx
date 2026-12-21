@@ -21,7 +21,7 @@ import { apiSlice, PUBLIC_QUERY_SUBSCRIPTION_OPTIONS } from '@/shared/api';
 import { About, type AboutStatus } from '@/features/About';
 import { Contact, type ContactStatus } from '@/features/Contact';
 import { MyWork, type MyWorkStatus } from '@/features/MyWork';
-import { Skills } from '@/features/Skills';
+import { Skills, type SkillsStatus } from '@/features/Skills';
 import { WorkHistory, type WorkHistoryStatus } from '@/features/WorkHistory';
 import { Nav } from '@/widgets/Nav';
 import { Link } from '@/shared/ui/Link';
@@ -34,6 +34,7 @@ type AboutQueryState = { status?: string; error?: unknown };
 type ProjectsQueryState = { status?: string; error?: unknown };
 type JobsQueryState = { status?: string; error?: unknown };
 type ContactQueryState = { status?: string; error?: unknown };
+type SkillsQueryState = { status?: string };
 
 type ApiRootState = Parameters<ReturnType<typeof apiSlice.endpoints.getProjects.select>>[0];
 
@@ -54,6 +55,10 @@ const selectJobsQuery: (state: ApiRootState) => JobsQueryState =
 
 const selectContactQuery: (state: ApiRootState) => ContactQueryState =
   apiSlice.endpoints.getContactContent.select();
+
+// E2 §6: the getSkills query state drives the Skills skeleton/hide rules.
+const selectSkillsQuery: (state: ApiRootState) => SkillsQueryState =
+  apiSlice.endpoints.getSkills.select();
 
 const toAboutStatus = (status: string | undefined): AboutStatus | undefined =>
   status === 'uninitialized' ||
@@ -80,6 +85,14 @@ const toWorkHistoryStatus = (status: string | undefined): WorkHistoryStatus | un
     : undefined;
 
 const toContactStatus = (status: string | undefined): ContactStatus | undefined =>
+  status === 'uninitialized' ||
+  status === 'pending' ||
+  status === 'fulfilled' ||
+  status === 'rejected'
+    ? status
+    : undefined;
+
+const toSkillsStatus = (status: string | undefined): SkillsStatus | undefined =>
   status === 'uninitialized' ||
   status === 'pending' ||
   status === 'fulfilled' ||
@@ -129,9 +142,12 @@ export const HomePage: React.FC = () => {
     );
   }, [dispatch]);
   // Server-backed (E2 §4.3): pages reads the adminSkills slice populated by
-  // `getSkills`; `Skills` falls back to the entity seed only when `content`
-  // is omitted (bare/Storybook consumers).
+  // `getSkills`; `Skills` falls back to the entity seed only when neither
+  // `content` nor `status` is passed (bare/Storybook consumers). HomePage
+  // always passes both, so the seed never reaches production.
   const skillsContent = useSelector(selectSkillsData);
+  // E2 §6: query state for the Skills skeleton/hide rules (no retry wiring).
+  const skillsQuery = useSelector(selectSkillsQuery);
   // E2 §4.4: the getJobs endpoint query state drives skeleton/hide rules.
   const jobsContent = useSelector(selectSortedJobs);
   const jobsQuery = useSelector(selectJobsQuery);
@@ -177,7 +193,7 @@ export const HomePage: React.FC = () => {
             anchors and render order are one list, not two). */}
         <main id="main-content" className={styles.mainContent}>
           <About content={aboutContent} status={aboutStatus} technologies={technologies} />
-          <Skills content={skillsContent} />
+          <Skills content={skillsContent} status={toSkillsStatus(skillsQuery.status)} />
           <MyWork
             content={allProjects}
             status={toMyWorkStatus(projectsQuery.status)}
