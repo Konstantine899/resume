@@ -12,11 +12,10 @@ import { useTheme } from '@/shared/lib/contexts/ThemeContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { mediaUrl } from '@/shared/lib/media';
 import type { AboutContent } from '@/entities/AboutContent';
-import { apiSlice } from '@/shared/api/apiSlice';
+import { apiSlice, authToken } from '@/shared/api';
+import type { AuthUser } from '@/shared/api';
 import { selectAuthUser } from '../../model/selectors/selectors';
 import { userSet, signedOut } from '../../model/slices/authSlice';
-import { authToken } from '@/shared/api/authToken';
-import type { AuthUser } from '@/shared/api/types';
 
 export interface UserAvatarMenuProps {
   user?: AuthUser | null;

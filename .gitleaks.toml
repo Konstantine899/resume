@@ -16,6 +16,7 @@ paths = [
   '''^src/features/AdminMyWork/ui/ProjectForm/ProjectForm\.test\.tsx$''',
   '''^src/pages/Admin/ui/AdminTechnologiesPage/AdminTechnologiesPage\.test\.tsx$''',
   '''^src/features/AdminTechnologies/ui/TechnologyForm/TechnologyForm\.test\.tsx$''',
+  '''^src/features/Auth/ui/UserAvatarMenu/UserAvatarMenu\.test\.tsx$''',
 ]
 regexes = [
   '''const UUID_KEY = ''',
@@ -23,4 +24,5 @@ regexes = [
   '''const mediaKey = ''',
   '''const UPLOADED_KEY = ''',
   '''const uploadedMediaKey = ''',
+  '''const PORTRAIT_KEY = ''',
 ]
