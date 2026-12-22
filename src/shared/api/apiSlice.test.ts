@@ -961,7 +961,7 @@ describe('apiSlice E2 public content', () => {
   });
 
   it('updateSiteSettings PUTs the payload and refetches SiteSettings', async () => {
-    const updated = { resumeUrl: '/resume.pdf' };
+    const updated = { resumeUrl: 'https://cdn.example/resume.pdf' };
     const { fetchMock, requests, bodies } = captureFetch((request) =>
       request.method === 'PUT' ? jsonResponse(updated) : jsonResponse({ resumeUrl: null })
     );
@@ -977,14 +977,77 @@ describe('apiSlice E2 public content', () => {
     expect(getCount()).toBe(1);
 
     await store
-      .dispatch(apiSlice.endpoints.updateSiteSettings.initiate({ resumeUrl: '/resume.pdf' }))
+      .dispatch(
+        apiSlice.endpoints.updateSiteSettings.initiate({
+          resumeUrl: 'https://cdn.example/resume.pdf',
+        })
+      )
       .unwrap();
     await vi.waitFor(() => expect(getCount()).toBeGreaterThanOrEqual(2));
 
     const putIndex = requests.findIndex((request) => request.method === 'PUT');
     expect(new URL((requests[putIndex] as Request).url).pathname).toBe('/site/settings');
-    expect(JSON.parse(bodies[putIndex] as string)).toEqual({ resumeUrl: '/resume.pdf' });
+    expect(JSON.parse(bodies[putIndex] as string)).toEqual({
+      resumeUrl: 'https://cdn.example/resume.pdf',
+    });
     subscription.unsubscribe();
+  });
+
+  it('updateSiteSettings invalidates SiteSettings so an active public settings subscription refetches', async () => {
+    const initial = { resumeUrl: 'https://cdn.example/old.pdf' };
+    const updated = { resumeUrl: 'https://cdn.example/new.pdf' };
+    const { fetchMock, requests } = captureFetch((request) => {
+      if (request.method === 'PUT') return jsonResponse(updated);
+      const putHappened = requests.some((entry) => entry.method === 'PUT');
+      return jsonResponse(putHappened ? updated : initial);
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const store = makeStore();
+    const selectPublicSettings = apiSlice.endpoints.getPublicSiteSettings.select();
+    const readPublicSettings = () =>
+      selectPublicSettings(store.getState() as Parameters<typeof selectPublicSettings>[0]);
+
+    const subscription = store.dispatch(apiSlice.endpoints.getPublicSiteSettings.initiate());
+    await subscription;
+    const publicGetCount = () =>
+      requests.filter(
+        (request) =>
+          request.method === 'GET' && new URL(request.url).pathname === '/public/site-settings'
+      ).length;
+    expect(publicGetCount()).toBe(1);
+    expect(readPublicSettings().data).toEqual(initial);
+
+    await store
+      .dispatch(
+        apiSlice.endpoints.updateSiteSettings.initiate({
+          resumeUrl: updated.resumeUrl,
+        })
+      )
+      .unwrap();
+
+    await vi.waitFor(() => expect(publicGetCount()).toBeGreaterThanOrEqual(2));
+    await vi.waitFor(() => expect(readPublicSettings().data).toEqual(updated));
+
+    subscription.unsubscribe();
+  });
+
+  it('updateSiteSettings sends an explicit null resumeUrl to clear the link', async () => {
+    const { fetchMock, requests, bodies } = captureFetch((request) =>
+      request.method === 'PUT'
+        ? jsonResponse({ resumeUrl: null })
+        : jsonResponse({ resumeUrl: 'https://cdn.example/resume.pdf' })
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const store = makeStore();
+
+    const result = await store
+      .dispatch(apiSlice.endpoints.updateSiteSettings.initiate({ resumeUrl: null }))
+      .unwrap();
+    expect(result).toEqual({ resumeUrl: null });
+    const putIndex = requests.findIndex((request) => request.method === 'PUT');
+    expect(putIndex).toBeGreaterThanOrEqual(0);
+    expect(new URL((requests[putIndex] as Request).url).pathname).toBe('/site/settings');
+    expect(JSON.parse(bodies[putIndex] as string)).toEqual({ resumeUrl: null });
   });
 
   it('contact, skill, job and technology mutations invalidate their public tags', async () => {

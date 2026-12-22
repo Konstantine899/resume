@@ -19,9 +19,17 @@ import { UserAvatarMenu } from './UserAvatarMenu';
 import type { UserAvatarMenuProps } from './UserAvatarMenu';
 
 const apiMocks = vi.hoisted(() => ({
-  getSiteSettingsInitiate: vi.fn(),
+  getPublicSiteSettingsInitiate: vi.fn(),
   updatePreferencesInitiate: vi.fn(),
   logoutInitiate: vi.fn(),
+  publicSiteSettingsQueryState: {
+    data: null,
+    status: 'uninitialized',
+  } as {
+    data?: { resumeUrl?: string | null } | null;
+    status?: string;
+    error?: unknown;
+  },
 }));
 
 const themeMock = vi.hoisted(() => ({
@@ -44,10 +52,14 @@ vi.mock('@/shared/api', async (importOriginal) => {
       ...actual.apiSlice,
       endpoints: {
         ...endpoints,
-        getSiteSettings: {
-          ...endpoints.getSiteSettings,
+        getPublicSiteSettings: {
+          ...endpoints.getPublicSiteSettings,
           initiate:
-            apiMocks.getSiteSettingsInitiate as unknown as typeof endpoints.getSiteSettings.initiate,
+            apiMocks.getPublicSiteSettingsInitiate as unknown as typeof endpoints.getPublicSiteSettings.initiate,
+          select: (() => {
+            const selector = (_state: unknown) => apiMocks.publicSiteSettingsQueryState;
+            return selector;
+          }) as unknown as typeof endpoints.getPublicSiteSettings.select,
         },
         updatePreferences: {
           ...endpoints.updatePreferences,
@@ -106,7 +118,7 @@ const ABOUT_WITH_PORTRAIT: AboutContent = {
 
 const thunkOf =
   <T,>(factory: () => Promise<T>) =>
-  () => ({ unwrap: factory });
+  () => ({ unwrap: factory, abort: vi.fn(), unsubscribe: vi.fn() });
 
 const createTestStore = (options: { user?: AuthUser | null; about?: AboutContent | null } = {}) => {
   const { user = USER, about = null } = options;
@@ -171,7 +183,8 @@ beforeEach(() => {
   localStorage.clear();
   themeMock.theme = 'light';
   languageMock.language = 'en';
-  apiMocks.getSiteSettingsInitiate.mockReset().mockReturnValue(
+  apiMocks.publicSiteSettingsQueryState = { data: null, status: 'uninitialized' };
+  apiMocks.getPublicSiteSettingsInitiate.mockReset().mockReturnValue(
     thunkOf(
       () =>
         new Promise<{ resumeUrl: string | null }>(() => {
@@ -430,21 +443,52 @@ describe('UserAvatarMenu: admin link', () => {
   });
 });
 
-describe('UserAvatarMenu: resume link from getSiteSettings', () => {
+describe('UserAvatarMenu: resume link from getPublicSiteSettings', () => {
   it.each([
     {
       label: 'present',
-      resumeUrl: 'https://cdn.example/resume.pdf',
+      state: { data: { resumeUrl: 'https://cdn.example/resume.pdf' }, status: 'fulfilled' },
       expected: 'https://cdn.example/resume.pdf',
     },
-    { label: 'null', resumeUrl: null, expected: '/contact' },
-    { label: 'whitespace', resumeUrl: '   ', expected: '/contact' },
+    {
+      label: 'null resumeUrl',
+      state: { data: { resumeUrl: null }, status: 'fulfilled' },
+      expected: '/#contact',
+    },
+    {
+      label: 'whitespace resumeUrl',
+      state: { data: { resumeUrl: '   ' }, status: 'fulfilled' },
+      expected: '/#contact',
+    },
+    {
+      label: 'non-https resumeUrl',
+      state: { data: { resumeUrl: 'http://cdn.example/resume.pdf' }, status: 'fulfilled' },
+      expected: '/#contact',
+    },
+    {
+      label: 'malicious resumeUrl',
+      state: { data: { resumeUrl: ['javascript', 'alert(1)'].join(':') }, status: 'fulfilled' },
+      expected: '/#contact',
+    },
+    {
+      label: 'padded https resumeUrl',
+      state: { data: { resumeUrl: '  https://cdn.example/resume.pdf  ' }, status: 'fulfilled' },
+      expected: 'https://cdn.example/resume.pdf',
+    },
+    {
+      label: 'null cache data',
+      state: { data: null, status: 'fulfilled' },
+      expected: '/#contact',
+    },
+    {
+      label: 'undefined cache data',
+      state: { data: undefined, status: 'pending' },
+      expected: '/#contact',
+    },
   ])(
-    'uses resumeUrl when $label and falls back to /contact as needed',
-    async ({ resumeUrl, expected }) => {
-      apiMocks.getSiteSettingsInitiate.mockReturnValue(
-        thunkOf(() => Promise.resolve({ resumeUrl }))
-      );
+    'uses the cached resumeUrl when $label and falls back to /#contact as needed',
+    async ({ state, expected }) => {
+      apiMocks.publicSiteSettingsQueryState = state;
       const clicker = userEvent.setup();
       renderMenu();
 
@@ -452,19 +496,81 @@ describe('UserAvatarMenu: resume link from getSiteSettings', () => {
       await flushMacrotask();
 
       expect(screen.getByTestId('download-resume-link')).toHaveAttribute('href', expected);
+      expect(apiMocks.getPublicSiteSettingsInitiate).toHaveBeenCalledTimes(1);
     }
   );
 
-  it('falls back to /contact when getSiteSettings rejects', async () => {
-    apiMocks.getSiteSettingsInitiate.mockReturnValue(
-      thunkOf(() => Promise.reject(new Error('settings failed')))
-    );
+  it('falls back to /#contact when the public settings query is rejected', async () => {
+    apiMocks.publicSiteSettingsQueryState = {
+      data: undefined,
+      status: 'rejected',
+      error: { status: 500 },
+    };
     const clicker = userEvent.setup();
     renderMenu();
 
     await openMenu(clicker);
     await flushMacrotask();
 
-    expect(screen.getByTestId('download-resume-link')).toHaveAttribute('href', '/contact');
+    expect(screen.getByTestId('download-resume-link')).toHaveAttribute('href', '/#contact');
+  });
+
+  it('updates the link live when the cached public settings change after a refetch', async () => {
+    apiMocks.publicSiteSettingsQueryState = {
+      data: { resumeUrl: 'https://cdn.example/old.pdf' },
+      status: 'fulfilled',
+    };
+    const clicker = userEvent.setup();
+    const { store } = renderMenu();
+
+    await openMenu(clicker);
+    expect(screen.getByTestId('download-resume-link')).toHaveAttribute(
+      'href',
+      'https://cdn.example/old.pdf'
+    );
+
+    act(() => {
+      apiMocks.publicSiteSettingsQueryState = {
+        data: { resumeUrl: 'https://cdn.example/new.pdf' },
+        status: 'fulfilled',
+      };
+      // The cache update also changes the root state; the selector reads the
+      // new mock cache snapshot when react-redux re-evaluates on that update.
+      store.dispatch(userSet({ ...USER }));
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId('download-resume-link')).toHaveAttribute(
+        'href',
+        'https://cdn.example/new.pdf'
+      )
+    );
+  });
+
+  it('does not initiate the public settings query without a user', () => {
+    apiMocks.publicSiteSettingsQueryState = {
+      data: { resumeUrl: 'https://cdn.example/resume.pdf' },
+      status: 'fulfilled',
+    };
+    const { container } = renderMenu({ user: null });
+
+    expect(container).toBeEmptyDOMElement();
+    expect(apiMocks.getPublicSiteSettingsInitiate).not.toHaveBeenCalled();
+  });
+
+  it('aborts and unsubscribes the public settings query on unmount', () => {
+    const abort = vi.fn();
+    const unsubscribe = vi.fn();
+    apiMocks.getPublicSiteSettingsInitiate.mockReturnValue(() => ({
+      unwrap: () => new Promise(() => {}),
+      abort,
+      unsubscribe,
+    }));
+    const { unmount } = renderMenu();
+
+    expect(apiMocks.getPublicSiteSettingsInitiate).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(abort).toHaveBeenCalledTimes(1);
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 });

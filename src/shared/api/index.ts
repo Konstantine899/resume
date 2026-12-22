@@ -39,6 +39,7 @@ export type {
   PublicSkillTechnologyDto,
   PublicTechnologyDto,
   SiteSettingsDto,
+  SiteSettingsUpdateInput,
   SkillCategoryUpsertDto,
   TechnologyUpsertDto,
   UpdateAboutContentInput,

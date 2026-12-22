@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { Link } from 'react-router';
 import { Link as UILink } from '@/shared/ui/Link';
 import { useDispatch, useSelector } from 'react-redux';
@@ -12,10 +12,26 @@ import { useTheme } from '@/shared/lib/contexts/ThemeContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { mediaUrl } from '@/shared/lib/media';
 import type { AboutContent } from '@/entities/AboutContent';
-import { apiSlice, authToken } from '@/shared/api';
+import { apiSlice, authToken, PUBLIC_QUERY_SUBSCRIPTION_OPTIONS } from '@/shared/api';
 import type { AuthUser } from '@/shared/api';
 import { selectAuthUser } from '../../model/selectors/selectors';
 import { userSet, signedOut } from '../../model/slices/authSlice';
+
+type PublicSiteSettingsQueryState = {
+  data?: { resumeUrl?: string | null } | null;
+  status?: string;
+  error?: unknown;
+};
+
+type ApiRootState = Parameters<
+  ReturnType<typeof apiSlice.endpoints.getPublicSiteSettings.select>
+>[0];
+
+// Built once at module scope: `.select()` creates a new memoized selector per
+// call, so calling it inside the component would hand react-redux a fresh
+// identity on every render.
+const selectPublicSiteSettings: (state: ApiRootState) => PublicSiteSettingsQueryState =
+  apiSlice.endpoints.getPublicSiteSettings.select();
 
 export interface UserAvatarMenuProps {
   user?: AuthUser | null;
@@ -35,7 +51,10 @@ export const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({
 
   const isAdmin = isAdminProp ?? user?.role === 'admin';
 
-  const [resumeUrl, setResumeUrl] = useState<string | null>(null);
+  // Read the resume URL from the RTK Query cache so a tag invalidation/refetch
+  // after `updateSiteSettings` updates the link live (no local snapshot).
+  const publicSiteSettingsQuery = useSelector(selectPublicSiteSettings);
+  const resumeUrl = publicSiteSettingsQuery?.data?.resumeUrl ?? null;
   // E2 §4.6: the public About query populates the server-backed slice;
   // the avatar menu only reads the portrait — no admin fetch/dispatch here.
   const storePortrait = useSelector(
@@ -43,24 +62,26 @@ export const UserAvatarMenu: React.FC<UserAvatarMenuProps> = ({
   );
   const avatarSrc = storePortrait && storePortrait.trim() ? mediaUrl(storePortrait) : '';
 
-  useEffect(() => {
-    let cancelled = false;
-    dispatch(apiSlice.endpoints.getSiteSettings.initiate())
-      .unwrap()
-      .then((data: { resumeUrl?: string | null }) => {
-        if (cancelled) return;
-        setResumeUrl(data?.resumeUrl ?? null);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setResumeUrl(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [dispatch]);
+  const hasUser = Boolean(user);
 
-  const downloadHref = resumeUrl && resumeUrl.trim() ? resumeUrl : '/contact';
+  useEffect(() => {
+    if (!hasUser) return undefined;
+    const request = dispatch(
+      apiSlice.endpoints.getPublicSiteSettings.initiate(undefined, {
+        subscriptionOptions: PUBLIC_QUERY_SUBSCRIPTION_OPTIONS,
+      })
+    );
+    return () => {
+      request.abort();
+      request.unsubscribe();
+    };
+  }, [dispatch, hasUser]);
+
+  // Self-defending href: only serve a trimmed absolute https URL from the
+  // server; otherwise link to the in-page contact section (`/#contact`), which
+  // resolves from any route (there is no `/contact` route).
+  const trimmedResumeUrl = resumeUrl?.trim() ?? '';
+  const downloadHref = /^https:\/\//i.test(trimmedResumeUrl) ? trimmedResumeUrl : '/#contact';
 
   const handleThemeToggle = async () => {
     const next = theme === 'dark' ? 'light' : 'dark';
