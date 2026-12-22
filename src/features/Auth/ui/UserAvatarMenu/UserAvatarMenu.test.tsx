@@ -94,14 +94,14 @@ const USER: AuthUser = {
   language: 'en',
 };
 
-const PORTRAIT_KEY = '123e4567-e89b-12d3-a456-426614174000.png';
+const PORTRAIT_SRC = '/portrait.jpg';
 
 const ABOUT_WITH_PORTRAIT: AboutContent = {
   fullName: 'Test User',
   descriptions: [],
   stats: {},
   ctaLabel: null,
-  portrait: PORTRAIT_KEY,
+  portrait: PORTRAIT_SRC,
 };
 
 const thunkOf =
@@ -227,7 +227,7 @@ describe('UserAvatarMenu: rendering and portal', () => {
     renderMenu({ about: ABOUT_WITH_PORTRAIT });
 
     const image = screen.getByRole('img', { name: USER.email });
-    expect(image).toHaveAttribute('src', mediaUrl(PORTRAIT_KEY));
+    expect(image).toHaveAttribute('src', mediaUrl(PORTRAIT_SRC));
   });
 });
 
