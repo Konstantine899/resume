@@ -1,6 +1,28 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/auth/register": {
+      "post": {
+        "operationId": "AuthController_register",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Access token in the body (15m), refresh token in an httpOnly cookie (30d)"
+          },
+          "400": {
+            "description": "Malformed body (strict schema)"
+          },
+          "409": {
+            "description": "Email already registered (urn:resume-api:email-already-registered)"
+          },
+          "429": {
+            "description": "More than 5/minute per IP+email or 10/minute per IP"
+          }
+        },
+        "summary": "Create a user account and issue an access token + refresh cookie",
+        "tags": ["auth"]
+      }
+    },
     "/auth/login": {
       "post": {
         "operationId": "AuthController_login",
@@ -17,19 +39,6 @@
           }
         },
         "summary": "Exchange credentials for an access token + refresh cookie",
-        "tags": ["auth"]
-      }
-    },
-    "/auth/register": {
-      "post": {
-        "operationId": "AuthController_register",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "summary": "Register a new user and issue a token pair",
         "tags": ["auth"]
       }
     },
@@ -71,7 +80,7 @@
         "parameters": [],
         "responses": {
           "200": {
-            "description": "id, email, role"
+            "description": "id, email, role, theme, language"
           },
           "401": {
             "description": "Missing, expired or invalid access token"
@@ -83,47 +92,41 @@
     },
     "/users/me/preferences": {
       "patch": {
-        "operationId": "UserPreferencesController_updatePreferences",
+        "description": "Partial update: only the provided fields change. `{}` is a 200 no-op. Returns the same five-field profile as GET /auth/me.",
+        "operationId": "UsersController_updatePreferences",
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
-          }
-        },
-        "tags": ["UserPreferences"]
-      }
-    },
-    "/images": {
-      "post": {
-        "operationId": "UploadController_upload",
-        "parameters": [],
-        "responses": {
-          "201": {
-            "description": ""
-          }
-        },
-        "tags": ["Upload"]
-      }
-    },
-    "/images/{name}": {
-      "get": {
-        "operationId": "UploadController_serve",
-        "parameters": [
-          {
-            "name": "name",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
+            "description": "Full profile: id, email, role, theme, language",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserProfileDto"
+                }
+              }
             }
+          },
+          "400": {
+            "description": "Unknown key or invalid value (RFC 7807, urn:resume-api:users.validation)"
+          },
+          "401": {
+            "description": "Missing, expired or invalid access token (or the account no longer exists)"
           }
-        ],
+        },
+        "summary": "Update the caller's UI preferences (any authenticated role)",
+        "tags": ["users"]
+      }
+    },
+    "/assets/{path}": {
+      "get": {
+        "operationId": "AssetsController_serve",
+        "parameters": [],
         "responses": {
           "200": {
             "description": ""
           }
         },
-        "tags": ["Upload"]
+        "tags": ["Assets"]
       }
     },
     "/about": {
@@ -452,42 +455,226 @@
         "tags": ["SiteSettings"]
       }
     },
-    "/contact/messages": {
+    "/public/about": {
+      "get": {
+        "operationId": "PublicContentController_about",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "About document (no timestamps)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicAboutDto"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "About document not configured"
+          }
+        },
+        "summary": "Public about document",
+        "tags": ["public"]
+      }
+    },
+    "/public/contact": {
+      "get": {
+        "operationId": "PublicContentController_contact",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Contact document (no timestamps)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicContactDto"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Contact document not configured"
+          }
+        },
+        "summary": "Public contact document",
+        "tags": ["public"]
+      }
+    },
+    "/public/projects": {
+      "get": {
+        "operationId": "PublicContentController_projects",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Projects (empty array when none)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicProjectDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Public project list",
+        "tags": ["public"]
+      }
+    },
+    "/public/skills": {
+      "get": {
+        "operationId": "PublicContentController_skills",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Skill categories (empty array when none)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicSkillCategoryDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Public skill categories",
+        "tags": ["public"]
+      }
+    },
+    "/public/jobs": {
+      "get": {
+        "operationId": "PublicContentController_jobs",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Jobs (empty array when none)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicJobDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Public job list",
+        "tags": ["public"]
+      }
+    },
+    "/public/technologies": {
+      "get": {
+        "operationId": "PublicContentController_technologies",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Technologies (empty array when none)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicTechnologyDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Public technology list",
+        "tags": ["public"]
+      }
+    },
+    "/public/site-settings": {
+      "get": {
+        "operationId": "PublicContentController_siteSettings",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Site settings (no timestamps)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicSiteSettingsDto"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Site settings not configured"
+          }
+        },
+        "summary": "Public site settings",
+        "tags": ["public"]
+      }
+    },
+    "/health/detailed": {
+      "get": {
+        "operationId": "DetailedHealthController_detailed",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Dependency statuses, cache stats, uptime and app info"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          }
+        },
+        "summary": "Detailed health report for operators (admin only)",
+        "tags": ["health"]
+      }
+    },
+    "/metrics": {
+      "get": {
+        "operationId": "MetricsController_render",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Prometheus text format 0.0.4"
+          },
+          "401": {
+            "description": "Missing or invalid access token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          }
+        },
+        "summary": "Prometheus text exposition of runtime metrics (admin only)",
+        "tags": ["metrics"]
+      }
+    },
+    "/media": {
       "post": {
-        "operationId": "ContactMessageController_create",
+        "operationId": "MediaController_upload",
         "parameters": [],
         "responses": {
           "201": {
             "description": ""
           }
         },
-        "tags": ["ContactMessage"]
+        "summary": "Upload an image and return its immutable key + variants",
+        "tags": ["media"]
       }
     },
-    "/admin/contact/messages": {
+    "/media/{key}": {
       "get": {
-        "operationId": "ContactMessageAdminController_list",
+        "operationId": "MediaController_serve",
         "parameters": [
           {
-            "name": "skip",
+            "name": "key",
             "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "take",
-            "required": true,
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "status",
-            "required": true,
-            "in": "query",
+            "in": "path",
             "schema": {
               "type": "string"
             }
@@ -498,19 +685,157 @@
             "description": ""
           }
         },
-        "tags": ["ContactMessageAdmin"]
-      }
-    },
-    "/admin/contact/messages/{id}": {
-      "patch": {
-        "operationId": "ContactMessageAdminController_updateStatus",
-        "parameters": [],
+        "summary": "Serve a base image or one of its variants",
+        "tags": ["media"]
+      },
+      "delete": {
+        "operationId": "MediaController_remove",
+        "parameters": [
+          {
+            "name": "key",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
-          "200": {
+          "204": {
             "description": ""
           }
         },
-        "tags": ["ContactMessageAdmin"]
+        "summary": "Delete an unreferenced base image and its variants",
+        "tags": ["media"]
+      }
+    },
+    "/public/contact/messages": {
+      "post": {
+        "operationId": "PublicMessagesController_create",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Submission accepted (id, status and createdAt only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageReceiptDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body (RFC 7807)"
+          },
+          "429": {
+            "description": "Too many submissions from this IP"
+          }
+        },
+        "summary": "Submit a contact message (anonymous, honeypot-protected)",
+        "tags": ["messages"]
+      }
+    },
+    "/contact/messages": {
+      "get": {
+        "operationId": "MessagesController_list",
+        "parameters": [
+          {
+            "name": "take",
+            "required": false,
+            "in": "query",
+            "description": "Default 20, max 100",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "skip",
+            "required": false,
+            "in": "query",
+            "description": "Default 0, max 10000",
+            "schema": {
+              "type": "number"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "enum": ["NEW", "READ", "REPLIED"],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageListDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query (RFC 7807)"
+          },
+          "401": {
+            "description": "Not authenticated"
+          },
+          "403": {
+            "description": "Not an admin"
+          }
+        },
+        "summary": "List contact messages, newest first (admin)",
+        "tags": ["messages"]
+      }
+    },
+    "/contact/messages/{id}": {
+      "patch": {
+        "description": "Re-applying the current status is a 200 no-op; REPLIED is terminal.",
+        "operationId": "MessagesController_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid id or body (RFC 7807)"
+          },
+          "401": {
+            "description": "Not authenticated"
+          },
+          "403": {
+            "description": "Not an admin"
+          },
+          "404": {
+            "description": "Message not found"
+          },
+          "409": {
+            "description": "Illegal status transition (RFC 7807)"
+          }
+        },
+        "summary": "Advance a contact message NEW -> READ -> REPLIED (admin, idempotent)",
+        "tags": ["messages"]
       }
     },
     "/health/live": {
@@ -559,6 +884,397 @@
         "type": "http"
       }
     },
-    "schemas": {}
+    "schemas": {
+      "UserProfileDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "role": {
+            "type": "string",
+            "enum": ["admin", "user"]
+          },
+          "theme": {
+            "type": "string",
+            "enum": ["light", "dark"]
+          },
+          "language": {
+            "type": "string",
+            "enum": ["en", "ru"]
+          }
+        },
+        "required": ["id", "email", "role", "theme", "language"]
+      },
+      "PublicLocalizedTextDto": {
+        "type": "object",
+        "properties": {
+          "en": {
+            "type": "string",
+            "example": "Hello"
+          },
+          "ru": {
+            "type": "string",
+            "example": "Привет"
+          }
+        },
+        "required": ["en", "ru"]
+      },
+      "PublicAboutDto": {
+        "type": "object",
+        "properties": {
+          "fullName": {
+            "type": "string"
+          },
+          "descriptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicLocalizedTextDto"
+            }
+          },
+          "stats": {
+            "type": "object"
+          },
+          "statLabels": {
+            "type": "object"
+          },
+          "ctaLabel": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicLocalizedTextDto"
+              }
+            ]
+          },
+          "portrait": {
+            "type": "string"
+          },
+          "stack": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["fullName", "descriptions", "stats"]
+      },
+      "PublicContactDto": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "texts": {
+            "type": "object"
+          },
+          "formTexts": {
+            "type": "object"
+          },
+          "socialLinks": {
+            "type": "object"
+          }
+        },
+        "required": ["email", "texts", "formTexts", "socialLinks"]
+      },
+      "PublicBilingualTextDto": {
+        "type": "object",
+        "properties": {
+          "en": {
+            "type": "string"
+          },
+          "ru": {
+            "type": "string"
+          }
+        },
+        "required": ["en", "ru"]
+      },
+      "PublicProjectDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "$ref": "#/components/schemas/PublicBilingualTextDto"
+          },
+          "techIcons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "link": {
+            "type": "string",
+            "nullable": true
+          },
+          "image": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "featured": {
+            "type": "boolean"
+          },
+          "role": {
+            "$ref": "#/components/schemas/PublicBilingualTextDto"
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "year": {
+            "type": "number"
+          }
+        },
+        "required": ["id", "title", "description", "techIcons", "link", "image", "featured"]
+      },
+      "PublicSkillTechnologyDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "iconSvg": {
+            "type": "string",
+            "description": "Safe inline SVG, media key or http(s) URL",
+            "example": "<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"
+          },
+          "invertInDark": {
+            "type": "boolean"
+          },
+          "iconFilter": {
+            "type": "string"
+          }
+        },
+        "required": ["name", "iconSvg"]
+      },
+      "PublicSkillCategoryDto": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "categoryName": {
+            "type": "string"
+          },
+          "technologies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicSkillTechnologyDto"
+            }
+          }
+        },
+        "required": ["category", "categoryName", "technologies"]
+      },
+      "PublicBilingualListDto": {
+        "type": "object",
+        "properties": {
+          "en": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ru": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["en", "ru"]
+      },
+      "PublicJobDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "company": {
+            "type": "string"
+          },
+          "position": {
+            "$ref": "#/components/schemas/PublicBilingualTextDto"
+          },
+          "period": {
+            "type": "string"
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "description": {
+            "$ref": "#/components/schemas/PublicBilingualListDto"
+          },
+          "technologies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "location": {
+            "type": "string"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "employmentType": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string"
+          },
+          "companyUrl": {
+            "type": "string"
+          },
+          "featured": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "company",
+          "position",
+          "period",
+          "startDate",
+          "description",
+          "technologies",
+          "location",
+          "current",
+          "employmentType",
+          "level",
+          "featured"
+        ]
+      },
+      "PublicTechnologyDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "http(s) URL or media key",
+            "example": "https://cdn.example.com/react.svg"
+          },
+          "invertInDark": {
+            "type": "boolean"
+          }
+        },
+        "required": ["key", "url"]
+      },
+      "PublicSiteSettingsDto": {
+        "type": "object",
+        "properties": {
+          "resumeUrl": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": ["resumeUrl"]
+      },
+      "MessageReceiptDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": ["NEW", "READ", "REPLIED"]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": ["id", "status", "createdAt"]
+      },
+      "MessageDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "subject": {
+            "type": "string",
+            "nullable": true
+          },
+          "body": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "nullable": true
+          },
+          "locale": {
+            "type": "string",
+            "enum": ["en", "ru"],
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": ["NEW", "READ", "REPLIED"]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "readAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "repliedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": ["id", "email", "body", "status", "createdAt"]
+      },
+      "MessageListDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessageDto"
+            }
+          },
+          "total": {
+            "type": "number",
+            "description": "Total number of messages matching the filter"
+          }
+        },
+        "required": ["items", "total"]
+      }
+    }
   }
 }
