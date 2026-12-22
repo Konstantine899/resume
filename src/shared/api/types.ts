@@ -244,6 +244,11 @@ export type SiteSettingsDto = {
   resumeUrl: string | null;
 };
 
+/** Strict PUT /site/settings body: `null` explicitly clears the resume link. */
+export type SiteSettingsUpdateInput = {
+  resumeUrl: string | null;
+};
+
 // Contact messages (plan-contact-crm / backend POST /contact/messages)
 export type CreateContactMessageInput = {
   email: string;

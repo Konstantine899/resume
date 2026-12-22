@@ -34,6 +34,7 @@ import type {
   PublicTechnologyDto,
   RegisterCredentials,
   SiteSettingsDto,
+  SiteSettingsUpdateInput,
   SkillCategoryUpsertDto,
   TechnologyUpsertDto,
   UpdateAboutContentInput,
@@ -366,7 +367,7 @@ export const apiSlice = createApi({
       query: () => '/site/settings',
       providesTags: ['SiteSettings'],
     }),
-    updateSiteSettings: builder.mutation<SiteSettingsDto, Partial<SiteSettingsDto>>({
+    updateSiteSettings: builder.mutation<SiteSettingsDto, SiteSettingsUpdateInput>({
       query: (body) => ({ url: '/site/settings', method: 'PUT', body }),
       invalidatesTags: ['SiteSettings'],
     }),
