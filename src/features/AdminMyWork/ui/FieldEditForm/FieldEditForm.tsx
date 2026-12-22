@@ -87,7 +87,7 @@ export const FieldEditForm: React.FC<FieldEditFormProps> = ({
   const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { t } = useLanguage();
   const { addToast } = useToast();
-  // Issue #273: i18n key of the last save-to-directory failure (null = none).
+  // Issue #273: i18n key of the last backend image-upload failure (null = none).
   const [imageSaveErrorKey, setImageSaveErrorKey] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -127,9 +127,8 @@ export const FieldEditForm: React.FC<FieldEditFormProps> = ({
   const handleCancel = () => onExitEdit?.();
 
   // Issue #273 (ProjectForm parity): the image is picked via kit FileUpload
-  // and WRITTEN into the fixed `projects` subdirectory of the shared images
-  // root — the field value becomes the returned `/images/projects/<name>`
-  // path (a one-field modal has no room for the imageSubdir Select).
+  // and uploads through the backend media pipeline — the field value becomes
+  // the returned media key (`mediaUrl` resolves it at render time).
   const handleImageFile = useCallback(
     async (file: FileUploadSelection) => {
       setImageSaveErrorKey(null);
@@ -293,9 +292,8 @@ export const FieldEditForm: React.FC<FieldEditFormProps> = ({
         return (
           <div className={styles.field}>
             {/* Issue #273 (ProjectForm parity): no manual URL/path field — the
-                file is written into the fixed `projects` subdirectory of the
-                shared images root and the field stores the returned
-                /images/projects/<name> path. */}
+                file uploads through the backend media pipeline and the field
+                stores the returned media key. */}
             <FileUpload
               label={t('projectFileUploadLabel')}
               texts={{

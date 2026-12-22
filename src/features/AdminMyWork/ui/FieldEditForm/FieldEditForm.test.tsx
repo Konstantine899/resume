@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '@/entities/Project';
 import { TECHNOLOGIES_SEED } from '@/entities/Technology';
 import type { ImageUploadOutcome } from '@/shared/lib/imageUpload';
+import { MEDIA_BASE } from '@/shared/lib/media';
 import { FieldEditForm } from './FieldEditForm';
 
 const { updateCalls, requestState, addToast, holder, uploadMocks } = vi.hoisted(() => ({
@@ -344,6 +345,24 @@ describe('FieldEditForm (mywork)', () => {
         body: { image: '/images/projects/photo.webp' },
       });
       expect(addToast).toHaveBeenCalledWith({ message: 'projectSaved', type: 'success' });
+    });
+
+    it('bare media key: previews through mediaUrl and sends the key verbatim', async () => {
+      const mediaKey = '11111111-1111-4111-8111-111111111111.webp';
+      uploadMocks.upload.mockResolvedValueOnce({
+        ok: true,
+        file: { key: mediaKey, width: 1200, height: 900, variants: [] },
+      });
+      const { onExitEdit } = renderForm('image');
+
+      await uploadImageFile('photo.png');
+
+      expect(await screen.findByText(mediaKey)).toBeInTheDocument();
+      expect(document.querySelector(`img[src="${MEDIA_BASE}/${mediaKey}"]`)).not.toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: 'projectSave' }));
+      await waitFor(() => expect(onExitEdit).toHaveBeenCalledTimes(1));
+      expect(updateArgs()[0]).toEqual({ id: 'p1', body: { image: mediaKey } });
     });
 
     it('shows projectFileUploadSaveError when the backend upload fails (modal stays open)', async () => {

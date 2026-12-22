@@ -22,7 +22,6 @@ const VALID: ProjectFormValues = {
   role: { en: '', ru: '' },
   metrics: [],
   year: '',
-  imageSubdir: 'projects',
 };
 
 describe('makeProjectFormSchema (D2 membership)', () => {

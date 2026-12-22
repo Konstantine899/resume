@@ -16,12 +16,15 @@
 // keys — membership in the live catalog is checked at FEATURE level
 // (technologies-crud D2: entities never import entities);
 // category/status optional; link = null | http(s):// | mailto: | tel:;
-// image = '' (clear) | internal `/…` | absolute http(s):// | base64
-// `data:image/…` ≤512K chars (superset union, plan project-images rev.3);
+// image = '' (clear) | bare media key (`isMediaKey`) | internal `/…` |
+// absolute http(s):// | base64 `data:image/…` ≤512K chars (superset union,
+// plan project-images rev.3, media-pipeline Stage A/B);
 // role requires BOTH locales when present; metric ≤40; year 2000…2100.
 // Messages are NOT set here — the form maps failures to i18n keys (i18n-first).
 
 import { z } from 'zod';
+
+import { isMediaKey } from '@/shared/lib/media';
 
 import { PROJECT_CATEGORIES, PROJECT_STATUSES } from '../constants/constants';
 import type { Project, ProjectCategory, ProjectStatus } from '../types/types';
@@ -43,6 +46,8 @@ const linkSchema = z.union([
 
 /**
  * image = superset union (plan project-images rev.3, решение 5):
+ * - bare media key (`<uuid>.<ext>` or a `<uuid>-<width>.webp` variant) —
+ *   the new pipeline stores the key, `mediaUrl` resolves it at render time;
  * - internal path `/…` — but NOT protocol-relative `//host` and not the
  *   browser-normalized `/\host` (backslash is a slash in special-scheme
  *   URLs, OPEN-2 rev.3);
@@ -59,6 +64,8 @@ const DATA_IMAGE_MAX_CHARS = 512_000;
 const imageSchema = z.union([
   /** '' = the CLEAR value (every-row Trash2, rev.4). */
   z.literal(''),
+  /** Bare backend media key — the new upload contract (media-pipeline). */
+  z.string().refine(isMediaKey, { message: 'Image must be a media key or a valid image URL' }),
   z
     .string()
     .min(2)

@@ -13,7 +13,6 @@ export interface UploadedPortrait {
 }
 
 export type PortraitUploadFailure =
-  | 'unsupported'
   | 'aborted'
   | 'permission-denied'
   | 'root-missing'

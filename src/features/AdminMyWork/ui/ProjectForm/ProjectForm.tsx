@@ -54,7 +54,6 @@ import React, { useCallback, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useDispatch, useSelector } from 'react-redux';
 import { uploadImage } from '@/shared/lib/imageUpload';
-import { ensureRootWithinGesture } from '@/shared/lib/imageDir';
 import {
   logProjectRequestFailure,
   projectProblemMessage,
@@ -95,7 +94,7 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
   const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { t } = useLanguage();
   const { addToast } = useToast();
-  // rev.4: i18n key of the last save-to-directory failure (null = none).
+  // rev.4: i18n key of the last backend image-upload failure (null = none).
   const [imageSaveErrorKey, setImageSaveErrorKey] = useState<string | null>(null);
   // E2 §4.2: server-side RFC 7807 failure surfaced at form level.
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -142,11 +141,9 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
     }
   };
 
-  // rev.4 + amend 2026-10-10 (owner directive): the ROOT images directory
-  // is picked once and remembered in IndexedDB (`imagesRoot`); the chosen
-  // subdirectory (default `projects`, or a newly created one from the
-  // select below) is created under it and the file is WRITTEN there —
-  // the form stores the resulting `/images/<dir>/<name>` PATH.
+  // rev.4 + amend 2026-10-10 (owner directive): the file is uploaded to the
+  // backend media pipeline and the returned media key is stored on the form
+  // (`mediaUrl` resolves it at render time).
   const handleImageFile = useCallback(
     async (file: FileUploadSelection) => {
       setImageSaveErrorKey(null);
@@ -256,21 +253,10 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
         />
       </div>
 
-      {/* rev.4 + amend 2026-10-10: no manual URL/path field — the file is
-          written into a subdirectory of the shared images root (default
-          `projects`, or a new one from the select) and the form stores
-          the returned /images/<dir>/<name> path. */}
+      {/* rev.4 + amend 2026-10-10: no manual URL/path field and no
+          subdirectory picker — the file is uploaded to the backend and the
+          returned media key is stored on the form. */}
       <div className={styles.field}>
-        <Select
-          id="project-form-image-subdir"
-          label={t('projectImageSubdirLabel')}
-          options={[
-            { value: 'projects', label: t('projectImageSubdirProjects') },
-            { value: 'new', label: t('projectImageSubdirNew') },
-          ]}
-          value={values.imageSubdir ?? 'projects'}
-          onChange={(value) => setValue('imageSubdir', value, { shouldDirty: true })}
-        />
         <FileUpload
           label={t('projectFileUploadLabel')}
           texts={{
@@ -281,7 +267,6 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
             undecodable: t('projectFileUploadUndecodable'),
             selected: t('projectFileUploadSelected'),
           }}
-          onBeforeSelect={() => ensureRootWithinGesture()}
           onFileSelect={handleImageFile}
         />
         {imageSaveErrorKey ? (

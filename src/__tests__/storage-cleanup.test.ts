@@ -168,7 +168,6 @@ const ALLOWED_STORAGE_FILES = new Set([
   'src/shared/lib/i18n/config/i18n.ts',
   'src/shared/lib/i18n/hooks/useLanguage.ts',
   'src/shared/lib/contexts/ThemeContext/ui/ThemeContext.tsx',
-  'src/shared/lib/imageDir/imageDir.ts',
   'src/features/AdminAbout/ui/AboutEditorList/lib/collapseState.ts',
 ]);
 

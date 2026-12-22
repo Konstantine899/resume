@@ -22,9 +22,10 @@ import type { Technology } from '../types/types';
 const KEY_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /**
- * Internal `/images/...` path written by the admin FileUpload flow
- * (tech-icon-upload A3): letters, digits, dots, underscores, hyphens and
- * nested slashes — NO spaces. `saveImageToDir` produces exactly this shape.
+ * Internal `/images/...` path (tech-icon-upload A3) kept for
+ * backward-compatible reads of stored records: letters, digits, dots,
+ * underscores, hyphens and nested slashes — NO spaces. New uploads write
+ * media keys instead.
  */
 const INTERNAL_IMAGES_PATH_REGEX = /^\/images\/[A-Za-z0-9._\-/]+$/;
 
