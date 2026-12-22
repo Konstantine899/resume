@@ -478,25 +478,36 @@ describe('apiSlice endpoint wiring', () => {
   });
 
   it('builds the contact inbox query string', async () => {
-    const { fetchMock, requests } = captureFetch(() => jsonResponse([]));
+    const message = {
+      id: 'm1',
+      email: 'a@b.c',
+      body: 'hi',
+      status: 'NEW',
+      createdAt: '2026-10-28T10:00:00.000Z',
+    };
+    const { fetchMock, requests } = captureFetch(() =>
+      jsonResponse({ items: [message], total: 1 })
+    );
     global.fetch = fetchMock as unknown as typeof fetch;
     const store = makeStore();
 
-    await store
+    const result = await store
       .dispatch(
         apiSlice.endpoints.getContactMessages.initiate({ status: 'NEW', skip: 5, take: 10 })
       )
       .unwrap();
 
     const parsed = new URL((requests[0] as Request).url);
-    expect(parsed.pathname).toBe('/admin/contact/messages');
+    expect(parsed.pathname).toBe('/contact/messages');
     expect(parsed.searchParams.get('status')).toBe('NEW');
     expect(parsed.searchParams.get('skip')).toBe('5');
     expect(parsed.searchParams.get('take')).toBe('10');
+    expect(result).toEqual({ items: [message], total: 1 });
+    expect(result.items).toEqual([message]);
   });
 
   it('omits status=ALL and an empty query string', async () => {
-    const { fetchMock, requests } = captureFetch(() => jsonResponse([]));
+    const { fetchMock, requests } = captureFetch(() => jsonResponse({ items: [], total: 0 }));
     global.fetch = fetchMock as unknown as typeof fetch;
     const store = makeStore();
 
@@ -528,7 +539,7 @@ describe('apiSlice endpoint wiring', () => {
       .unwrap();
 
     const request = requests[0] as Request;
-    expect(new URL(request.url).pathname).toBe('/admin/contact/messages/m1');
+    expect(new URL(request.url).pathname).toBe('/contact/messages/m1');
     expect(request.method).toBe('PATCH');
     expect(JSON.parse(bodies[0] as string)).toEqual({ status: 'READ' });
     expect(result).toEqual(message);

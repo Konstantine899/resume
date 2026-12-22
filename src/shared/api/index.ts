@@ -22,6 +22,8 @@ export type {
   ContactContentDto,
   ContactMessageAdminDto,
   ContactMessageAdminStatus,
+  ContactMessagePatchStatus,
+  ContactMessagesPageDto,
   CreateContactMessageInput,
   JobCreateDto,
   JobUpdateDto,
