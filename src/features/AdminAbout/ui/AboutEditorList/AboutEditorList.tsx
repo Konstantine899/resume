@@ -19,7 +19,6 @@ import { AboutContentSchema, adaptAboutContent, type AboutContent } from '@/enti
 import { apiSlice, problemToastMessage } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
-import { ensureRootWithinGesture } from '@/shared/lib/imageDir';
 import { useConfirmAction } from '@/shared/lib/hooks/useConfirmAction';
 import { classNames } from '@/shared/lib/utils/classNames';
 import { Avatar } from '@/shared/ui/Avatar';
@@ -1009,15 +1008,11 @@ const AboutEditorDocument: React.FC<AboutEditorDocumentProps> = ({
                 wrongFormat: t('adminAboutPortraitFormat'),
                 selected: t('adminAboutPortraitSelected'),
               }}
-              onBeforeSelect={() => ensureRootWithinGesture()}
               onFileSelect={handlePortraitFile}
             />
-            {portraitError === 'unsupported' ? (
-              <Paragraph asChild theme="error" size="s">
-                <span role="alert">{t('adminAboutPortraitUnsupported')}</span>
-              </Paragraph>
-            ) : null}
-            {portraitError === 'write-failed' ||
+            {portraitError === 'permission-denied' ||
+            portraitError === 'root-missing' ||
+            portraitError === 'write-failed' ||
             portraitError === 'security' ||
             portraitError === 'quota' ||
             portraitError === 'conflict' ? (

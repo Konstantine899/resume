@@ -24,11 +24,10 @@
 // upload toasts and keeps the form open; edit with no new file KEEPS the
 // stored url (keep-current); create requires a file.
 //
-// Orphan cleanup (2026-10-22): the file is uploaded INSIDE handleSave, so a
-// FAILED mutation removes the just-uploaded file best-effort
-// (`removeMedia`/`removeUploadedImage`); the pending selection stays in
-// state, so a retry re-uploads it. A same-name overwrite is kept — the
-// stored record still points at that path.
+// Orphan cleanup (media-pipeline): the file is uploaded INSIDE handleSave, so
+// a FAILED mutation removes the just-uploaded media key best-effort
+// (`removeMedia`); the pending selection stays in state, so a retry re-uploads
+// it. A same-key overwrite is kept — the stored record still points at it.
 //
 // D7 (key immutability in edit): the key Input is DISABLED and the edit
 // schema re-checks `value === originalKey` — the update is always keyed
@@ -40,7 +39,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { apiSlice, problemToastMessage } from '@/shared/api';
 import { useToast } from '@/shared/lib/contexts/ToastContext';
-import { ensureRootWithinGesture, removeUploadedImage } from '@/shared/lib/imageDir';
 import { isMediaKey, mediaUrl } from '@/shared/lib/media';
 import { removeMedia, uploadImage } from '@/shared/lib/imageUpload';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
@@ -166,8 +164,8 @@ export const TechnologyForm: React.FC<TechnologyFormProps> = ({
     // (the stored record still points at that path); cleanup is best-effort
     // (never throws, never masks the error surface below).
     const cleanupWrittenFile = async (): Promise<void> => {
-      if (pendingFile && url !== technology?.url) {
-        await (isMediaKey(url) ? removeMedia(url) : removeUploadedImage(url));
+      if (pendingFile && isMediaKey(url) && url !== technology?.url) {
+        await removeMedia(url);
       }
     };
 
@@ -250,7 +248,6 @@ export const TechnologyForm: React.FC<TechnologyFormProps> = ({
             undecodable: t('adminTechIconUploadUndecodable'),
             selected: t('adminTechIconUploadSelected'),
           }}
-          onBeforeSelect={() => ensureRootWithinGesture()}
           onFileSelect={handleFileSelect}
           maxBlobBytes={ICON_MAX_BYTES}
         />

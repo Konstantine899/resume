@@ -21,6 +21,7 @@ import { readCollapseState } from './lib/collapseState';
 const h = vi.hoisted(() => ({
   getAboutInitiate: vi.fn(),
   updateAboutInitiate: vi.fn(),
+  uploadPortrait: vi.fn(),
   addToast: vi.fn(),
   dispatch: (action: unknown) => action,
 }));
@@ -70,6 +71,22 @@ vi.mock('react-redux', async (importOriginal) => {
   return {
     ...actual,
     useDispatch: () => h.dispatch,
+  };
+});
+
+vi.mock('./lib/uploadPortrait', () => ({
+  uploadPortrait: h.uploadPortrait,
+}));
+
+vi.mock('@/shared/ui/FileUpload', async () => {
+  const React = await import('react');
+  return {
+    FileUpload: (props: { onFileSelect: (file: { blob: Blob; name: string }) => void }) =>
+      React.createElement('input', {
+        type: 'file',
+        'data-testid': 'portrait-file-input',
+        onChange: () => props.onFileSelect({ blob: new Blob(), name: 'portrait.png' }),
+      }),
   };
 });
 
@@ -451,6 +468,25 @@ describe('AboutEditorList: full-document PUT save (E2 §4.6)', () => {
 });
 
 describe('AboutEditorList: failure handling', () => {
+  it.each(['permission-denied', 'root-missing'] as const)(
+    'surfaces a portrait upload %s failure as an alert in the avatar modal',
+    async (reason) => {
+      h.uploadPortrait.mockResolvedValueOnce({ ok: false, reason });
+
+      renderAbout();
+      await waitReady();
+      expand('main');
+      fireEvent.click(within(mainCard()).getByRole('button', { name: 'adminAboutPortraitEdit' }));
+      const dialog = screen.getByRole('dialog');
+
+      fireEvent.change(within(dialog).getByTestId('portrait-file-input'));
+
+      const alert = await within(dialog).findByRole('alert');
+      expect(alert).toHaveTextContent('adminAboutPortraitSaveError');
+      expect(h.uploadPortrait).toHaveBeenCalledTimes(1);
+    }
+  );
+
   it('shows a stale-version hint on 409, keeps the modal open, logs request id and toasts error', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const conflict = problemError({

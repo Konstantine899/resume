@@ -134,6 +134,20 @@ describe('ProjectSchema', () => {
     ).toBe(true);
   });
 
+  it('accepts a bare media key (media-pipeline Stage A/B)', () => {
+    expect(
+      ProjectSchema.safeParse({ ...VALID, image: '11111111-1111-4111-8111-111111111111.webp' })
+        .success
+    ).toBe(true);
+    // Variant key shape too.
+    expect(
+      ProjectSchema.safeParse({
+        ...VALID,
+        image: '11111111-1111-4111-8111-111111111111-320.webp',
+      }).success
+    ).toBe(true);
+  });
+
   it('rejects unsafe or malformed image values (security hardening)', () => {
     // Concatenated so the `no-script-url` rule doesn't flag the test literal.
     const scriptUrl = `java${'script:'}alert(1)`;

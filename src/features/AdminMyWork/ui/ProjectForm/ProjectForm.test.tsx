@@ -235,10 +235,10 @@ describe('ProjectForm: render', () => {
 
     expect(titleInput()).toHaveValue('');
     expect(document.querySelectorAll('textarea')).toHaveLength(4); // desc×2, role×2 (metrics = bullet rows)
-    // imageSubdir + category + status are kit Selects.
+    // category + status are kit Selects.
     const selects = document.querySelectorAll('select');
-    expect(selects).toHaveLength(3);
-    expect([...(selects[1] as HTMLSelectElement).options].map((option) => option.value)).toEqual(
+    expect(selects).toHaveLength(2);
+    expect([...(selects[0] as HTMLSelectElement).options].map((option) => option.value)).toEqual(
       PROJECT_CATEGORIES
     );
 
@@ -298,9 +298,9 @@ describe('ProjectForm: validation (§7, i18n-first)', () => {
     renderCreate();
 
     await fillMinimalValid();
-    // selects[0] = imageSubdir, [1] = category, [2] = status.
+    // selects[0] = category, [1] = status.
     const selects = document.querySelectorAll('select');
-    fireEvent.change(selects[1] as HTMLSelectElement, {
+    fireEvent.change(selects[0] as HTMLSelectElement, {
       target: { value: 'definitely-not-a-category' },
     });
     fireEvent.click(saveButton());

@@ -28,7 +28,7 @@ import { TechnologyForm } from './TechnologyForm';
 // entropy, so secret scanners do not flag a fake test upload).
 const uploadedMediaKey = '00000000-0000-4000-8000-000000000001.svg';
 
-const { requests, addToast, holder, dirMocks, uploadMocks } = vi.hoisted(() => ({
+const { requests, addToast, holder, uploadMocks } = vi.hoisted(() => ({
   requests: {
     upsertCalls: [] as unknown[],
     upsertError: null as unknown,
@@ -44,10 +44,6 @@ const { requests, addToast, holder, dirMocks, uploadMocks } = vi.hoisted(() => (
         },
       ] as Technology[],
     },
-  },
-  // Orphan cleanup for non-media paths still goes through the shared helper.
-  dirMocks: {
-    remove: vi.fn(async (_path: string) => true),
   },
   // The backend upload seam replaced the File-System-Access write.
   uploadMocks: {
@@ -91,15 +87,9 @@ vi.mock('@/shared/api', async (importOriginal) => {
   };
 });
 
-vi.mock('@/shared/lib/imageDir', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/shared/lib/imageDir')>()),
-  removeUploadedImage: dirMocks.remove,
-}));
-
 vi.mock('@/shared/lib/imageUpload', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/lib/imageUpload')>()),
   uploadImage: uploadMocks.upload,
-  uploadLegacyImage: uploadMocks.upload,
   removeMedia: uploadMocks.remove,
 }));
 
@@ -186,7 +176,6 @@ describe('TechnologyForm', () => {
         static revokeObjectURL = vi.fn();
       }
     );
-    dirMocks.remove.mockResolvedValue(true);
     uploadMocks.remove.mockResolvedValue(true);
     uploadMocks.upload.mockImplementation(async (_params: { blob: Blob; name: string }) => ({
       ok: true as const,
@@ -468,7 +457,6 @@ describe('TechnologyForm', () => {
 
     expect(await screen.findByTestId('technology-form-error')).toBeInTheDocument();
     expect(uploadMocks.remove).toHaveBeenCalledWith(uploadedMediaKey);
-    expect(dirMocks.remove).not.toHaveBeenCalled();
     expect(keyInput()).toHaveValue('vue');
   });
 
@@ -483,7 +471,6 @@ describe('TechnologyForm', () => {
       expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'adminTechSaved' }))
     );
     expect(uploadMocks.remove).not.toHaveBeenCalled();
-    expect(dirMocks.remove).not.toHaveBeenCalled();
   });
 
   it('edit mode: mutation failure removes the uploaded replacement file', async () => {
@@ -510,7 +497,6 @@ describe('TechnologyForm', () => {
 
     expect(await screen.findByTestId('technology-form-error')).toBeInTheDocument();
     expect(uploadMocks.remove).not.toHaveBeenCalled();
-    expect(dirMocks.remove).not.toHaveBeenCalled();
   });
 
   it('edit mode: mutation failure WITHOUT a new file (keep-current) removes nothing', async () => {
@@ -525,6 +511,5 @@ describe('TechnologyForm', () => {
 
     expect(await screen.findByTestId('technology-form-error')).toBeInTheDocument();
     expect(uploadMocks.remove).not.toHaveBeenCalled();
-    expect(dirMocks.remove).not.toHaveBeenCalled();
   });
 });

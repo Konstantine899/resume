@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { authToken } from '@/shared/api';
-import { removeMedia, uploadImage, uploadLegacyImage } from './imageUpload';
+import { removeMedia, uploadImage } from './imageUpload';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000';
 
@@ -79,17 +79,17 @@ describe('uploadImage (new media contract)', () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(new Response('', { status: 401 }))
-      .mockResolvedValueOnce(jsonResponse({}))
+      .mockResolvedValueOnce(jsonResponse({ accessToken: 'fresh' }))
       .mockResolvedValueOnce(jsonResponse(mediaResponse));
     globalThis.fetch = asFetch(fetchMock);
 
     const result = await uploadImage({ blob: svgFile(), name: 'logo.svg' });
 
     expect(result).toEqual({ ok: true, file: mediaResponse });
-    expect(authToken.getAccessToken()).toBe('stale');
+    expect(authToken.getAccessToken()).toBe('fresh');
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect((fetchMock.mock.calls[1] as [string])[0]).toBe(`${API_BASE}/auth/refresh`);
-    expect(authorization(requestInit(fetchMock, 2))).toBe('Bearer stale');
+    expect(authorization(requestInit(fetchMock, 2))).toBe('Bearer fresh');
   });
 
   it('clears the token and reports permission-denied when the refresh fails', async () => {
@@ -155,35 +155,6 @@ describe('uploadImage (new media contract)', () => {
     expect(
       ((await uploadImage({ blob: svgFile(), name: 'logo.svg' })) as { reason: string }).reason
     ).toBe('write-failed');
-  });
-});
-
-describe('uploadLegacyImage (compat shim)', () => {
-  const originalFetch = globalThis.fetch;
-
-  beforeEach(() => {
-    authToken.clearAccessToken();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    globalThis.fetch = originalFetch;
-    authToken.clearAccessToken();
-  });
-
-  it('keeps the legacy { url, filename } shape', async () => {
-    globalThis.fetch = asFetch(
-      vi.fn().mockResolvedValue(jsonResponse({ url: '/images/logo.svg', filename: 'logo.svg' }))
-    );
-
-    const result = await uploadLegacyImage({ blob: svgFile(), name: 'logo.svg' });
-
-    expect(result).toEqual({
-      ok: true,
-      file: { name: 'logo.svg', path: `${API_BASE}/images/logo.svg` },
-    });
-    const [url] = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0] as [string];
-    expect(url).toBe(`${API_BASE}/images`);
   });
 });
 

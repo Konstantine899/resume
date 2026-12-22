@@ -3,8 +3,9 @@
 // ============================================
 //
 // New contract (WU-3): writes via `POST /media?kind=...` and returns a flat
-// media key plus its width/height/variants. Legacy callers that still need
-// the `/images` shim shape use `uploadLegacyImage`.
+// media key plus its width/height/variants. The retired `/images` shim
+// (uploadLegacyImage) and its FS/legacy shapes are gone (media-pipeline
+// Stage A/B); `removeMedia` deletes a stored key.
 import { authToken } from '@/shared/api/authToken';
 import { isMediaKey } from '@/shared/lib/media';
 
@@ -20,14 +21,8 @@ export type UploadedMediaFile = {
   variants: MediaVariant[];
 };
 
-export type UploadedLegacyFile = { name: string; path: string };
-
 export type ImageUploadOutcome =
   | { ok: true; file: UploadedMediaFile }
-  | { ok: false; reason: ImageUploadFailureReason; detail?: string };
-
-export type LegacyImageUploadOutcome =
-  | { ok: true; file: UploadedLegacyFile }
   | { ok: false; reason: ImageUploadFailureReason; detail?: string };
 
 type MediaUploadResponse = {
@@ -36,8 +31,6 @@ type MediaUploadResponse = {
   height: number;
   variants?: MediaVariant[];
 };
-
-type UploadedFile = { url: string; filename: string };
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000';
 
@@ -124,49 +117,6 @@ export const uploadImage = async (
         width: data.width,
         height: data.height,
         variants: Array.isArray(data.variants) ? data.variants : [],
-      },
-    };
-  } catch {
-    return { ok: false, reason: 'write-failed' };
-  }
-};
-
-// Legacy seam kept for icon forms (Skills/Technologies) until PR-3a. These
-// callers still POST `/images` and receive the old `{ url, filename }` shape.
-export const uploadLegacyImage = async (file: {
-  blob: Blob;
-  name: string;
-}): Promise<LegacyImageUploadOutcome> => {
-  const formData = new FormData();
-  formData.append('file', file.blob, file.name);
-
-  const doRequest = async (): Promise<Response> => {
-    const headers = new Headers();
-    const token = authToken.getAccessToken();
-    if (token) headers.set('authorization', `Bearer ${token}`);
-    return fetch(`${API_BASE}/images`, {
-      method: 'POST',
-      headers,
-      body: formData,
-      credentials: 'include',
-    });
-  };
-
-  try {
-    const res = await requestWithAuthRefresh(doRequest);
-    if (!res) return { ok: false, reason: 'permission-denied' };
-    if (!res.ok) {
-      return { ok: false, reason: mapStatus(res.status), detail: await extractDetail(res) };
-    }
-
-    const data = (await res.json()) as UploadedFile;
-    if (!data?.url) return { ok: false, reason: 'write-failed' };
-
-    return {
-      ok: true,
-      file: {
-        name: data.filename || file.name,
-        path: `${API_BASE}${data.url}`,
       },
     };
   } catch {
