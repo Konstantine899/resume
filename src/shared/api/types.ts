@@ -204,17 +204,24 @@ export type UserTheme = 'light' | 'dark';
 
 // Contact messages (admin inbox, Phase 4)
 export type ContactMessageAdminStatus = 'NEW' | 'READ' | 'REPLIED';
+/** Allowed PATCH /contact/messages/:id body values (NEW is rejected by backend). */
+export type ContactMessagePatchStatus = 'READ' | 'REPLIED';
 export type ContactMessageAdminDto = {
   id: string;
   email: string;
-  subject?: string;
+  subject?: string | null;
   body: string;
-  source?: string;
-  locale?: string;
+  source?: string | null;
+  locale?: string | null;
   status: ContactMessageAdminStatus;
   createdAt: string;
-  readAt?: string;
-  repliedAt?: string;
+  readAt?: string | null;
+  repliedAt?: string | null;
+};
+
+export type ContactMessagesPageDto = {
+  items: ContactMessageAdminDto[];
+  total: number;
 };
 
 export type ListContactMessagesQuery = {

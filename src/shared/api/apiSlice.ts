@@ -20,8 +20,9 @@ import type {
   ContactContentDto,
   CreateContactMessageInput,
   ContactMessageAdminDto,
+  ContactMessagesPageDto,
   ListContactMessagesQuery,
-  ContactMessageAdminStatus,
+  ContactMessagePatchStatus,
   JobCreateDto,
   JobUpdateDto,
   ProjectCreateDto,
@@ -211,6 +212,7 @@ export const apiSlice = createApi({
     'Job',
     'Technology',
     'ContactContent',
+    'ContactMessage',
   ] as const,
   endpoints: (builder) => ({
     // ============================================
@@ -379,7 +381,7 @@ export const apiSlice = createApi({
     }),
 
     // Contact messages (admin inbox, Phase 4).
-    getContactMessages: builder.query<ContactMessageAdminDto[], ListContactMessagesQuery | void>({
+    getContactMessages: builder.query<ContactMessagesPageDto, ListContactMessagesQuery | void>({
       query: (arg) => {
         const q = (arg as ListContactMessagesQuery | undefined) ?? {};
         const params = new URLSearchParams();
@@ -387,18 +389,20 @@ export const apiSlice = createApi({
         if (q.skip !== undefined) params.set('skip', String(q.skip));
         if (q.take !== undefined) params.set('take', String(q.take));
         const qs = params.toString();
-        return '/admin/contact/messages' + (qs ? `?${qs}` : '');
+        return '/contact/messages' + (qs ? `?${qs}` : '');
       },
+      providesTags: ['ContactMessage'],
     }),
     updateContactMessageStatus: builder.mutation<
       ContactMessageAdminDto,
-      { id: string; status: ContactMessageAdminStatus }
+      { id: string; status: ContactMessagePatchStatus }
     >({
       query: ({ id, status }) => ({
-        url: `/admin/contact/messages/${id}`,
+        url: `/contact/messages/${id}`,
         method: 'PATCH',
         body: { status },
       }),
+      invalidatesTags: ['ContactMessage'],
     }),
   }),
 });
