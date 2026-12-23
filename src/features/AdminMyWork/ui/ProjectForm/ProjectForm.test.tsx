@@ -258,7 +258,10 @@ describe('ProjectForm: render', () => {
   });
 
   it('edit mode: fields prefilled from the project, image path shown read-only, Cancel appears', () => {
-    const project = seedProjects[0] as Project;
+    const project: Project = {
+      ...(seedProjects[0] as Project),
+      image: '2f1c9a7e-4b3d-4c8f-9a1b-7d6e5f4a3b2c.webp',
+    };
     renderEdit(project);
 
     expect(titleInput()).toHaveValue(project.title);

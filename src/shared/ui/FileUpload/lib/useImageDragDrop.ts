@@ -4,8 +4,8 @@
 // hook had ZERO consumers), upgraded per plan_project_images WU-4 / OPEN-6=A
 // rev.3, then reworked per rev.4 (owner directive 2026-10-10):
 //   - the value is a COMPRESSED Blob + suggested file name — the consumer
-//     writes it into a real project directory (File System Access API) and
-//     stores the resulting path; dataURL output is gone;
+//     uploads it to media storage and stores the returned media key;
+//     dataURL output is gone;
 //   - codec: probe webp via toBlob, fall back to an EXPLICIT jpeg — Safari
 //     does not encode webp in canvas and silently returns png;
 //   - undecodable images (HEIC etc.) are caught by img.onerror — file.type
