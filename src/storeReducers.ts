@@ -11,7 +11,6 @@
 // an inline object literal in JSX would rebuild the store on every render.
 import { aboutContentReducer } from '@/features/AdminAbout/model/slices/aboutContentSlice';
 import { authReducer } from '@/features/Auth';
-import { adminDashboardReducer } from '@/features/AdminDashboard';
 // Deep import, NOT the barrel (technologies-crud SPEC D1): the entity's
 // public API is consumed by features; the composition root takes the
 // reducer directly.
@@ -40,7 +39,6 @@ import { skillsReducer } from '@/features/AdminSkills/model/slices/skillsSlice';
 export const storeReducers = {
   aboutContent: aboutContentReducer,
   auth: authReducer,
-  adminDashboard: adminDashboardReducer,
   adminJobs: jobsReducer,
   adminSkills: skillsReducer,
   api: apiSlice.reducer,

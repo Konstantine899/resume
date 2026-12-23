@@ -19,7 +19,7 @@ import styles from './EmptyState.module.scss';
  * @example
  * ```tsx
  * <EmptyState
- *   title={t('adminDashboardEmpty')}
+ *   title={t('adminDashboardLoadError')}
  *   action={<Button onClick={reload}>{t('retry')}</Button>}
  * />
  * ```

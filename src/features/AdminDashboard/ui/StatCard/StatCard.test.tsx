@@ -1,5 +1,5 @@
 // ============================================
-// StatCard — dashboard metric card (admin-panel plan WU-4)
+// StatCard — dashboard metric card
 // ============================================
 //
 // Identity i18n (t(key) => key): assertions prove the metric's labelKey is
@@ -10,15 +10,19 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { mockAdminMetrics } from '../../model/constants';
 import type { AdminMetric } from '../../model/types/types';
 import { StatCard } from './StatCard';
 
-// Typed access into the shared mock without `!` (no-non-null-assertion).
-const pickMetric = (id: string): AdminMetric => {
-  const found = mockAdminMetrics.find((metric) => metric.id === id);
-  if (!found) throw new Error(`mock metric "${id}" not found`);
-  return found;
+const PROJECTS_METRIC: AdminMetric = {
+  id: 'projects',
+  labelKey: 'adminMetricProjects',
+  value: 4,
+};
+
+const SKILLS_METRIC: AdminMetric = {
+  id: 'skills',
+  labelKey: 'adminMetricSkills',
+  value: 12,
 };
 
 vi.mock('@/shared/lib/i18n/hooks', () => ({
@@ -39,19 +43,17 @@ vi.mock('@/shared/ui/Card', () => ({
 
 describe('StatCard', () => {
   it('renders the metric label as an i18n KEY and the raw value', () => {
-    const metric = pickMetric('projects');
-    render(<StatCard metric={metric} />);
+    render(<StatCard metric={PROJECTS_METRIC} />);
 
-    expect(screen.getByText(metric.labelKey)).toBeInTheDocument();
-    expect(screen.getByText(String(metric.value))).toBeInTheDocument();
+    expect(screen.getByText(PROJECTS_METRIC.labelKey)).toBeInTheDocument();
+    expect(screen.getByText(String(PROJECTS_METRIC.value))).toBeInTheDocument();
   });
 
   it('sits on the shared kit Card', () => {
-    const metric = pickMetric('skills');
-    render(<StatCard metric={metric} />);
+    render(<StatCard metric={SKILLS_METRIC} />);
 
     const card = screen.getByTestId('kit-card');
-    expect(card).toContainElement(screen.getByText(metric.labelKey));
-    expect(card).toContainElement(screen.getByText(String(metric.value)));
+    expect(card).toContainElement(screen.getByText(SKILLS_METRIC.labelKey));
+    expect(card).toContainElement(screen.getByText(String(SKILLS_METRIC.value)));
   });
 });
