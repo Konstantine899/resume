@@ -43,9 +43,8 @@ export interface FileUploadTexts {
  * suggested name.
  *
  * @remarks
- * rev.4 (owner directive 2026-10-10): the consumer WRITES the blob into a
- * real project directory and stores the resulting `/images/projects/…`
- * path — the kit never emits a dataURL and never knows project paths.
+ * The consumer uploads the blob to media storage and stores the returned
+ * media key — the kit never emits a dataURL and never knows storage paths.
  * rev.5 (skills-icon-upload): `image/svg+xml` is passed through RAW —
  * `blob` is the original File (no canvas), `name` keeps the `.svg`
  * extension; raster types keep the webp/jpeg compression contract.
@@ -58,8 +57,8 @@ export interface FileUploadSelection {
 }
 
 /**
- * Props of the kit file-upload primitive (plan_project_images WU-4;
- * rev.4: emits a compressed Blob the consumer saves to a real directory).
+ * Props of the kit file-upload primitive (plan_project_images WU-4:
+ * emits a compressed Blob the consumer uploads to media storage).
  */
 export interface FileUploadProps {
   /** Visible <label> text bound to the file input — required (a11y name). */

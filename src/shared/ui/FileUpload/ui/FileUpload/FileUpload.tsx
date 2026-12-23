@@ -1,8 +1,8 @@
 // src/shared/ui/FileUpload/ui/FileUpload/FileUpload.tsx
 //
-// Kit file-upload primitive (plan_project_images WU-4; rev.4: emits a
-// compressed Blob — the consumer saves it into a real directory and stores
-// the resulting path; no RHF inside, Select precedent).
+// Kit file-upload primitive (plan_project_images WU-4: emits a compressed
+// Blob — the consumer uploads it to media storage and stores the returned
+// media key; no RHF inside, Select precedent).
 
 import { useId, useState, type DragEvent } from 'react';
 
