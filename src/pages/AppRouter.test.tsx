@@ -1,12 +1,14 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { configureStore } from '@reduxjs/toolkit';
 import { Provider } from 'react-redux';
 import { StoreProvider } from '@/app/providers';
-import { mockAdminMetrics } from '@/features/AdminDashboard';
+import { PROJECTS } from '@/entities/Project';
+import { SKILLS_DATA } from '@/entities/Skill';
 import { storeReducers } from '@/storeReducers';
 import { apiSlice } from '@/shared/api';
+import { NAV_ITEMS } from '@/widgets/Nav';
 import { AppRouter } from './AppRouter';
 import { routerConfig } from './routerConfig';
 
@@ -86,16 +88,25 @@ describe('AppRouter', () => {
   it('renders the admin dashboard at /admin', async () => {
     renderAt('/admin', {
       auth: { user: { id: '1', email: 'admin@example.com', role: 'admin' } },
+      myWork: PROJECTS,
+      adminSkills: SKILLS_DATA,
     } as never);
 
     // Lazy route: the module resolves asynchronously on navigation (WU-4).
     expect(
       await screen.findByRole('heading', { level: 1, name: /dashboard/i })
     ).toBeInTheDocument();
-    // Same typed mock the slice seeds with — proves data flows store → page.
-    mockAdminMetrics.forEach((metric) => {
-      expect(screen.getByText(String(metric.value))).toBeInTheDocument();
-    });
+    // Derived metrics read the loaded read models through the real store.
+    const dashboard = screen.getByTestId('admin-dashboard');
+    const metricValue = (label: string): string | null | undefined =>
+      within(dashboard).getByText(label).parentElement?.querySelectorAll('p')[1]?.textContent;
+    const skillsTotal = SKILLS_DATA.reduce(
+      (sum, category) => sum + category.technologies.length,
+      0
+    );
+    expect(metricValue('Projects')).toBe(String(PROJECTS.length));
+    expect(metricValue('Skills')).toBe(String(skillsTotal));
+    expect(metricValue('Sections')).toBe(String(NAV_ITEMS.length));
     // Admin route replaces the showcase — no showcase chrome leaks in.
     expect(screen.queryByRole('link', { name: /skip to main content/i })).not.toBeInTheDocument();
     // WU-3: the /admin render goes through the layout shell (header back link).
