@@ -1,23 +1,27 @@
 import { describe, expect, it } from 'vitest';
 
+import type { PublicTechnologyDto } from '@/shared/api';
 import { adaptTechnology, isTechnologyUrl, toTechnologyUpsertDto } from './adapters';
 
 const UUID_KEY = '2f1c9a7e-4b3d-4c8f-9a1b-7d6e5f4a3b2c.webp';
 
 describe('Technology adapters', () => {
-  it('reads name ?? key', () => {
+  it('builds the domain record from the wire DTO without synthesizing name', () => {
     expect(adaptTechnology({ key: 'react', url: 'https://cdn.example/react.svg' })).toEqual({
       key: 'react',
-      name: 'react',
       url: 'https://cdn.example/react.svg',
     });
-    expect(
-      adaptTechnology({ key: 'react', name: 'React', url: 'https://cdn.example/react.svg' })
-    ).toEqual({
+  });
+
+  it('ignores a legacy name property on the wire payload', () => {
+    const legacy = {
       key: 'react',
       name: 'React',
       url: 'https://cdn.example/react.svg',
-    });
+    } as PublicTechnologyDto;
+    const adapted = adaptTechnology(legacy);
+    expect(adapted).toEqual({ key: 'react', url: 'https://cdn.example/react.svg' });
+    expect(adapted).not.toHaveProperty('name');
   });
 
   it('keeps raw dto.url untouched (no mediaUrl rewrite)', () => {

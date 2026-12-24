@@ -44,11 +44,6 @@ export const TechnologySchema = z.object({
     z.string().refine((value) => isMediaKey(value)),
   ]),
   invertInDark: z.boolean().optional(),
-  name: z.preprocess(
-    (value) =>
-      typeof value === 'string' ? (value.trim() === '' ? undefined : value.trim()) : value,
-    z.string().min(1).max(80).optional()
-  ),
 });
 
 // Compile-time guard: the schema's inferred output must stay assignable
