@@ -51,6 +51,7 @@ describe('apiSlice (fetch-based)', () => {
       'deleteJob',
       'upsertTechnology',
       'deleteTechnology',
+      'importContent',
     ]) {
       expect(endpoints[name]).toBeDefined();
     }
@@ -1174,5 +1175,182 @@ describe('apiSlice E2 public content', () => {
     window.removeEventListener('unauthorized', listener);
     errorSpy.mockRestore();
     expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('POSTs importContent with the dump payload and returns the ImportResult', async () => {
+    const result = {
+      dryRun: true,
+      willWrite: true,
+      applied: false,
+      counts: {
+        about: 1,
+        contact: 1,
+        projects: 2,
+        skillCategories: 1,
+        jobs: 1,
+        technologies: 3,
+        total: 9,
+      },
+      newCounts: {
+        about: 1,
+        contact: 1,
+        projects: 2,
+        skillCategories: 1,
+        jobs: 1,
+        technologies: 3,
+        total: 9,
+      },
+      updatedCounts: {
+        about: 0,
+        contact: 0,
+        projects: 0,
+        skillCategories: 0,
+        jobs: 0,
+        technologies: 0,
+        total: 0,
+      },
+      createdIds: {
+        projects: ['p1', 'p2'],
+        skillCategories: ['frontend'],
+        jobs: ['j1'],
+        technologies: ['react'],
+      },
+      updatedIds: { projects: [], skillCategories: [], jobs: [], technologies: [] },
+      new: 9,
+      updated: 0,
+      errors: [],
+      validationErrors: [],
+      errorCount: 0,
+      diff: ['+ project p1', '+ project p2'],
+    };
+    const dump = { about: { fullName: 'Ada' }, projects: [{ title: 'Demo' }] };
+    const { fetchMock, requests, bodies } = captureFetch(() => jsonResponse(result));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const store = makeStore();
+
+    const returned = await store
+      .dispatch(apiSlice.endpoints.importContent.initiate({ dump, dryRun: true }))
+      .unwrap();
+
+    const request = requests[0] as Request;
+    expect(new URL(request.url).pathname).toBe('/content/import');
+    expect(request.method).toBe('POST');
+    expect(JSON.parse(bodies[0] as string)).toEqual({ dump, dryRun: true });
+    expect(returned).toEqual(result);
+  });
+
+  it('importContent rejects a 400 validation problem with the RFC 7807 payload', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const problem = {
+      type: 'urn:resume-api:content.import.validation',
+      title: 'Import validation failed',
+      detail: 'The dump has invalid entries',
+      status: 400,
+    };
+    const { fetchMock, bodies } = captureFetch(
+      () =>
+        new Response(JSON.stringify(problem), {
+          status: 400,
+          headers: { 'content-type': 'application/problem+json', 'x-request-id': 'req-import' },
+        })
+    );
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const store = makeStore();
+    const dump = { projects: 'not-an-array' };
+
+    await expect(
+      store.dispatch(apiSlice.endpoints.importContent.initiate({ dump, dryRun: false })).unwrap()
+    ).rejects.toMatchObject({
+      status: 400,
+      data: problem,
+      requestId: 'req-import',
+    });
+    expect(JSON.parse(bodies[0] as string)).toEqual({ dump, dryRun: false });
+    errorSpy.mockRestore();
+  });
+
+  it('importContent invalidates all six content tags only after an applied import', async () => {
+    const emptyCounts = {
+      about: 0,
+      contact: 0,
+      projects: 0,
+      skillCategories: 0,
+      jobs: 0,
+      technologies: 0,
+      total: 0,
+    };
+    const emptyIds = { projects: [], skillCategories: [], jobs: [], technologies: [] };
+    const dryRunResult = {
+      dryRun: true,
+      willWrite: true,
+      applied: false,
+      counts: emptyCounts,
+      newCounts: emptyCounts,
+      updatedCounts: emptyCounts,
+      createdIds: emptyIds,
+      updatedIds: emptyIds,
+      new: 0,
+      updated: 0,
+      errors: [],
+      validationErrors: [],
+      errorCount: 0,
+      diff: [],
+    };
+    const appliedResult = { ...dryRunResult, dryRun: false, applied: true };
+    const getCounts: Record<string, number> = {};
+    let importCalls = 0;
+    const payloads: Record<string, unknown> = {
+      '/public/about': { fullName: 'Ada', descriptions: [], stats: {}, ctaLabel: null },
+      '/public/contact': { email: 'a@b.c', texts: {}, formTexts: {}, socialLinks: {} },
+      '/public/projects': [],
+      '/public/skills': [],
+      '/public/jobs': [],
+      '/public/technologies': [],
+    };
+    const { fetchMock } = captureFetch((request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === 'POST' && path === '/content/import') {
+        importCalls += 1;
+        return jsonResponse(importCalls === 1 ? dryRunResult : appliedResult);
+      }
+      if (request.method === 'GET' && path in payloads) {
+        getCounts[path] = (getCounts[path] ?? 0) + 1;
+        return jsonResponse(payloads[path]);
+      }
+      return jsonResponse({});
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const store = makeStore();
+
+    const subscriptions = [
+      store.dispatch(apiSlice.endpoints.getPublicAbout.initiate()),
+      store.dispatch(apiSlice.endpoints.getContactContent.initiate()),
+      store.dispatch(apiSlice.endpoints.getProjects.initiate()),
+      store.dispatch(apiSlice.endpoints.getSkills.initiate()),
+      store.dispatch(apiSlice.endpoints.getJobs.initiate()),
+      store.dispatch(apiSlice.endpoints.getTechnologies.initiate()),
+    ];
+    await Promise.all(subscriptions);
+    const paths = Object.keys(payloads);
+    await vi.waitFor(() => {
+      for (const path of paths) expect(getCounts[path]).toBe(1);
+    });
+
+    await store
+      .dispatch(apiSlice.endpoints.importContent.initiate({ dump: { projects: [] }, dryRun: true }))
+      .unwrap();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    for (const path of paths) expect(getCounts[path]).toBe(1);
+
+    await store
+      .dispatch(
+        apiSlice.endpoints.importContent.initiate({ dump: { projects: [] }, dryRun: false })
+      )
+      .unwrap();
+    await vi.waitFor(() => {
+      for (const path of paths) expect(getCounts[path]).toBeGreaterThanOrEqual(2);
+    });
+
+    for (const subscription of subscriptions) subscription.unsubscribe();
   });
 });

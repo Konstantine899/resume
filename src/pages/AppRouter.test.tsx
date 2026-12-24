@@ -75,10 +75,10 @@ describe('AppRouter', () => {
     expect(adminRoute?.lazy).toBeTypeOf('function');
     expect(adminRoute?.Component).toBeUndefined();
     // WU-3: the lazy parent is the layout shell; all children (dashboard,
-    // settings, about, contact, mywork, skills, jobs, technologies — the
-    // CRUD §10 chains) are lazy too so no admin page reaches the showcase
+    // settings, about, contact, mywork, skills, jobs, technologies, contact
+    // messages and import) are lazy too so no admin page reaches the showcase
     // bundle.
-    expect(adminRoute?.children).toHaveLength(9);
+    expect(adminRoute?.children).toHaveLength(10);
     expect(adminRoute?.children?.every((child) => child.lazy)).toBe(true);
     // Deep /admin loads hydrate asynchronously — the route carries a fallback
     // so React Router 8 doesn't warn about a missing HydrateFallback.
@@ -112,6 +112,18 @@ describe('AppRouter', () => {
     // WU-3: the /admin render goes through the layout shell (header back link).
     expect(screen.getByTestId('admin-back-to-site')).toHaveAttribute('href', '/');
     expect(screen.getByTestId('admin-sidebar')).toBeInTheDocument();
+  });
+
+  it('lazy-loads the legacy import page at /admin/import', async () => {
+    renderAt('/admin/import', {
+      auth: { user: { id: '1', email: 'admin@example.com', role: 'admin' } },
+    } as never);
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: /import legacy content/i })
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('admin-import-page')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/admin/import');
   });
 
   it('redirects unknown paths to /', async () => {

@@ -99,6 +99,9 @@ export const AdminLayout: React.FC = () => {
           <NavLink to="/admin/contact-messages" className={navLinkClassName}>
             {t('adminNavContactMessages')}
           </NavLink>
+          <NavLink to="/admin/import" className={navLinkClassName}>
+            {t('adminNavImport')}
+          </NavLink>
         </nav>
 
         <main className={styles.content}>
