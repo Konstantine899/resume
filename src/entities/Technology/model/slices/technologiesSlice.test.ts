@@ -57,20 +57,18 @@ describe('server-backed read model (E2 §4.1)', () => {
     expect(selectAllTechnologies(store.getState())).toEqual([]);
   });
 
-  it('getTechnologies fulfilled adapts DTOs (name ?? key, raw url, invertInDark)', () => {
+  it('getTechnologies fulfilled adapts DTOs (raw url, invertInDark, no synthesized name)', () => {
     const store = makeStore();
     store.dispatch(seedTechnologiesAction([DTO, MEDIA_KEY_DTO]));
 
     expect(selectAllTechnologies(store.getState())).toEqual([
       {
         key: 'react',
-        name: 'react',
         url: 'https://cdn.example/react.svg',
         invertInDark: true,
       },
       {
         key: 'custom',
-        name: 'custom',
         url: '2f1c9a7e-4b3d-4c8f-9a1b-7d6e5f4a3b2c.webp',
       },
     ]);

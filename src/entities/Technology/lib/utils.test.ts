@@ -52,6 +52,36 @@ describe('resolveTechIcons', () => {
     }
   });
 
+  it('falls back to the catalog key when a server-adapted entry has no name', () => {
+    const adapted: readonly Technology[] = [
+      { key: 'react', url: REACT_ICON.url, invertInDark: true },
+    ];
+
+    const [icon] = resolveTechIcons(['react'], adapted);
+
+    expect(icon).toEqual({
+      name: 'react',
+      url: REACT_ICON.url,
+      invertInDark: true,
+    });
+    expect(icon).not.toHaveProperty('key');
+  });
+
+  it('preserves an explicit local display name when present', () => {
+    const localCatalog: readonly Technology[] = [
+      { key: 'react', name: 'React Local', url: REACT_ICON.url, invertInDark: false },
+    ];
+
+    const [icon] = resolveTechIcons(['react'], localCatalog);
+
+    expect(icon).toEqual({
+      name: 'React Local',
+      url: REACT_ICON.url,
+      invertInDark: false,
+    });
+    expect(icon).not.toHaveProperty('key');
+  });
+
   it('skips unknown keys with a console.warn', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 

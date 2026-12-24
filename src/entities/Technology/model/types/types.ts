@@ -9,7 +9,7 @@
 export interface Technology {
   /** Slug key referenced by projects ('react' | 'nextjs' | …). */
   key: string;
-  /** Optional display name; missing values render from key. */
+  /** Optional local seed/display label; not a server DTO field (wire DTO carries no `name`). */
   name?: string;
   /** Absolute https:// icon URL (devicon CDN and alike). */
   url: string;

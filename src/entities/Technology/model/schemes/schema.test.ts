@@ -87,4 +87,9 @@ describe('TechnologySchema', () => {
   it('rejects a non-boolean invertInDark', () => {
     expect(TechnologySchema.safeParse({ ...VALID, invertInDark: 'yes' }).success).toBe(false);
   });
+
+  it('strips a legacy name field from a payload', () => {
+    const parsed = TechnologySchema.parse({ ...VALID, name: 'React' });
+    expect(parsed).not.toHaveProperty('name');
+  });
 });

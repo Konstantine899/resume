@@ -6,10 +6,6 @@ import { isMediaKey } from '@/shared/lib/media';
 import type { PublicTechnologyDto, TechnologyUpsertDto } from '@/shared/api';
 import type { Technology } from '../model/types/types';
 
-export type TechnologyReadDto = PublicTechnologyDto & {
-  name?: string;
-};
-
 /** Backend accepts absolute http(s) URLs or a base media key (UUID.ext). */
 export const isTechnologyUrl = (value: string): boolean => {
   const trimmed = typeof value === 'string' ? value.trim() : '';
@@ -17,10 +13,10 @@ export const isTechnologyUrl = (value: string): boolean => {
   return /^https?:\/\//i.test(trimmed) || isMediaKey(trimmed);
 };
 
-export const adaptTechnology = (dto: TechnologyReadDto): Technology => {
+/** Wire DTO carries no `name`; display labels derive from `key` in the domain. */
+export const adaptTechnology = (dto: PublicTechnologyDto): Technology => {
   const technology: Technology = {
     key: dto.key,
-    name: dto.name ?? dto.key,
     url: dto.url,
   };
   if (dto.invertInDark !== undefined) {

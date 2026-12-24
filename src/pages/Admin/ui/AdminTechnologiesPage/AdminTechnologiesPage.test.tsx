@@ -86,7 +86,7 @@ vi.mock('@/shared/api', async (importOriginal) => {
         ...actual.apiSlice.endpoints,
         upsertTechnology: {
           ...actual.apiSlice.endpoints.upsertTechnology,
-          initiate: ((dto: TechnologyUpsertDto & { name?: string }) => {
+          initiate: ((dto: TechnologyUpsertDto) => {
             requests.upsertCalls.push(dto);
             const result = okResult(dto);
             return (dispatch: (action: unknown) => unknown) => {

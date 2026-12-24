@@ -28,10 +28,11 @@ export const resolveTechIcons = (
       continue;
     }
     if (!isTechnologyUrl(tech.url)) continue;
-    // Strip the storage `key` — TechIcon output stays byte-identical to the
-    // old TECH_ICONS entries ({ name, url, invertInDark? }).
-    const { key: _key, ...icon } = tech;
-    void _key;
+    // Strip the storage `key` — TechIcon output keeps `{ name, url,
+    // invertInDark? }`. Since E0 server-adapted entries carry no `name`,
+    // preserve an optional local display name or fall back to the catalog key.
+    const icon: TechIcon = { name: tech.name ?? tech.key, url: tech.url };
+    if (tech.invertInDark !== undefined) icon.invertInDark = tech.invertInDark;
     icons.push(icon);
   }
   return icons;
