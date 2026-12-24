@@ -110,6 +110,11 @@ describe('AdminLayout (WU-3: header, sidebar, outlet)', () => {
       'href',
       '/admin/technologies'
     );
+    // E12: legacy dump import page joins the sidebar.
+    expect(screen.getByRole('link', { name: 'adminNavImport' })).toHaveAttribute(
+      'href',
+      '/admin/import'
+    );
     expect(screen.getByTestId('admin-stub')).toBeInTheDocument();
     // Both switches are reused in the header (reuse-first: features, not forks).
     expect(screen.getByTestId('language-switch')).toBeInTheDocument();

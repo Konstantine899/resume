@@ -23,6 +23,8 @@ import type {
   ContactMessagesPageDto,
   ListContactMessagesQuery,
   ContactMessagePatchStatus,
+  ContentImportInput,
+  ImportResult,
   JobCreateDto,
   JobUpdateDto,
   ProjectCreateDto,
@@ -404,6 +406,31 @@ export const apiSlice = createApi({
         body: { status },
       }),
       invalidatesTags: ['ContactMessage'],
+    }),
+
+    // Legacy dump import (E12). Dry runs never invalidate; an applied import
+    // refreshes every content cache so the admin and public views catch up.
+    importContent: builder.mutation<ImportResult, ContentImportInput>({
+      query: (body) => ({ url: '/content/import', method: 'POST', body }),
+      async onQueryStarted(_arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          if (data?.applied) {
+            dispatch(
+              apiSlice.util.invalidateTags([
+                'AboutContent',
+                'ContactContent',
+                'Project',
+                'SkillCategory',
+                'Job',
+                'Technology',
+              ])
+            );
+          }
+        } catch {
+          // Errors reach the caller through `.unwrap()`.
+        }
+      },
     }),
   }),
 });

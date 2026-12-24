@@ -125,6 +125,14 @@ export const routerConfig: RouteObject[] = [
             Component: m.AdminContactMessagesPage,
           })),
       },
+      {
+        // Legacy dump import (E12) — own chunk.
+        path: 'import',
+        lazy: () =>
+          import('./Admin/ui/AdminImportPage/AdminImportPage').then((m) => ({
+            Component: m.AdminImportPage,
+          })),
+      },
     ],
   },
   { path: '*', loader: () => redirect('/') },

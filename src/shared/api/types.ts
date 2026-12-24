@@ -258,3 +258,54 @@ export type CreateContactMessageInput = {
   locale?: UserLanguage;
   website?: string;
 };
+
+// ============================================
+// Legacy content import DTOs (E12 POST /content/import)
+// ============================================
+
+export type ImportEntityCounts = {
+  about: number;
+  contact: number;
+  projects: number;
+  skillCategories: number;
+  jobs: number;
+  technologies: number;
+};
+
+export type ImportCounts = ImportEntityCounts & {
+  total: number;
+};
+
+export type ImportIssue = {
+  path: string;
+  message: string;
+};
+
+export type ImportCreatedUpdatedIds = {
+  projects: string[];
+  skillCategories: string[];
+  jobs: string[];
+  technologies: string[];
+};
+
+export type ImportResult = {
+  dryRun: boolean;
+  willWrite: boolean;
+  applied: boolean;
+  counts: ImportCounts;
+  newCounts: ImportCounts;
+  updatedCounts: ImportCounts;
+  createdIds: ImportCreatedUpdatedIds;
+  updatedIds: ImportCreatedUpdatedIds;
+  new: number;
+  updated: number;
+  errors: ImportIssue[];
+  validationErrors: ImportIssue[];
+  errorCount: number;
+  diff: string[];
+};
+
+export type ContentImportInput = {
+  dump: unknown;
+  dryRun?: boolean;
+};
