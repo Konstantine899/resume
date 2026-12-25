@@ -1,9 +1,10 @@
 /**
  * Размер аватара
- * @sm - 100px (компактный)
- * @md - 200px (стандартный)
- * @lg - 300px (крупный)
- * @xl - 300px (геройский, совпадает с lg)
+ *
+ * Основной Avatar: @sm — 40px, @md — 48px, @lg — 64px, @xl — 64px
+ * (совпадает с lg).
+ * Hero/About (AvatarHero, AvatarAbout): геройская шкала 100/200/300px —
+ * @sm — 100px, @md — 200px, @lg — 300px, @xl — 300px (совпадает с lg).
  */
 export type AvatarSize = 'sm' | 'md' | 'lg' | 'xl';
 
@@ -106,4 +107,6 @@ export interface AvatarAboutProps extends Omit<
   'variant' | 'fallback' | 'onError' | 'onLoad' | 'showGlow' | 'showRing'
 > {
   size?: 'sm' | 'md' | 'lg';
+  /** Максимальное количество инициалей (по умолчанию 2) */
+  maxInitials?: number;
 }

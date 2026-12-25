@@ -1,12 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { Meta } from '@storybook/react-vite';
 import type { ComponentType } from 'react';
-// Self-contained loadable placeholder used by avatar stories. The repo's real
-// avatar (src/shared/assets/avatar003.jpg) is used by the Hero feature and by
-// the AvatarHero/AvatarAbout stories; stories that render inline use a tiny
-// data-URI so the story is fully self-contained without an image dependency.
-const avatar1 =
-  "data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='64'%20height='64'%3E%3Ccircle%20cx='32'%20cy='32'%20r='32'%20fill='%23a3a3a3'/%3E%3C/svg%3E";
+// Self-contained loadable placeholder used by avatar stories. A tiny raster
+// PNG data-URI passes sanitizeImageSrc (SVG data-URIs are rejected as an XSS
+// vector) so stories are fully self-contained without an image dependency.
+export const AVATAR_STORY_SRC =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
 
 // ============================================
 // Shared configuration
@@ -55,7 +54,7 @@ export function storyDefault(args?: Record<string, unknown>): StoryFactory {
 /** Avatar with image source */
 export function storyWithImage(args?: Record<string, unknown>): StoryFactory {
   return {
-    args: { src: avatar1, showSkeleton: false, ...args },
+    args: { src: AVATAR_STORY_SRC, showSkeleton: false, ...args },
     parameters: {
       docs: {
         description: { story: 'Avatar with image source and effects.' },
@@ -134,12 +133,42 @@ export function storyThemeVariants(
   return {
     render: () => (
       <div style={{ display: 'flex', gap: '24px', alignItems: 'center' }}>
-        <div style={{ padding: '16px', background: '#fff', borderRadius: '8px' }}>
-          <p style={{ marginBottom: '8px', fontSize: '14px', color: '#666' }}>Light Theme</p>
+        <div
+          data-theme="light"
+          style={{
+            padding: '16px',
+            background: 'var(--color-surface)',
+            borderRadius: '8px',
+          }}
+        >
+          <p
+            style={{
+              marginBottom: '8px',
+              fontSize: '14px',
+              color: 'var(--color-text-secondary)',
+            }}
+          >
+            Light Theme
+          </p>
           <Component alt="Konstantine" {...props} />
         </div>
-        <div style={{ padding: '16px', background: '#1a1a1a', borderRadius: '8px' }}>
-          <p style={{ marginBottom: '8px', fontSize: '14px', color: '#999' }}>Dark Theme</p>
+        <div
+          data-theme="dark"
+          style={{
+            padding: '16px',
+            background: 'var(--color-surface)',
+            borderRadius: '8px',
+          }}
+        >
+          <p
+            style={{
+              marginBottom: '8px',
+              fontSize: '14px',
+              color: 'var(--color-text-secondary)',
+            }}
+          >
+            Dark Theme
+          </p>
           <Component alt="Konstantine" {...props} />
         </div>
       </div>
@@ -164,7 +193,7 @@ export function storyGradientStates(
       <div style={{ display: 'flex', gap: '24px', alignItems: 'center' }}>
         <Component alt="Loading" forceLoading={true} showSkeleton={true} {...extraProps} />
         <Component alt="Error" src="invalid.jpg" showSkeleton={false} {...extraProps} />
-        <Component alt="Loaded" src={avatar1} showSkeleton={false} {...extraProps} />
+        <Component alt="Loaded" src={AVATAR_STORY_SRC} showSkeleton={false} {...extraProps} />
       </div>
     ),
     parameters: {
@@ -190,7 +219,9 @@ export function storyHeroEffectsComparison(
   const renderCell = (alt: string, glow: boolean, ring: boolean, label: string) => (
     <div style={{ textAlign: 'center' }}>
       <Component alt={alt} size="lg" showGlow={glow} showRing={ring} {...(src ? { src } : {})} />
-      <p style={{ marginTop: '8px', fontSize: '14px', color: '#666' }}>{label}</p>
+      <p style={{ marginTop: '8px', fontSize: '14px', color: 'var(--color-text-secondary)' }}>
+        {label}
+      </p>
     </div>
   );
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { render, fireEvent } from '@testing-library/react';
+import { render, fireEvent, screen } from '@testing-library/react';
 import { AvatarAbout } from './AvatarAbout';
 
 describe('AvatarAbout', () => {
@@ -7,6 +7,7 @@ describe('AvatarAbout', () => {
     const { container } = render(<AvatarAbout alt="Test" showSkeleton={false} />);
     const avatar = container.firstChild as HTMLElement;
     expect(avatar.className).toContain('lg');
+    expect(avatar).toHaveAttribute('data-size', 'lg');
   });
 
   it('renders with small size', () => {
@@ -19,6 +20,16 @@ describe('AvatarAbout', () => {
     const { container } = render(<AvatarAbout alt="Test" size="md" showSkeleton={false} />);
     const avatar = container.firstChild as HTMLElement;
     expect(avatar.className).toContain('md');
+  });
+
+  it('uses the hero scale (100/200/300) for the inner Image', () => {
+    const { container } = render(
+      <AvatarAbout alt="Test" size="md" src="/test.png" showSkeleton={false} />
+    );
+
+    const figure = container.querySelector('figure') as HTMLElement;
+    expect(figure.style.width).toBe('200px');
+    expect(figure.style.height).toBe('200px');
   });
 
   it('renders with custom className', () => {
@@ -45,27 +56,62 @@ describe('AvatarAbout', () => {
     expect(avatar).toHaveAttribute('data-state', 'loading');
   });
 
-  it('calls handleError on image error', () => {
-    const testSrc = 'test-image.jpg';
-    const { container, rerender } = render(
-      <AvatarAbout alt="Test" src={testSrc} showSkeleton={false} />
+  it('shows the initials fallback and error state on image error', () => {
+    const { container } = render(
+      <AvatarAbout alt="Test User" src="test-image.jpg" showSkeleton={false} />
     );
     const img = container.querySelector('img') as HTMLImageElement;
     fireEvent.error(img);
-    rerender(<AvatarAbout alt="Test" src={testSrc} showSkeleton={false} />);
     const avatar = container.firstChild as HTMLElement;
     expect(avatar).toHaveAttribute('data-state', 'error');
+    expect(screen.getByText('TU')).toBeInTheDocument();
   });
 
-  it('calls handleLoad on image load', () => {
-    const testSrc = 'test-image.jpg';
-    const { container, rerender } = render(
-      <AvatarAbout alt="Test" src={testSrc} showSkeleton={false} />
+  it('updates to loaded state on image load', () => {
+    const { container } = render(
+      <AvatarAbout alt="Test" src="test-image.jpg" showSkeleton={false} />
     );
     const img = container.querySelector('img') as HTMLImageElement;
     fireEvent.load(img);
-    rerender(<AvatarAbout alt="Test" src={testSrc} showSkeleton={false} />);
     const avatar = container.firstChild as HTMLElement;
     expect(avatar).toHaveAttribute('data-state', 'loaded');
+  });
+
+  it('renders children', () => {
+    render(
+      <AvatarAbout alt="Test" showSkeleton={false}>
+        <span data-testid="about-child">Child</span>
+      </AvatarAbout>
+    );
+    expect(screen.getByTestId('about-child')).toBeInTheDocument();
+  });
+
+  it('forwards srcSet and priority to Image', () => {
+    const { container } = render(
+      <AvatarAbout
+        alt="Test"
+        src="/image.png"
+        srcSet="/small.png 1x, /large.png 2x"
+        priority
+        showSkeleton={false}
+      />
+    );
+
+    const img = container.querySelector('img') as HTMLImageElement;
+    expect(img.getAttribute('srcset')).toBe('/small.png 1x, /large.png 2x');
+    expect(img).toHaveAttribute('loading', 'eager');
+    expect(img).toHaveAttribute('fetchpriority', 'high');
+  });
+
+  it('forwards maxInitials to AvatarFallback', () => {
+    render(<AvatarAbout alt="John Doe Smith" maxInitials={3} showSkeleton={false} />);
+    expect(screen.getByText('JDS')).toBeInTheDocument();
+  });
+
+  it('suppresses role="img" and aria-label for empty alt', () => {
+    const { container } = render(<AvatarAbout alt="" showSkeleton={false} />);
+    const avatar = container.firstChild as HTMLElement;
+    expect(avatar).not.toHaveAttribute('role');
+    expect(avatar).not.toHaveAttribute('aria-label');
   });
 });

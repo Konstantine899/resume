@@ -39,10 +39,10 @@ export function validateAvatarProps(props: AvatarProps): void {
     );
   }
 
-  // Validate alt (required for accessibility). The portrait variant renders no
-  // initials fallback and is used decoratively (About vitrina: alt=""), so an
-  // empty alt is a legitimate contract there — warning would be dev noise.
-  if ((!alt || alt.trim() === '') && variant !== 'portrait') {
+  // Validate alt (required for accessibility unless explicitly decorative).
+  // An explicit empty alt (`alt=""`) is the decorative contract across
+  // variants; missing or whitespace-only alt is still ambiguous and warned.
+  if (typeof alt !== 'string' || (alt.trim() === '' && alt !== '')) {
     // eslint-disable-next-line no-console
     console.warn('Avatar: missing or empty "alt" prop. Alt text is required for accessibility.');
   }
@@ -77,7 +77,9 @@ export function validateAvatarProps(props: AvatarProps): void {
  */
 function isValidReactNode(node: unknown): boolean {
   if (node === null || node === undefined) return true;
-  if (typeof node === 'string' || typeof node === 'number') return true;
+  if (typeof node === 'string' || typeof node === 'number' || typeof node === 'boolean') {
+    return true;
+  }
   if (typeof node === 'object') return true; // React element, array, etc.
   return false;
 }

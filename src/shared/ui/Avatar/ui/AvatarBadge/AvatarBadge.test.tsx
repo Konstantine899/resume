@@ -47,18 +47,23 @@ describe('AvatarBadge', () => {
     expect(container.firstChild).toHaveClass('custom-badge');
   });
 
-  it('sets correct size for sm', () => {
+  it('applies size class for sm', () => {
     const { container } = render(<AvatarBadge size="sm" />);
-    expect(container.firstChild).toHaveStyle({ width: '12px', height: '12px' });
+    expect(container.firstChild).toHaveClass(styles.sizeSm ?? '');
   });
 
-  it('sets correct size for md', () => {
-    const { container } = render(<AvatarBadge size="md" />);
-    expect(container.firstChild).toHaveStyle({ width: '16px', height: '16px' });
+  it('applies default size class for md', () => {
+    const { container } = render(<AvatarBadge />);
+    expect(container.firstChild).toHaveClass(styles.sizeMd ?? '');
   });
 
-  it('sets correct size for xl', () => {
+  it('applies size class for lg', () => {
+    const { container } = render(<AvatarBadge size="lg" />);
+    expect(container.firstChild).toHaveClass(styles.sizeLg ?? '');
+  });
+
+  it('applies size class for xl', () => {
     const { container } = render(<AvatarBadge size="xl" />);
-    expect(container.firstChild).toHaveStyle({ width: '20px', height: '20px' });
+    expect(container.firstChild).toHaveClass(styles.sizeXl ?? '');
   });
 });

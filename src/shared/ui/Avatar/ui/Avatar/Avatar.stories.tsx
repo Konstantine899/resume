@@ -1,8 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect } from 'storybook/test';
-const portraitSrc = '';
 import { Avatar } from './Avatar';
-import { createMeta } from './Avatar.storiesHelper';
+import { AVATAR_STORY_SRC, createMeta } from './Avatar.storiesHelper';
 
 const meta: Meta<typeof Avatar> = {
   // NOTE: the `title` must ALSO be a literal here — the SB10 indexer parses
@@ -65,7 +64,7 @@ export const Portrait: Story = {
     <div style={{ width: '320px', aspectRatio: '3 / 4' }}>
       <Avatar
         variant="portrait"
-        src={portraitSrc}
+        src={AVATAR_STORY_SRC}
         alt=""
         style={{ width: '100%', height: '100%' }}
       />

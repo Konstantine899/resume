@@ -36,7 +36,18 @@ export const AvatarGroup: React.FC<AvatarGroupProps> = ({
   overflowText = '+{{count}}',
 }) => {
   const childArray = React.Children.toArray(children);
-  const visibleAvatars = childArray.slice(0, max);
+  const visibleAvatars = childArray.slice(0, max).map((child) => {
+    if (!React.isValidElement(child) || typeof child.type === 'string') {
+      return child;
+    }
+
+    const childProps = child.props as { size?: unknown };
+    if (childProps.size !== undefined) {
+      return child;
+    }
+
+    return React.cloneElement(child, { size } as Partial<typeof child.props>);
+  });
   const remainingCount = childArray.length - max;
   const showOverflow = remainingCount > 0;
 
@@ -48,11 +59,15 @@ export const AvatarGroup: React.FC<AvatarGroupProps> = ({
 
   return (
     <div className={groupClasses} role="group" aria-label="Avatar group">
-      {visibleAvatars.map((child, index) => (
-        <div key={index} className={styles.avatar}>
-          {child}
-        </div>
-      ))}
+      {visibleAvatars.map((child, index) => {
+        const key = React.isValidElement(child) && child.key != null ? child.key : index;
+
+        return (
+          <div key={key} className={styles.avatar}>
+            {child}
+          </div>
+        );
+      })}
       {showOverflow && (
         <div className={styles.overflow} aria-label={`${remainingCount} more users`}>
           {overflowText.replace('{{count}}', String(remainingCount))}

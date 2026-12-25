@@ -27,13 +27,29 @@ describe('validateAvatarProps', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('invalid variant'));
   });
 
-  it('warns on missing/empty alt', () => {
-    validateAvatarProps({ alt: '' } as never);
+  it('does not warn on explicit empty alt (decorative)', () => {
+    validateAvatarProps({ alt: '' });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('warns on whitespace-only alt', () => {
+    validateAvatarProps({ alt: '   ' } as never);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('alt'));
   });
 
-  it('warns on an invalid fallback type (boolean)', () => {
-    validateAvatarProps({ fallback: true } as never);
+  it('warns on missing alt', () => {
+    validateAvatarProps({} as never);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('alt'));
+  });
+
+  it('accepts boolean ReactNode fallback values', () => {
+    validateAvatarProps({ alt: 'Valid', fallback: true } as never);
+    validateAvatarProps({ alt: 'Valid', fallback: false } as never);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('warns on an invalid fallback type (symbol)', () => {
+    validateAvatarProps({ alt: 'Valid', fallback: Symbol('bad') } as never);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('fallback'));
   });
 
@@ -57,9 +73,9 @@ describe('validateAvatarProps', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('does not demand alt text for the decorative portrait variant', () => {
-    // Portrait renders no initials fallback — an empty alt is the legitimate
-    // decorative contract (About vitrina uses it), so no warning is expected.
+  it('accepts explicit empty alt as decorative across variants', () => {
+    validateAvatarProps({ alt: '', variant: 'circle' } as never);
+    validateAvatarProps({ alt: '', variant: 'square' } as never);
     validateAvatarProps({ alt: '', variant: 'portrait' } as never);
     expect(warn).not.toHaveBeenCalled();
   });

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { AvatarGroup } from './AvatarGroup';
+import { Avatar } from '../Avatar/Avatar';
 
 describe('AvatarGroup', () => {
   it('renders all children when within max', () => {
@@ -88,5 +89,35 @@ describe('AvatarGroup', () => {
     );
 
     expect(container.firstChild).toHaveClass('custom-group');
+  });
+
+  it('propagates size to Avatar children', () => {
+    const { container } = render(
+      <AvatarGroup size="lg" max={3}>
+        <Avatar alt="Alice" showSkeleton={false} />
+        <Avatar alt="Bob" showSkeleton={false} />
+      </AvatarGroup>
+    );
+
+    const avatars = container.querySelectorAll('[data-variant="circle"]');
+    expect(avatars.length).toBe(2);
+    avatars.forEach((avatar) => {
+      expect(avatar).toHaveAttribute('data-size', 'lg');
+    });
+  });
+
+  it('preserves explicit child size and skips raw DOM children', () => {
+    const { container } = render(
+      <AvatarGroup size="xl" max={3}>
+        <Avatar alt="Alice" size="sm" showSkeleton={false} />
+        <div data-testid="raw-child" />
+      </AvatarGroup>
+    );
+
+    const avatar = container.querySelector('[data-variant="circle"]');
+    expect(avatar).toHaveAttribute('data-size', 'sm');
+    const rawChild = screen.getByTestId('raw-child');
+    expect(rawChild).toBeInTheDocument();
+    expect(rawChild).not.toHaveAttribute('data-size');
   });
 });

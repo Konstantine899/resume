@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, waitFor } from 'storybook/test';
-import avatar1 from '@/shared/assets/avatar003.jpg';
 import { AvatarAbout } from './AvatarAbout';
 import {
+  AVATAR_STORY_SRC,
   createMeta,
   storyDefault,
   storyWithImage,
@@ -31,6 +31,11 @@ const meta: Meta<typeof AvatarAbout> = {
       description: 'Avatar size',
       table: { defaultValue: { summary: "'lg'" } },
     },
+    maxInitials: {
+      control: { type: 'number', min: 1, max: 3 },
+      description: 'Maximum number of initials in the fallback',
+      table: { defaultValue: { summary: '2' } },
+    },
     showSkeleton: {
       control: 'boolean',
       description: 'Show skeleton loading state',
@@ -47,11 +52,9 @@ export const Default: Story = {
   ...storyDefault({ alt: 'Avatar', size: 'lg', maxInitials: 2 }),
   play: async ({ canvasElement }) => {
     const avatar = canvasElement.querySelector('[role="img"]');
-    if (avatar) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(avatar.getAttribute('data-size')).toBe('lg');
-      expect(avatar.getAttribute('data-variant')).toBe('circle');
-    }
+    expect(avatar).not.toBeNull();
+    expect(avatar?.getAttribute('data-size')).toBe('lg');
+    expect(avatar?.getAttribute('data-variant')).toBe('circle');
   },
 };
 
@@ -60,15 +63,15 @@ export const WithImage: Story = {
   play: async ({ canvasElement }) => {
     const avatar = canvasElement.querySelector('[role="img"]');
     const image = canvasElement.querySelector('img');
-    if (avatar && image) {
-      await waitFor(
-        () => {
-          expect(image.complete).toBe(true);
-          expect(avatar.getAttribute('data-state')).toBe('loaded');
-        },
-        { timeout: 3000 }
-      );
-    }
+    expect(avatar).not.toBeNull();
+    expect(image).not.toBeNull();
+    await waitFor(
+      () => {
+        expect(image?.complete).toBe(true);
+        expect(avatar?.getAttribute('data-state')).toBe('loaded');
+      },
+      { timeout: 3000 }
+    );
   },
 };
 
@@ -76,7 +79,6 @@ export const AllSizes: Story = {
   ...storyAllSizes(AvatarAbout, ['sm', 'md', 'lg']),
   play: async ({ canvasElement }) => {
     const avatars = canvasElement.querySelectorAll('[role="img"]');
-    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(avatars.length).toBe(3);
     const sizes = Array.from(avatars).map((a) => a.getAttribute('data-size'));
     expect(sizes.join(',')).toBe('sm,md,lg');
@@ -87,10 +89,8 @@ export const Loading: Story = {
   ...storyLoading({ alt: 'Loading...', size: 'lg', maxInitials: 2 }),
   play: async ({ canvasElement }) => {
     const avatar = canvasElement.querySelector('[role="img"]');
-    if (avatar) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(avatar.getAttribute('data-state')).toBe('loading');
-    }
+    expect(avatar).not.toBeNull();
+    expect(avatar?.getAttribute('data-state')).toBe('loading');
   },
 };
 
@@ -107,9 +107,13 @@ export const SingleInitial: Story = {
 };
 
 export const ThemeVariants: Story = {
-  ...storyThemeVariants(AvatarAbout, { src: avatar1, size: 'lg' }),
+  ...storyThemeVariants(AvatarAbout, {
+    src: AVATAR_STORY_SRC,
+    size: 'lg',
+    maxInitials: 2,
+  }),
 };
 
 export const WithGradientBorder: Story = {
-  ...storyGradientStates(AvatarAbout, { size: 'lg' }),
+  ...storyGradientStates(AvatarAbout, { size: 'lg', maxInitials: 2 }),
 };
