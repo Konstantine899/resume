@@ -365,4 +365,539 @@ describe('useScrollAnimation', () => {
       expect(onAnimationStart).toHaveBeenCalledTimes(1);
     });
   });
+
+  // ============================================
+  // Delay Semantics (all triggers)
+  // ============================================
+  describe('delay semantics', () => {
+    it('triggerAnimation waits for delay before starting', () => {
+      const onStart = vi.fn();
+      const onComplete = vi.fn();
+
+      const { result } = renderHook(() =>
+        useScrollAnimation({
+          delay: 500,
+          duration: 300,
+          onAnimationStart: onStart,
+          onAnimationComplete: onComplete,
+        })
+      );
+
+      act(() => {
+        result.current.triggerAnimation();
+      });
+
+      expect(result.current.isVisible).toBe(false);
+      expect(result.current.isAnimating).toBe(false);
+      expect(onStart).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(499);
+      });
+      expect(result.current.isVisible).toBe(false);
+      expect(result.current.isAnimating).toBe(false);
+      expect(onStart).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(result.current.isVisible).toBe(true);
+      expect(result.current.isAnimating).toBe(true);
+      expect(onStart).toHaveBeenCalledTimes(1);
+      expect(onComplete).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(299);
+      });
+      expect(result.current.isAnimating).toBe(true);
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(result.current.isAnimating).toBe(false);
+      expect(result.current.hasAnimated).toBe(true);
+      expect(onComplete).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores repeated triggerAnimation calls while delay or animation is pending', () => {
+      const onStart = vi.fn();
+      const { result } = renderHook(() =>
+        useScrollAnimation({ delay: 300, duration: 300, onAnimationStart: onStart })
+      );
+
+      act(() => {
+        result.current.triggerAnimation();
+        result.current.triggerAnimation();
+      });
+
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(onStart).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        result.current.triggerAnimation();
+      });
+      expect(onStart).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(result.current.hasAnimated).toBe(true);
+    });
+  });
+
+  // ============================================
+  // Cleanup Tests
+  // ============================================
+  describe('cleanup', () => {
+    it('clears pending delay timer on unmount', () => {
+      const onStart = vi.fn();
+      const { result, unmount } = renderHook(() =>
+        useScrollAnimation({ delay: 500, onAnimationStart: onStart })
+      );
+
+      act(() => {
+        result.current.triggerAnimation();
+      });
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(onStart).not.toHaveBeenCalled();
+    });
+
+    it('clears completion timer on unmount', () => {
+      const onComplete = vi.fn();
+      const { result, unmount } = renderHook(() =>
+        useScrollAnimation({ duration: 500, onAnimationComplete: onComplete })
+      );
+
+      act(() => {
+        result.current.triggerAnimation();
+      });
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(onComplete).not.toHaveBeenCalled();
+    });
+
+    it('clears pending debounce timer on unmount', () => {
+      const onStart = vi.fn();
+      const { result, rerender, unmount } = renderHook(
+        (opts: UseScrollAnimationOptions) => useScrollAnimation(opts),
+        {
+          initialProps: {
+            delay: 0,
+            duration: 300,
+            debounceDelay: 200,
+            onAnimationStart: onStart,
+          } as UseScrollAnimationOptions,
+        }
+      );
+
+      attachRefAndRerender(result, rerender, {
+        delay: 0,
+        duration: 300,
+        debounceDelay: 200,
+        onAnimationStart: onStart,
+      });
+
+      const observer = MockIntersectionObserver.instances[0];
+      expect(observer).toBeDefined();
+
+      act(() => {
+        observer?.trigger([{ isIntersecting: true } as IntersectionObserverEntry]);
+      });
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(onStart).not.toHaveBeenCalled();
+    });
+
+    it('cancels pending debounce when debounceDelay changes', () => {
+      const onStart = vi.fn();
+      const props: UseScrollAnimationOptions = {
+        delay: 0,
+        duration: 300,
+        debounceDelay: 200,
+        onAnimationStart: onStart,
+      };
+      const { result, rerender } = renderHook(
+        (opts: UseScrollAnimationOptions) => useScrollAnimation(opts),
+        { initialProps: props }
+      );
+
+      attachRefAndRerender(result, rerender, props);
+
+      const observer = MockIntersectionObserver.instances[0];
+      act(() => {
+        observer?.trigger([{ isIntersecting: true } as IntersectionObserverEntry]);
+      });
+
+      rerender({ ...props, threshold: 0.2, debounceDelay: 50 });
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+
+      expect(onStart).not.toHaveBeenCalled();
+    });
+
+    it('clears fallback timer on unmount when IntersectionObserver throws', () => {
+      class ThrowingIntersectionObserver {
+        constructor() {
+          throw new Error('IntersectionObserver unavailable');
+        }
+      }
+      vi.stubGlobal('IntersectionObserver', ThrowingIntersectionObserver);
+
+      const onStart = vi.fn();
+      const { result, rerender, unmount } = renderHook(
+        (opts: UseScrollAnimationOptions) => useScrollAnimation(opts),
+        { initialProps: { onAnimationStart: onStart } as UseScrollAnimationOptions }
+      );
+
+      result.current.ref.current = document.createElement('div');
+      rerender({ onAnimationStart: onStart, threshold: 0.2 });
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+
+      act(() => {
+        vi.advanceTimersByTime(10);
+      });
+      expect(onStart).not.toHaveBeenCalled();
+    });
+
+    it('clears fallback timer when disabled changes', () => {
+      class ThrowingIntersectionObserver {
+        constructor() {
+          throw new Error('IntersectionObserver unavailable');
+        }
+      }
+      vi.stubGlobal('IntersectionObserver', ThrowingIntersectionObserver);
+
+      const onStart = vi.fn();
+      const { result, rerender } = renderHook(
+        (opts: UseScrollAnimationOptions) => useScrollAnimation(opts),
+        { initialProps: { onAnimationStart: onStart } as UseScrollAnimationOptions }
+      );
+
+      result.current.ref.current = document.createElement('div');
+      rerender({ onAnimationStart: onStart, threshold: 0.2 });
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+      rerender({ onAnimationStart: onStart, threshold: 0.2, disabled: true });
+      expect(vi.getTimerCount()).toBe(0);
+
+      act(() => {
+        vi.advanceTimersByTime(10);
+      });
+      expect(onStart).not.toHaveBeenCalled();
+    });
+
+    it('does not create observer when disabled', () => {
+      const { result, rerender } = renderHook(
+        (opts: UseScrollAnimationOptions) => useScrollAnimation(opts),
+        { initialProps: { disabled: true } as UseScrollAnimationOptions }
+      );
+
+      result.current.ref.current = document.createElement('div');
+      rerender({ disabled: true, threshold: 0.2 });
+
+      expect(MockIntersectionObserver.instances).toHaveLength(0);
+    });
+  });
+
+  // ============================================
+  // IntersectionObserver fallback
+  // ============================================
+  describe('IntersectionObserver fallback', () => {
+    it('honors delay and does not replay after completion when the observer throws', () => {
+      class ThrowingIntersectionObserver {
+        constructor() {
+          throw new Error('IntersectionObserver unavailable');
+        }
+      }
+      vi.stubGlobal('IntersectionObserver', ThrowingIntersectionObserver);
+
+      const onStart = vi.fn();
+      const onComplete = vi.fn();
+      const baseProps: UseScrollAnimationOptions = {
+        triggerOnce: true,
+        delay: 300,
+        duration: 400,
+        onAnimationStart: onStart,
+        onAnimationComplete: onComplete,
+      };
+
+      const { result, rerender } = renderHook(
+        (opts: UseScrollAnimationOptions) => useScrollAnimation(opts),
+        { initialProps: baseProps }
+      );
+
+      result.current.ref.current = document.createElement('div');
+      rerender({ ...baseProps, threshold: 0.2 });
+
+      // Fallback timeout fires on the next tick, then waits for the configured delay
+      act(() => {
+        vi.advanceTimersByTime(0);
+      });
+      expect(onStart).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(299);
+      });
+      expect(onStart).not.toHaveBeenCalled();
+      expect(result.current.isVisible).toBe(false);
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(onStart).toHaveBeenCalledTimes(1);
+      expect(result.current.isAnimating).toBe(true);
+
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(onComplete).toHaveBeenCalledTimes(1);
+      expect(result.current.isAnimating).toBe(false);
+      expect(result.current.hasAnimated).toBe(true);
+      expect(result.current.isVisible).toBe(true);
+
+      // Effect rerun (threshold change) must not replay the completed animation
+      rerender({ ...baseProps, threshold: 0.3 });
+      act(() => {
+        vi.advanceTimersByTime(10);
+      });
+      expect(onStart).toHaveBeenCalledTimes(1);
+      expect(onComplete).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // ============================================
+  // Intersection Semantics
+  // ============================================
+  describe('intersection semantics', () => {
+    it('unobserves the element on intersecting when triggerOnce is true', () => {
+      const { result, rerender } = renderHook(
+        (opts: UseScrollAnimationOptions) => useScrollAnimation(opts),
+        {
+          initialProps: {
+            triggerOnce: true,
+            debounceDelay: 100,
+          } as UseScrollAnimationOptions,
+        }
+      );
+
+      const element = document.createElement('div');
+      result.current.ref.current = element;
+      rerender({ triggerOnce: true, debounceDelay: 100, threshold: 0.2 });
+
+      const observer = MockIntersectionObserver.instances[0];
+      act(() => {
+        observer?.trigger([{ isIntersecting: true } as IntersectionObserverEntry]);
+      });
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+
+      expect(observer?.unobserve).toHaveBeenCalledWith(element);
+    });
+
+    it('handles repeat intersections and cancels pending delay when triggerOnce is false', () => {
+      const onStart = vi.fn();
+      const { result, rerender } = renderHook(
+        (opts: UseScrollAnimationOptions) => useScrollAnimation(opts),
+        {
+          initialProps: {
+            triggerOnce: false,
+            delay: 300,
+            duration: 200,
+            debounceDelay: 100,
+            onAnimationStart: onStart,
+          } as UseScrollAnimationOptions,
+        }
+      );
+
+      result.current.ref.current = document.createElement('div');
+      rerender({
+        triggerOnce: false,
+        delay: 300,
+        duration: 200,
+        debounceDelay: 100,
+        onAnimationStart: onStart,
+        threshold: 0.2,
+      });
+
+      const observer = MockIntersectionObserver.instances[0];
+      act(() => {
+        observer?.trigger([{ isIntersecting: true } as IntersectionObserverEntry]);
+        observer?.trigger([{ isIntersecting: true } as IntersectionObserverEntry]);
+      });
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(onStart).not.toHaveBeenCalled();
+      expect(result.current.isVisible).toBe(false);
+
+      // Another intersection while delay is pending must not schedule twice
+      act(() => {
+        observer?.trigger([{ isIntersecting: true } as IntersectionObserverEntry]);
+      });
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(onStart).not.toHaveBeenCalled();
+
+      // Leaving viewport cancels pending delay and stays hidden
+      act(() => {
+        observer?.trigger([{ isIntersecting: false } as IntersectionObserverEntry]);
+      });
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(onStart).not.toHaveBeenCalled();
+      expect(result.current.isVisible).toBe(false);
+
+      // Re-entering viewport triggers the delayed animation
+      act(() => {
+        observer?.trigger([{ isIntersecting: true } as IntersectionObserverEntry]);
+      });
+      act(() => {
+        vi.advanceTimersByTime(100 + 300);
+      });
+      expect(onStart).toHaveBeenCalledTimes(1);
+      expect(result.current.isVisible).toBe(true);
+      expect(result.current.isAnimating).toBe(true);
+
+      // Intersection during animation is ignored
+      act(() => {
+        observer?.trigger([{ isIntersecting: true } as IntersectionObserverEntry]);
+      });
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(onStart).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      expect(result.current.isAnimating).toBe(false);
+      expect(result.current.isVisible).toBe(true);
+    });
+  });
+
+  // ============================================
+  // Latest Callbacks/Options Tests
+  // ============================================
+  describe('latest callbacks and options', () => {
+    it('keeps observer and completion stable when callbacks and duration change mid-animation', () => {
+      const start1 = vi.fn();
+      const start2 = vi.fn();
+      const complete1 = vi.fn();
+      const complete2 = vi.fn();
+      const baseProps: UseScrollAnimationOptions = {
+        triggerOnce: true,
+        duration: 700,
+        debounceDelay: 100,
+        onAnimationStart: start1,
+        onAnimationComplete: complete1,
+      };
+
+      const { result, rerender } = renderHook(
+        (opts: UseScrollAnimationOptions) => useScrollAnimation(opts),
+        { initialProps: baseProps }
+      );
+
+      result.current.ref.current = document.createElement('div');
+      rerender({ ...baseProps, threshold: 0.2 });
+
+      const observer = MockIntersectionObserver.instances[0];
+      expect(MockIntersectionObserver.instances).toHaveLength(1);
+
+      act(() => {
+        observer?.trigger([{ isIntersecting: true } as IntersectionObserverEntry]);
+      });
+
+      // Change callbacks and duration before the debounced handler starts animation
+      rerender({
+        ...baseProps,
+        threshold: 0.2,
+        duration: 300,
+        onAnimationStart: start2,
+        onAnimationComplete: complete2,
+      });
+
+      expect(MockIntersectionObserver.instances).toHaveLength(1);
+      expect(observer?.disconnect).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(start2).toHaveBeenCalledTimes(1);
+      expect(start1).not.toHaveBeenCalled();
+      expect(result.current.isAnimating).toBe(true);
+
+      act(() => {
+        vi.advanceTimersByTime(299);
+      });
+      expect(result.current.isAnimating).toBe(true);
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(complete2).toHaveBeenCalledTimes(1);
+      expect(complete1).not.toHaveBeenCalled();
+      expect(result.current.isAnimating).toBe(false);
+      expect(result.current.hasAnimated).toBe(true);
+    });
+
+    it('uses latest completion callback even when it changes mid-animation', () => {
+      const complete1 = vi.fn();
+      const complete2 = vi.fn();
+      const baseProps: UseScrollAnimationOptions = {
+        duration: 500,
+        debounceDelay: 0,
+        onAnimationComplete: complete1,
+      };
+
+      const { result, rerender } = renderHook(
+        (opts: UseScrollAnimationOptions) => useScrollAnimation(opts),
+        { initialProps: baseProps }
+      );
+
+      act(() => {
+        result.current.triggerAnimation();
+      });
+      expect(result.current.isAnimating).toBe(true);
+
+      rerender({ ...baseProps, onAnimationComplete: complete2 });
+
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(complete2).toHaveBeenCalledTimes(1);
+      expect(complete1).not.toHaveBeenCalled();
+      expect(result.current.isAnimating).toBe(false);
+    });
+  });
 });
