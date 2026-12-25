@@ -20,13 +20,7 @@ import type { AnimatedSectionComponent, AnimatedSectionProps } from '../model/ty
 import { ANIMATION_CONSTANTS } from '../model/constants';
 import styles from './AnimatedSection.module.scss';
 
-type ClampOptions = {
-  min: number;
-  max: number;
-  fallback: number;
-};
-
-const clampNumber = (value: number, { min, max, fallback }: ClampOptions): number => {
+const clampNumber = (value: number, min: number, max: number, fallback: number): number => {
   if (!Number.isFinite(value)) return fallback;
   return Math.min(max, Math.max(min, value));
 };
@@ -94,21 +88,19 @@ const AnimatedSectionBase = forwardRef<HTMLElement, AnimatedSectionProps>(
     },
     ref
   ) => {
-    const normalizedDelay = clampNumber(delay, {
-      min: ANIMATION_CONSTANTS.MIN_DELAY,
-      max: ANIMATION_CONSTANTS.MAX_DELAY,
-      fallback: ANIMATION_CONSTANTS.DEFAULT_DELAY,
-    });
-    const normalizedDuration = clampNumber(duration, {
-      min: ANIMATION_CONSTANTS.MIN_DURATION,
-      max: ANIMATION_CONSTANTS.MAX_DURATION,
-      fallback: ANIMATION_CONSTANTS.DEFAULT_DURATION,
-    });
-    const normalizedThreshold = clampNumber(threshold, {
-      min: 0,
-      max: 1,
-      fallback: ANIMATION_CONSTANTS.DEFAULT_THRESHOLD,
-    });
+    const normalizedDelay = clampNumber(
+      delay,
+      ANIMATION_CONSTANTS.MIN_DELAY,
+      ANIMATION_CONSTANTS.MAX_DELAY,
+      ANIMATION_CONSTANTS.DEFAULT_DELAY
+    );
+    const normalizedDuration = clampNumber(
+      duration,
+      ANIMATION_CONSTANTS.MIN_DURATION,
+      ANIMATION_CONSTANTS.MAX_DURATION,
+      ANIMATION_CONSTANTS.DEFAULT_DURATION
+    );
+    const normalizedThreshold = clampNumber(threshold, 0, 1, ANIMATION_CONSTANTS.DEFAULT_THRESHOLD);
     const normalizedStagger = Number.isFinite(stagger) && stagger > 0 ? stagger : 0;
 
     // Only onScroll uses the observer; every trigger honors delay and animates

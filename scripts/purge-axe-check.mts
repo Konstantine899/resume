@@ -169,20 +169,47 @@ async function main() {
         theme,
         { timeout: 5_000 }
       );
-      // Settle transient motion state: AnimatedSection sets aria-hidden
-      // while its entrance animation runs (SR4, ~900ms). axe would race
-      // that window — the baseline only ever captures settled-state
-      // violations, so scan after the animations finish. Best-effort: a
-      // STUCK aria-hidden still surfaces below as a real violation.
+      // Settle transient motion state: AnimatedSection exposes
+      // data-state="hidden" | "animating" | "visible" (SR4, ~700ms
+      // entrance). Mid-transition opacity makes axe blend alpha and report
+      // false color-contrast violations, so wait until no section is
+      // animating, every section inside the observer viewport has started
+      // (threshold 0.1, bottom -50px root margin), and visible sections have
+      // settled at opacity 1 with no running transitions. Best-effort: a
+      // stuck animated section still surfaces below as a real violation.
       await page
         .waitForFunction(
-          () =>
-            document.querySelectorAll('[data-testid="animated-section"][aria-hidden]').length === 0,
+          () => {
+            const rootBottom = window.innerHeight - 50;
+            const sections = Array.from(
+              document.querySelectorAll('[data-testid="animated-section"]')
+            );
+            return sections.every((section) => {
+              const state = section.getAttribute('data-state');
+              if (state === 'animating') return false;
+
+              const rect = section.getBoundingClientRect();
+              const visibleHeight = Math.max(
+                0,
+                Math.min(rect.bottom, rootBottom) - Math.max(rect.top, 0)
+              );
+              const inObserverViewport =
+                rect.right > 0 &&
+                rect.left < window.innerWidth &&
+                rect.height > 0 &&
+                visibleHeight / rect.height >= 0.1;
+              if (state === 'hidden') return !inObserverViewport;
+
+              if (getComputedStyle(section).opacity !== '1') return false;
+              return !section
+                .getAnimations({ subtree: true })
+                .some((animation) => animation.playState === 'running');
+            });
+          },
+          undefined,
           { timeout: 5_000 }
         )
-        .catch(() =>
-          console.log(`  (note: animated sections still aria-hidden after 5s — ${path})`)
-        );
+        .catch(() => console.log(`  (note: animated sections did not settle within 5s — ${path})`));
       await page.addScriptTag({ content: axeSource });
 
       const metrics = await page.evaluate(() => {

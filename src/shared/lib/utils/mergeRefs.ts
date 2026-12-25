@@ -14,15 +14,24 @@ const sameRefs = <T>(a: ReactRef<T>[], b: ReactRef<T>[]): boolean => {
   const counts = new Map<ReactRef<T>, number>();
   a.forEach((ref) => counts.set(ref, (counts.get(ref) ?? 0) + 1));
   return b.every((ref) => {
-    const count = counts.get(ref) ?? 0;
-    if (count === 0) return false;
+    const count = counts.get(ref);
+    if (!count) return false;
     counts.set(ref, count - 1);
     return true;
   });
 };
 
-const uniqueRefs = <T>(refs: ReactRef<T>[]): ReactRef<T>[] =>
-  refs.filter((ref, index) => Boolean(ref) && refs.indexOf(ref) === index);
+const uniqueRefs = <T>(refs: ReactRef<T>[]): ReactRef<T>[] => [...new Set(refs)].filter(Boolean);
+
+const assignRef = <T>(ref: ReactRef<T>, node: T | null): void => {
+  if (!ref) return;
+  if (typeof ref === 'function') {
+    ref(node);
+  } else if ('current' in ref) {
+    // eslint-disable-next-line no-param-reassign
+    (ref as MutableRefObject<T | null>).current = node;
+  }
+};
 
 /**
  * Merges multiple React refs into a single callback ref.
@@ -42,19 +51,7 @@ const uniqueRefs = <T>(refs: ReactRef<T>[]): ReactRef<T>[] =>
  */
 export function mergeRefs<T>(...refs: ReactRef<T>[]): (node: T | null) => void {
   return (node: T | null) => {
-    refs.forEach((ref) => {
-      if (!ref) return;
-
-      if (typeof ref === 'function') {
-        ref(node);
-        return;
-      }
-
-      if ('current' in ref) {
-        // eslint-disable-next-line no-param-reassign
-        (ref as MutableRefObject<T | null>).current = node;
-      }
-    });
+    refs.forEach((ref) => assignRef(ref, node));
   };
 }
 
@@ -68,20 +65,17 @@ export function mergeRefs<T>(...refs: ReactRef<T>[]): (node: T | null) => void {
  */
 export function useMergeRefs<T>(...refs: ReactRef<T>[]): (node: T | null) => void {
   const refsRef = useRef<ReactRef<T>[]>(refs);
-  const previousRefsRef = useRef<ReactRef<T>[]>(refs);
   const nodeRef = useRef<T | null>(null);
 
   const callback = useCallback((node: T | null) => {
     nodeRef.current = node;
-    mergeRefs(...refsRef.current)(node);
+    refsRef.current.forEach((ref) => assignRef(ref, node));
   }, []);
 
   useLayoutEffect(() => {
-    const previousRefs = previousRefsRef.current;
+    const previousRefs = refsRef.current;
     const nextRefs = refs;
-
     refsRef.current = nextRefs;
-    previousRefsRef.current = nextRefs;
 
     if (sameRefs(previousRefs, nextRefs)) {
       return;
@@ -97,12 +91,8 @@ export function useMergeRefs<T>(...refs: ReactRef<T>[]): (node: T | null) => voi
     const removedRefs = uniquePreviousRefs.filter((ref) => !nextRefs.includes(ref));
     const addedRefs = uniqueNextRefs.filter((ref) => !previousRefs.includes(ref));
 
-    removedRefs.forEach((ref) => {
-      mergeRefs(ref)(null);
-    });
-    addedRefs.forEach((ref) => {
-      mergeRefs(ref)(node);
-    });
+    removedRefs.forEach((ref) => assignRef(ref, null));
+    addedRefs.forEach((ref) => assignRef(ref, node));
   }, [refs]);
 
   return callback;
