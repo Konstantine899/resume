@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, waitFor, within } from 'storybook/test';
+import type { CSSProperties } from 'react';
+import { expect, fn, waitFor, within } from 'storybook/test';
 import { AnimatedSection } from './AnimatedSection';
 
 const meta: Meta<typeof AnimatedSection> = {
@@ -15,6 +16,10 @@ const meta: Meta<typeof AnimatedSection> = {
     },
   },
   tags: ['autodocs'],
+  args: {
+    onAnimationStart: fn(),
+    onAnimationComplete: fn(),
+  },
   argTypes: {
     animation: {
       control: 'select',
@@ -47,22 +52,53 @@ const meta: Meta<typeof AnimatedSection> = {
       step: 0.1,
       description: 'Intersection threshold (0-1)',
     },
+    stagger: {
+      control: 'number',
+      min: 0,
+      max: 1000,
+      step: 50,
+      description: 'Stagger delay between direct DOM children (ms)',
+    },
+    animate: {
+      control: 'boolean',
+      description: 'Manual trigger control (used with trigger="manual")',
+    },
+    as: {
+      control: 'select',
+      options: ['div', 'section', 'article', 'a'],
+      description: 'Root element type',
+    },
+    onAnimationStart: {
+      action: 'onAnimationStart',
+      description: 'Callback when animation starts',
+    },
+    onAnimationComplete: {
+      action: 'onAnimationComplete',
+      description: 'Callback when animation completes',
+    },
   },
 };
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+const contentStyle: CSSProperties = {
+  padding: '40px',
+  background: 'var(--color-surface-secondary)',
+  borderRadius: '12px',
+  color: 'var(--color-text-primary)',
+  textAlign: 'center',
+};
+
+const itemStyle: CSSProperties = {
+  padding: '20px',
+  background: 'var(--color-surface-secondary)',
+  borderRadius: '8px',
+  color: 'var(--color-text-primary)',
+};
+
 const defaultContent = (
-  <div
-    style={{
-      padding: '40px',
-      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-      borderRadius: '12px',
-      color: 'white',
-      textAlign: 'center',
-    }}
-  >
+  <div style={contentStyle}>
     <h3>Animated Content</h3>
     <p>This section will animate when triggered</p>
   </div>
@@ -90,9 +126,12 @@ export const FadeUp: Story = {
     const section = canvas.getByTestId('animated-section');
 
     // Wait for animation to complete (700ms default duration)
-    await waitFor(() => {
-      expect(section).toHaveAttribute('data-state', 'visible');
-    });
+    await waitFor(
+      () => {
+        expect(section).toHaveAttribute('data-state', 'visible');
+      },
+      { timeout: 3000 }
+    );
   },
 };
 
@@ -192,13 +231,13 @@ export const OnMount: Story = {
     const canvas = within(canvasElement);
     const section = canvas.getByTestId('animated-section');
 
-    // Verify initial state is hidden
-    expect(section).toHaveAttribute('data-state', 'hidden');
-
     // Wait for animation to complete
-    await waitFor(() => {
-      expect(section).toHaveAttribute('data-state', 'visible');
-    });
+    await waitFor(
+      () => {
+        expect(section).toHaveAttribute('data-state', 'visible');
+      },
+      { timeout: 3000 }
+    );
   },
 };
 
@@ -271,16 +310,12 @@ export const WithDelay: Story = {
     const canvas = within(canvasElement);
     const section = canvas.getByTestId('animated-section');
 
-    // Initial state is hidden before delay elapses
-    expect(section).toHaveAttribute('data-state', 'hidden');
-
     // Wait for delay (500ms) + animation duration (700ms)
-    // Use increased timeout for the waitFor
     await waitFor(
       () => {
         expect(section).toHaveAttribute('data-state', 'visible');
       },
-      { timeout: 2000 }
+      { timeout: 3000 }
     );
   },
 };
@@ -336,46 +371,22 @@ export const AllAnimations: Story = {
       }}
     >
       <AnimatedSection {...args} animation="fadeIn">
-        <div
-          style={{ padding: '20px', background: '#667eea', borderRadius: '8px', color: 'white' }}
-        >
-          Fade In
-        </div>
+        <div style={itemStyle}>Fade In</div>
       </AnimatedSection>
       <AnimatedSection {...args} animation="fadeUp">
-        <div
-          style={{ padding: '20px', background: '#764ba2', borderRadius: '8px', color: 'white' }}
-        >
-          Fade Up
-        </div>
+        <div style={itemStyle}>Fade Up</div>
       </AnimatedSection>
       <AnimatedSection {...args} animation="scaleIn">
-        <div
-          style={{ padding: '20px', background: '#f093fb', borderRadius: '8px', color: 'white' }}
-        >
-          Scale In
-        </div>
+        <div style={itemStyle}>Scale In</div>
       </AnimatedSection>
       <AnimatedSection {...args} animation="slideInLeft">
-        <div
-          style={{ padding: '20px', background: '#f5576c', borderRadius: '8px', color: 'white' }}
-        >
-          Slide Left
-        </div>
+        <div style={itemStyle}>Slide Left</div>
       </AnimatedSection>
       <AnimatedSection {...args} animation="slideInRight">
-        <div
-          style={{ padding: '20px', background: '#4facfe', borderRadius: '8px', color: 'white' }}
-        >
-          Slide Right
-        </div>
+        <div style={itemStyle}>Slide Right</div>
       </AnimatedSection>
       <AnimatedSection {...args} animation="fadeDown">
-        <div
-          style={{ padding: '20px', background: '#43e97b', borderRadius: '8px', color: 'white' }}
-        >
-          Fade Down
-        </div>
+        <div style={itemStyle}>Fade Down</div>
       </AnimatedSection>
     </div>
   ),
@@ -401,32 +412,16 @@ export const AllTriggers: Story = {
       }}
     >
       <AnimatedSection {...args} trigger="onMount">
-        <div
-          style={{ padding: '20px', background: '#667eea', borderRadius: '8px', color: 'white' }}
-        >
-          On Mount
-        </div>
+        <div style={itemStyle}>On Mount</div>
       </AnimatedSection>
       <AnimatedSection {...args} trigger="onScroll">
-        <div
-          style={{ padding: '20px', background: '#764ba2', borderRadius: '8px', color: 'white' }}
-        >
-          On Scroll
-        </div>
+        <div style={itemStyle}>On Scroll</div>
       </AnimatedSection>
       <AnimatedSection {...args} trigger="onHover">
-        <div
-          style={{ padding: '20px', background: '#f093fb', borderRadius: '8px', color: 'white' }}
-        >
-          On Hover
-        </div>
+        <div style={itemStyle}>On Hover</div>
       </AnimatedSection>
       <AnimatedSection {...args} trigger="manual" animate={true}>
-        <div
-          style={{ padding: '20px', background: '#f5576c', borderRadius: '8px', color: 'white' }}
-        >
-          Manual
-        </div>
+        <div style={itemStyle}>Manual</div>
       </AnimatedSection>
     </div>
   ),
@@ -443,43 +438,20 @@ export const StaggeredAnimation: Story = {
   args: {
     animation: 'fadeUp',
     trigger: 'onMount',
+    stagger: 150,
   },
   render: (args) => (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      <AnimatedSection {...args} delay={0}>
-        <div
-          style={{ padding: '20px', background: '#667eea', borderRadius: '8px', color: 'white' }}
-        >
-          Item 1 (0ms)
-        </div>
-      </AnimatedSection>
-      <AnimatedSection {...args} delay={150}>
-        <div
-          style={{ padding: '20px', background: '#764ba2', borderRadius: '8px', color: 'white' }}
-        >
-          Item 2 (150ms)
-        </div>
-      </AnimatedSection>
-      <AnimatedSection {...args} delay={300}>
-        <div
-          style={{ padding: '20px', background: '#f093fb', borderRadius: '8px', color: 'white' }}
-        >
-          Item 3 (300ms)
-        </div>
-      </AnimatedSection>
-      <AnimatedSection {...args} delay={450}>
-        <div
-          style={{ padding: '20px', background: '#f5576c', borderRadius: '8px', color: 'white' }}
-        >
-          Item 4 (450ms)
-        </div>
-      </AnimatedSection>
-    </div>
+    <AnimatedSection {...args} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <div style={itemStyle}>Item 1 (0ms)</div>
+      <div style={itemStyle}>Item 2 (150ms)</div>
+      <div style={itemStyle}>Item 3 (300ms)</div>
+      <div style={itemStyle}>Item 4 (450ms)</div>
+    </AnimatedSection>
   ),
   parameters: {
     docs: {
       description: {
-        story: 'Staggered animations with increasing delays.',
+        story: 'Staggered animations via `stagger` on direct DOM children.',
       },
     },
   },

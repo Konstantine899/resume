@@ -4,9 +4,7 @@
 
 // ============================================
 
-// Animation offsets (CSS custom properties for JS control)
-$animation-offset-sm: 20px;
-$animation-offset-lg: 100px;
+// Animation offsets use existing design tokens (20px and 100px).
 
 .animatedSection {
   opacity: 0;
@@ -22,19 +20,19 @@ $animation-offset-lg: 100px;
   }
 
   &.fadeUp {
-    transform: translateY($animation-offset-sm);
+    transform: translateY(var(--space-5));
   }
 
   &.fadeDown {
-    transform: translateY(-$animation-offset-sm);
+    transform: translateY(calc(-1 * var(--space-5)));
   }
 
   &.slideInLeft {
-    transform: translateX(-$animation-offset-lg);
+    transform: translateX(calc(-1 * (var(--space-24) + var(--space-1))));
   }
 
   &.slideInRight {
-    transform: translateX($animation-offset-lg);
+    transform: translateX(calc(var(--space-24) + var(--space-1)));
   }
 
   &.scaleIn {
@@ -62,7 +60,7 @@ $animation-offset-lg: 100px;
   // Stagger children (SR1)
   .staggerChild {
     opacity: 0;
-    transform: translateY($animation-offset-sm);
+    transform: translateY(var(--space-5));
     transition:
       opacity var(--animation-duration, 700ms) ease,
       transform var(--animation-duration, 700ms) ease;
@@ -73,10 +71,6 @@ $animation-offset-lg: 100px;
     transform: none;
   }
 
-  &.animating .staggerChild {
-    transition-delay: 0ms;
-  }
-
   // Accessibility: Reduced Motion
   @media (prefers-reduced-motion: reduce) {
     &,
@@ -85,7 +79,8 @@ $animation-offset-lg: 100px;
     &.fadeDown,
     &.slideInLeft,
     &.slideInRight,
-    &.scaleIn {
+    &.scaleIn,
+    .staggerChild {
       opacity: 1;
       transform: none;
       transition: none;

@@ -35,6 +35,16 @@ export interface UseScrollAnimationReturn {
   resetAnimation: () => void;
 }
 
+type TimerRef = { current: ReturnType<typeof setTimeout> | null };
+
+const clearTimer = (timerRef: TimerRef) => {
+  const target = timerRef;
+  if (target.current !== null) {
+    clearTimeout(target.current);
+    target.current = null;
+  }
+};
+
 export const useScrollAnimation = ({
   threshold = 0.1,
   rootMargin = '0px 0px -50px 0px',
@@ -52,61 +62,94 @@ export const useScrollAnimation = ({
 
   const elementRef = useRef<HTMLElement | null>(null);
   const observerRef = useRef<IntersectionObserver | null>(null);
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const delayTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const animationTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Ref for closure stability — mirrors hasAnimated so debounced callbacks
-  // always read the current value instead of a stale closure capture
+  // Refs for closure stability — mirror state and options so callbacks always
+  // read the latest values instead of a stale closure capture
   const hasAnimatedRef = useRef(hasAnimated);
+
+  const optionsRef = useRef({
+    delay,
+    duration,
+    triggerOnce,
+    onAnimationStart,
+    onAnimationComplete,
+  });
   useEffect(() => {
-    hasAnimatedRef.current = hasAnimated;
-  }, [hasAnimated]);
+    optionsRef.current = { delay, duration, triggerOnce, onAnimationStart, onAnimationComplete };
+  }, [delay, duration, triggerOnce, onAnimationStart, onAnimationComplete]);
 
-  // Validate threshold (0-1)
-  const validThreshold = Math.max(0, Math.min(1, threshold));
+  // Validate threshold (0-1), guarding non-finite values
+  const validThreshold = Number.isFinite(threshold) ? Math.max(0, Math.min(1, threshold)) : 0.1;
 
-  // Extract animation logic to avoid duplication
+  // Stable animation starter — reads latest duration/callbacks/triggerOnce via refs
   const startAnimation = useCallback(() => {
+    clearTimer(delayTimeoutRef);
+    clearTimer(animationTimeoutRef);
+
     setIsVisible(true);
     setIsAnimating(true);
-    onAnimationStart?.();
+    optionsRef.current.onAnimationStart?.();
 
     animationTimeoutRef.current = setTimeout(() => {
+      animationTimeoutRef.current = null;
       setIsAnimating(false);
-      onAnimationComplete?.();
-      if (triggerOnce) {
+      const { triggerOnce: once, onAnimationComplete: onComplete } = optionsRef.current;
+      onComplete?.();
+      if (once) {
+        hasAnimatedRef.current = true;
         setHasAnimated(true);
       }
-    }, duration);
-  }, [duration, triggerOnce, onAnimationStart, onAnimationComplete]);
+    }, optionsRef.current.duration);
+  }, []);
 
-  // Handle intersection — reads hasAnimated from ref to avoid stale closure
+  // Honor delay for every trigger through a tracked timeout
+  const scheduleAnimation = useCallback(() => {
+    if (
+      hasAnimatedRef.current ||
+      delayTimeoutRef.current !== null ||
+      animationTimeoutRef.current !== null
+    ) {
+      return;
+    }
+
+    if (optionsRef.current.delay > 0) {
+      delayTimeoutRef.current = setTimeout(() => {
+        delayTimeoutRef.current = null;
+        startAnimation();
+      }, optionsRef.current.delay);
+      return;
+    }
+
+    startAnimation();
+  }, [startAnimation]);
+
+  // Manually trigger animation
+  const triggerAnimation = scheduleAnimation;
+
+  // Handle intersection — reads state/options from refs to avoid stale closures
   const handleIntersection = useCallback(
     (entries: IntersectionObserverEntry[]) => {
       const [entry] = entries;
       if (!entry) return;
 
+      const { triggerOnce: once } = optionsRef.current;
       if (entry.isIntersecting && !hasAnimatedRef.current) {
-        // Apply delay before triggering animation
-        if (delay > 0) {
-          timeoutRef.current = setTimeout(() => {
-            if (elementRef.current) {
-              startAnimation();
-            }
-          }, delay);
-        } else {
-          startAnimation();
-        }
-
         // Unobserve if triggerOnce is enabled
-        if (triggerOnce && elementRef.current && observerRef.current) {
+        if (once && elementRef.current && observerRef.current) {
           observerRef.current.unobserve(elementRef.current);
         }
-      } else if (!triggerOnce && !entry.isIntersecting) {
+
+        if (delayTimeoutRef.current === null && animationTimeoutRef.current === null) {
+          scheduleAnimation();
+        }
+      } else if (!once && !entry.isIntersecting) {
+        clearTimer(delayTimeoutRef);
         setIsVisible(false);
       }
     },
-    [delay, triggerOnce, startAnimation]
+    [scheduleAnimation]
   );
 
   // Ref that always points to the latest handleIntersection
@@ -115,24 +158,38 @@ export const useScrollAnimation = ({
     handleIntersectionRef.current = handleIntersection;
   }, [handleIntersection]);
 
-  // Create debounced handler ONCE — only recreate when debounceDelay changes.
+  // Create debounced handler ONCE per debounceDelay/disabled change.
   // The inner callback reads handleIntersectionRef.current so it always
-  // uses the latest handler without recreating the debounced wrapper.
+  // uses the latest handler without recreating the debounced wrapper per render.
   const debouncedHandlerRef = useRef<DebouncedFunction<
     (entries: IntersectionObserverEntry[]) => void
   > | null>(null);
 
   useEffect(() => {
-    debouncedHandlerRef.current = debounce((entries: IntersectionObserverEntry[]) => {
+    if (disabled) {
+      return;
+    }
+
+    const debounced = debounce((entries: IntersectionObserverEntry[]) => {
       handleIntersectionRef.current(entries);
     }, debounceDelay);
-  }, [debounceDelay]);
+    debouncedHandlerRef.current = debounced;
+
+    return () => {
+      debounced.cancel();
+      if (debouncedHandlerRef.current === debounced) {
+        debouncedHandlerRef.current = null;
+      }
+    };
+  }, [debounceDelay, disabled]);
 
   // Initialize intersection observer with error handling
   useEffect(() => {
     if (disabled || !elementRef.current) {
       return;
     }
+
+    let fallbackTimeout: ReturnType<typeof setTimeout> | null = null;
 
     try {
       observerRef.current = new IntersectionObserver(
@@ -145,44 +202,51 @@ export const useScrollAnimation = ({
 
       observerRef.current.observe(elementRef.current);
     } catch {
-      // Fallback: trigger animation without observer (async to avoid cascading renders)
-      setTimeout(() => {
-        startAnimation();
+      // Fallback: trigger animation through the guarded, delay-aware path
+      // without observer (async to avoid cascading renders)
+      fallbackTimeout = setTimeout(() => {
+        fallbackTimeout = null;
+        scheduleAnimation();
       }, 0);
     }
 
     return () => {
+      if (fallbackTimeout !== null) {
+        clearTimeout(fallbackTimeout);
+        fallbackTimeout = null;
+      }
+      clearTimer(delayTimeoutRef);
       if (observerRef.current) {
         observerRef.current.disconnect();
-      }
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-      if (animationTimeoutRef.current) {
-        clearTimeout(animationTimeoutRef.current);
+        observerRef.current = null;
       }
     };
-  }, [disabled, validThreshold, rootMargin, startAnimation]);
+  }, [disabled, validThreshold, rootMargin, scheduleAnimation]);
 
-  // Manually trigger animation
-  const triggerAnimation = useCallback(() => {
-    if (!hasAnimatedRef.current && !isAnimating) {
-      startAnimation();
-    }
-  }, [isAnimating, startAnimation]);
+  // Cleanup all timers, debounce and observer on unmount
+  useEffect(() => {
+    return () => {
+      clearTimer(delayTimeoutRef);
+      clearTimer(animationTimeoutRef);
+      // A StrictMode effect replay must be able to restart the animation
+      debouncedHandlerRef.current?.cancel();
+      debouncedHandlerRef.current = null;
+      if (observerRef.current) {
+        observerRef.current.disconnect();
+        observerRef.current = null;
+      }
+    };
+  }, []);
 
   // Reset animation state
   const resetAnimation = useCallback(() => {
+    clearTimer(delayTimeoutRef);
+    clearTimer(animationTimeoutRef);
+
+    hasAnimatedRef.current = false;
     setIsVisible(false);
     setHasAnimated(false);
     setIsAnimating(false);
-
-    if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current);
-    }
-    if (animationTimeoutRef.current) {
-      clearTimeout(animationTimeoutRef.current);
-    }
   }, []);
 
   return {
