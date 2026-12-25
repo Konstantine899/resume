@@ -15,13 +15,6 @@ export interface AvatarBadgeProps {
   'aria-label'?: string;
 }
 
-const BADGE_SIZES: Record<AvatarSize, string> = {
-  sm: '12px',
-  md: '16px',
-  lg: '20px',
-  xl: '20px',
-};
-
 /**
  * AvatarBadge — индикатор присутствия для аватара
  *
@@ -36,25 +29,14 @@ export const AvatarBadge: React.FC<AvatarBadgeProps> = ({
   className = '',
   'aria-label': ariaLabel = `Status: ${status}`,
 }) => {
-  const badgeSize = BADGE_SIZES[size];
-
   const badgeClasses = classNames(
     styles.badge,
+    styles[`size${size.charAt(0).toUpperCase() + size.slice(1)}`],
     styles[`status${status.charAt(0).toUpperCase() + status.slice(1)}`],
     className
   );
 
-  return (
-    <span
-      className={badgeClasses}
-      style={{
-        width: badgeSize,
-        height: badgeSize,
-      }}
-      role="status"
-      aria-label={ariaLabel}
-    />
-  );
+  return <span className={badgeClasses} role="status" aria-label={ariaLabel} />;
 };
 
 AvatarBadge.displayName = 'AvatarBadge';

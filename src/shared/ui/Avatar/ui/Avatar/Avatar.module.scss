@@ -164,3 +164,13 @@
   opacity: 0.2;
   transform: scale(1.1);
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar {
+    transition: none;
+  }
+
+  .glow {
+    animation: none;
+  }
+}

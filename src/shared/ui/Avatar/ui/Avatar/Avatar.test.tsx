@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { HTMLAttributes } from 'react';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { Avatar } from './Avatar';
 import { AvatarFallback } from '../AvatarFallback/AvatarFallback';
@@ -73,6 +74,18 @@ describe('Avatar', () => {
         expect((container.firstChild as HTMLElement).className).toContain(size);
       });
     });
+
+    it('uses the compact scale and fills the root instead of oversized inline Image dimensions', () => {
+      const { container } = render(
+        <Avatar src="/avatar.png" alt="Test" size="md" showSkeleton={false} />
+      );
+      const root = container.firstChild as HTMLElement;
+      const figure = container.querySelector('figure') as HTMLElement;
+
+      expect(root).toHaveAttribute('data-size', 'md');
+      expect(figure.style.width).toBe('100%');
+      expect(figure.style.height).toBe('100%');
+    });
   });
 
   describe('Image Loading', () => {
@@ -95,20 +108,23 @@ describe('Avatar', () => {
 
     it('должен показывать fallback при ошибке загрузки', () => {
       const { container } = render(
-        <Avatar src="https://invalid-url.com/avatar.jpg" alt="Test User" forceLoading />
+        <Avatar src="https://invalid-url.com/avatar.jpg" alt="Test User" showSkeleton={false} />
       );
+      const img = container.querySelector('img') as HTMLImageElement;
+      fireEvent.error(img);
 
-      // При forceLoading показывается скелетон через Image
-      expect(container.querySelector('[role="status"]')).toBeInTheDocument();
+      expect(container.firstChild).toHaveAttribute('data-state', 'error');
+      expect(screen.getByText('TU')).toBeInTheDocument();
     });
 
-    it('должен вызывать onLoad при успешной загрузке', () => {
-      const handleLoad = vi.fn();
+    it('updates to loaded state when the image loads', () => {
+      const { container } = render(
+        <Avatar src="https://example.com/avatar.jpg" alt="Test" showSkeleton={false} />
+      );
+      const img = container.querySelector('img') as HTMLImageElement;
+      fireEvent.load(img);
 
-      render(<Avatar alt="Test" showSkeleton={false} onLoad={handleLoad} />);
-
-      // При отсутствии src onLoad не вызывается
-      expect(handleLoad).not.toHaveBeenCalled();
+      expect(container.firstChild).toHaveAttribute('data-state', 'loaded');
     });
   });
 
@@ -136,6 +152,37 @@ describe('Avatar', () => {
 
       const avatar = container.firstChild as HTMLElement;
       expect(avatar).toHaveAttribute('data-state', 'loading');
+    });
+
+    it('renders a decorative root without role or aria-label when alt is empty', () => {
+      const { container } = render(<Avatar alt="" showSkeleton={false} />);
+      const avatar = container.firstChild as HTMLElement;
+
+      expect(avatar).not.toHaveAttribute('role');
+      expect(avatar).not.toHaveAttribute('aria-label');
+    });
+
+    it('keeps internal accessibility and state attrs ahead of rest props', () => {
+      const injectedProps = {
+        'data-state': 'error',
+        'data-size': 'sm',
+      } as unknown as HTMLAttributes<HTMLElement>;
+
+      render(
+        <Avatar
+          alt="Test User"
+          role="presentation"
+          aria-label="Injected"
+          title="forwarded"
+          {...injectedProps}
+        />
+      );
+
+      const avatar = screen.getByRole('img');
+      expect(avatar).toHaveAttribute('aria-label', 'Test User');
+      expect(avatar).toHaveAttribute('title', 'forwarded');
+      expect(avatar).toHaveAttribute('data-state', 'loading');
+      expect(avatar).toHaveAttribute('data-size', 'md');
     });
   });
 
@@ -203,20 +250,24 @@ describe('Avatar', () => {
   });
 
   describe('Callbacks', () => {
-    it('calls onError when image fails to load', () => {
+    it('calls onError with the error event when image fails to load', () => {
       const onError = vi.fn();
-      render(<Avatar src="invalid.jpg" onError={onError} showSkeleton={false} />);
-      const img = document.querySelector('img') as HTMLImageElement;
+      const { container } = render(
+        <Avatar src="invalid.jpg" onError={onError} showSkeleton={false} />
+      );
+      const img = container.querySelector('img') as HTMLImageElement;
       fireEvent.error(img);
-      expect(onError).toHaveBeenCalled();
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError.mock.calls[0]?.[0]).toBeTruthy();
     });
 
-    it('calls onLoad when image loads successfully', () => {
+    it('calls onLoad with the load event when image loads successfully', () => {
       const onLoad = vi.fn();
-      render(<Avatar src="valid.jpg" onLoad={onLoad} showSkeleton={false} />);
-      const img = document.querySelector('img') as HTMLImageElement;
+      const { container } = render(<Avatar src="valid.jpg" onLoad={onLoad} showSkeleton={false} />);
+      const img = container.querySelector('img') as HTMLImageElement;
       fireEvent.load(img);
-      expect(onLoad).toHaveBeenCalled();
+      expect(onLoad).toHaveBeenCalledTimes(1);
+      expect(onLoad.mock.calls[0]?.[0]).toBeTruthy();
     });
   });
 });

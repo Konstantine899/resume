@@ -1,6 +1,18 @@
 import type { AvatarSize } from './types';
 
 export const AVATAR_SIZES: Record<AvatarSize, number> = {
+  sm: 40,
+  md: 48,
+  lg: 64,
+  xl: 64,
+};
+
+/**
+ * Hero/About scale (100/200/300/300) — used by AvatarHero and AvatarAbout,
+ * which render larger framed avatars than the compact main Avatar.
+ * @internal
+ */
+export const AVATAR_HERO_SIZES: Record<AvatarSize, number> = {
   sm: 100,
   md: 200,
   lg: 300,

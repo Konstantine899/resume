@@ -24,8 +24,8 @@ export { AvatarGroup } from './ui/AvatarGroup/AvatarGroup';
 export type { AvatarGroupProps } from './ui/AvatarGroup/AvatarGroup';
 
 // Hook
-export { useAvatar } from './lib/hooks/useAvatar';
-export type { UseAvatarOptions, UseAvatarReturn } from './lib/hooks/useAvatar';
+export { useAvatar } from './ui/Avatar/hooks/useAvatar';
+export type { UseAvatarOptions, UseAvatarReturn } from './ui/Avatar/hooks/useAvatar';
 
 // Constants for configuration
 export { AVATAR_SIZES, FALLBACK_COLORS, AVATAR_CONSTANTS } from './model/constants';

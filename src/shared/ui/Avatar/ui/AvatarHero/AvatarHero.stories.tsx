@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, waitFor } from 'storybook/test';
-import avatar1 from '@/shared/assets/avatar003.jpg';
 import { AvatarHero } from './AvatarHero';
 import {
+  AVATAR_STORY_SRC,
   createMeta,
   storyDefault,
   storyWithImage,
@@ -57,14 +57,12 @@ export const Default: Story = {
   ...storyDefault({ alt: 'Avatar', size: 'xl', showGlow: true, showRing: true }),
   play: async ({ canvasElement }) => {
     const avatar = canvasElement.querySelector('[role="img"]');
-    const glow = canvasElement.querySelector('[class*="photo-glow"]');
-    const ring = canvasElement.querySelector('[class*="photo-ring"]');
-    if (avatar) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(avatar.getAttribute('data-size')).toBe('xl');
-      expect(glow).not.toBeNull();
-      expect(ring).not.toBeNull();
-    }
+    const glow = canvasElement.querySelector('[data-avatar-effect="glow"]');
+    const ring = canvasElement.querySelector('[data-avatar-effect="ring"]');
+    expect(avatar).not.toBeNull();
+    expect(glow).not.toBeNull();
+    expect(ring).not.toBeNull();
+    expect(avatar?.getAttribute('data-size')).toBe('xl');
   },
 };
 
@@ -73,15 +71,15 @@ export const WithImage: Story = {
   play: async ({ canvasElement }) => {
     const avatar = canvasElement.querySelector('[role="img"]');
     const image = canvasElement.querySelector('img');
-    if (avatar && image) {
-      await waitFor(
-        () => {
-          expect(image.complete).toBe(true);
-        },
-        { timeout: 5000 }
-      );
-      expect(avatar.getAttribute('data-state')).toBe('loaded');
-    }
+    expect(avatar).not.toBeNull();
+    expect(image).not.toBeNull();
+    await waitFor(
+      () => {
+        expect(image?.complete).toBe(true);
+      },
+      { timeout: 5000 }
+    );
+    expect(avatar?.getAttribute('data-state')).toBe('loaded');
   },
 };
 
@@ -89,7 +87,6 @@ export const AllSizes: Story = {
   ...storyAllSizes(AvatarHero, ['sm', 'md', 'lg', 'xl'], { showGlow: true, showRing: true }),
   play: async ({ canvasElement }) => {
     const avatars = canvasElement.querySelectorAll('[role="img"]');
-    await new Promise((resolve) => setTimeout(resolve, 100));
     expect(avatars.length).toBe(4);
     const sizes = Array.from(avatars).map((a) => a.getAttribute('data-size'));
     expect(sizes.join(',')).toBe('sm,md,lg,xl');
@@ -100,10 +97,8 @@ export const Loading: Story = {
   ...storyLoading({ alt: 'Loading...', size: 'xl', showGlow: true, showRing: true }),
   play: async ({ canvasElement }) => {
     const avatar = canvasElement.querySelector('[role="img"]');
-    if (avatar) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(avatar.getAttribute('data-state')).toBe('loading');
-    }
+    expect(avatar).not.toBeNull();
+    expect(avatar?.getAttribute('data-state')).toBe('loading');
   },
 };
 
@@ -117,7 +112,7 @@ export const Error: Story = {
 
 export const ThemeVariants: Story = {
   ...storyThemeVariants(AvatarHero, {
-    src: avatar1,
+    src: AVATAR_STORY_SRC,
     size: 'xl',
     showGlow: true,
     showRing: true,
@@ -129,5 +124,5 @@ export const WithGradientBorder: Story = {
 };
 
 export const EffectsComparison: Story = {
-  ...storyHeroEffectsComparison(AvatarHero, avatar1),
+  ...storyHeroEffectsComparison(AvatarHero, AVATAR_STORY_SRC),
 };

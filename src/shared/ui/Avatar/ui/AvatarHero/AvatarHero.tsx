@@ -5,7 +5,8 @@
 import React, { useMemo } from 'react';
 import { Image } from '@/shared/ui/Image';
 import { classNames } from '@/shared/lib/utils/classNames';
-import { useAvatar } from '../../lib/hooks/useAvatar';
+import { AVATAR_HERO_SIZES } from '../../model/constants';
+import { useAvatar } from '../Avatar/hooks/useAvatar';
 import { AvatarFallback } from '../AvatarFallback/AvatarFallback';
 import type { AvatarHeroProps } from '../../model/types';
 import styles from './AvatarHero.module.scss';
@@ -30,6 +31,8 @@ import styles from './AvatarHero.module.scss';
 export const AvatarHero = React.memo(
   ({
     src,
+    srcSet,
+    priority = false,
     alt = 'Avatar',
     size = 'xl',
     className = '',
@@ -39,35 +42,36 @@ export const AvatarHero = React.memo(
     forceLoading = false,
     children,
   }: AvatarHeroProps) => {
-    const { imageStatus, showFallback, handleLoadSuccess, handleLoadError, avatarWidth } =
-      useAvatar({
-        src,
-        alt,
-        size,
-        variant: 'circle',
-        showSkeleton,
-        forceLoading,
-        showGlow,
-        showRing,
-        heroStyle: true,
-      });
+    const { imageStatus, showFallback, handleLoadSuccess, handleLoadError } = useAvatar({
+      src,
+      alt,
+      size,
+      variant: 'circle',
+      showSkeleton,
+      forceLoading,
+      showGlow,
+      showRing,
+      heroStyle: true,
+    });
 
     const wrapperClasses = useMemo(
       () => classNames(styles.avatarHero, styles[size], className),
       [size, className]
     );
 
+    const avatarWidth = AVATAR_HERO_SIZES[size];
+    const isDecorative = alt.trim() === '';
+
     return (
       <div
         className={wrapperClasses}
-        role="img"
-        aria-label={alt}
+        {...(isDecorative ? {} : { role: 'img', 'aria-label': alt })}
         data-state={imageStatus}
         data-size={size}
         data-variant="circle"
       >
-        {showGlow && <div className={styles.photoGlow} />}
-        {showRing && <div className={styles.photoRing} />}
+        {showGlow && <div className={styles.photoGlow} data-avatar-effect="glow" />}
+        {showRing && <div className={styles.photoRing} data-avatar-effect="ring" />}
 
         <div className={styles.photoCircle}>
           <div className={styles.photoInner}>
@@ -75,7 +79,7 @@ export const AvatarHero = React.memo(
               <AvatarFallback name={alt} size={size} variant="circle" fillContainer />
             ) : (
               <Image
-                src={src || ''}
+                src={srcSet ? { src: src || '', srcSet } : src || ''}
                 alt=""
                 decorative
                 variant="circular"
@@ -83,6 +87,7 @@ export const AvatarHero = React.memo(
                 height={avatarWidth}
                 placeholder={showSkeleton ? 'skeleton' : 'color'}
                 showPlaceholder={showSkeleton}
+                priority={priority}
                 forceLoading={forceLoading}
                 onLoadSuccess={handleLoadSuccess}
                 onLoadError={handleLoadError}

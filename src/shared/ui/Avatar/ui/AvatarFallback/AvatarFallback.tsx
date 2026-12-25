@@ -3,12 +3,11 @@
 // ============================================
 
 import React from 'react';
-import { AvatarFallbackProps } from '../../model/types';
 import { getInitials } from '@/shared/lib/utils';
-import { getFallbackColor } from '@/shared/ui/Avatar/lib/utils/getFallbackColor';
-import { getFallbackTextColor } from '@/shared/ui/Avatar/lib/utils/getFallbackTextColor';
 import { classNames } from '@/shared/lib/utils/classNames';
-
+import type { AvatarFallbackProps } from '../../model/types';
+import { getFallbackColor } from '../../lib/utils/getFallbackColor';
+import { getFallbackTextColor } from '../../lib/utils/getFallbackTextColor';
 import styles from './AvatarFallback.module.scss';
 
 /**

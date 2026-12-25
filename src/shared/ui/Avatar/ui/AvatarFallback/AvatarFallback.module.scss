@@ -19,29 +19,33 @@
     border-radius: var(--radius-lg);
   }
 
-  // Sizes
+  // Sizes — main Avatar scale (40/48/64/64) via --space-10/12/16.
+
+  // The legacy --avatar-size-* tokens below are intentional fallbacks
+
+  // (still declared in globals/_theme.scss); keep them until those tokens are removed.
   &.sm {
-    width: var(--avatar-size-xs);
-    height: var(--avatar-size-xs);
+    width: var(--space-10, var(--avatar-size-xs));
+    height: var(--space-10, var(--avatar-size-xs));
     font-size: var(--text-sm);
   }
 
   &.md {
-    width: var(--avatar-size-sm);
-    height: var(--avatar-size-sm);
+    width: var(--space-12, var(--avatar-size-sm));
+    height: var(--space-12, var(--avatar-size-sm));
     font-size: var(--text-lg);
   }
 
   &.lg {
-    width: var(--avatar-size-md);
-    height: var(--avatar-size-md);
+    width: var(--space-16, var(--avatar-size-md));
+    height: var(--space-16, var(--avatar-size-md));
     font-size: var(--text-xl);
   }
 
   &.xl {
-    width: var(--avatar-size-lg);
-    height: var(--avatar-size-lg);
-    font-size: var(--text-2xl);
+    width: var(--space-16, var(--avatar-size-lg));
+    height: var(--space-16, var(--avatar-size-lg));
+    font-size: var(--text-xl);
   }
 
   // Fill container mode — растягивается на весь родитель

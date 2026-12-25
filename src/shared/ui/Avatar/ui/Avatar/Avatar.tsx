@@ -1,6 +1,6 @@
 import React, { createElement } from 'react';
 import { Image } from '@/shared/ui/Image';
-import { useAvatar } from '../../lib/hooks/useAvatar';
+import { useAvatar } from './hooks/useAvatar';
 import type { PolymorphicAvatarProps } from '../../model/types';
 import { AvatarFallback } from '../AvatarFallback/AvatarFallback';
 import styles from './Avatar.module.scss';
@@ -62,28 +62,22 @@ function AvatarImpl<C extends React.ElementType = 'div'>(
   ref: React.Ref<HTMLElement>
 ) {
   // Use custom hook for centralized Avatar logic
-  const {
-    avatarClassName,
-    imageStatus,
-    showFallback,
-    handleLoadSuccess,
-    handleLoadError,
-    avatarWidth,
-  } = useAvatar({
-    src,
-    alt,
-    size,
-    variant,
-    fallback,
-    showSkeleton,
-    forceLoading,
-    heroStyle,
-    showGlow,
-    showRing,
-    className,
-    onError,
-    onLoad,
-  });
+  const { avatarClassName, imageStatus, showFallback, handleLoadSuccess, handleLoadError } =
+    useAvatar({
+      src,
+      alt,
+      size,
+      variant,
+      fallback,
+      showSkeleton,
+      forceLoading,
+      heroStyle,
+      showGlow,
+      showRing,
+      className,
+      onError,
+      onLoad,
+    });
 
   const Tag = component ?? 'div';
 
@@ -101,6 +95,7 @@ function AvatarImpl<C extends React.ElementType = 'div'>(
   return createElement(
     Tag,
     {
+      ...rest,
       ref,
       className: avatarClassName,
       ...(isDecorative ? {} : { role: 'img', 'aria-label': alt }),
@@ -108,7 +103,6 @@ function AvatarImpl<C extends React.ElementType = 'div'>(
       'data-size': size,
       'data-variant': variant,
       'data-hero-style': heroStyle || undefined,
-      ...rest,
     },
     <>
       {showGlow && <div className={styles.glow} />}
@@ -130,8 +124,8 @@ function AvatarImpl<C extends React.ElementType = 'div'>(
           variant={imageVariant}
           objectFit={isPortrait ? 'contain' : undefined}
           size={isPortrait ? 'full' : undefined}
-          width={isPortrait ? undefined : avatarWidth}
-          height={isPortrait ? undefined : avatarWidth}
+          width={isPortrait ? undefined : '100%'}
+          height={isPortrait ? undefined : '100%'}
           placeholder={showSkeleton ? 'skeleton' : 'color'}
           showPlaceholder={showSkeleton}
           forceLoading={forceLoading}
