@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, within } from 'storybook/test';
+import { BADGE_SIZES, BADGE_VARIANTS } from '../model/constants';
 import { Badge } from './Badge';
 
 const meta = {
@@ -17,12 +18,12 @@ const meta = {
   argTypes: {
     variant: {
       control: 'select',
-      options: ['default', 'success', 'warning', 'error', 'accent', 'outline'],
+      options: [...BADGE_VARIANTS],
       description: 'Visual variant of the badge',
     },
     size: {
       control: 'select',
-      options: ['sm', 'md', 'lg'],
+      options: [...BADGE_SIZES],
       description: 'Size of the badge',
     },
     disabled: {
@@ -63,7 +64,9 @@ export const Success: Story = {
     const canvas = within(canvasElement);
     const badge = canvas.getByText('Active');
     await expect(badge).toBeInTheDocument();
-    await expect(badge).toHaveAttribute('role', 'status');
+    await expect(canvas.getByRole('status')).toBe(badge);
+    await expect(badge).toHaveTextContent('Active');
+    await expect(badge).not.toHaveAttribute('aria-label');
   },
 };
 
@@ -77,7 +80,9 @@ export const Warning: Story = {
     const canvas = within(canvasElement);
     const badge = canvas.getByText('Pending');
     await expect(badge).toBeInTheDocument();
-    await expect(badge).toHaveAttribute('role', 'status');
+    await expect(canvas.getByRole('status')).toBe(badge);
+    await expect(badge).toHaveTextContent('Pending');
+    await expect(badge).not.toHaveAttribute('aria-label');
   },
 };
 
@@ -91,7 +96,9 @@ export const Error: Story = {
     const canvas = within(canvasElement);
     const badge = canvas.getByText('Error');
     await expect(badge).toBeInTheDocument();
-    await expect(badge).toHaveAttribute('role', 'status');
+    await expect(canvas.getByRole('status')).toBe(badge);
+    await expect(badge).toHaveTextContent('Error');
+    await expect(badge).not.toHaveAttribute('aria-label');
   },
 };
 
@@ -118,6 +125,11 @@ export const Outline: Story = {
     const canvas = within(canvasElement);
     const badge = canvas.getByText('v2.0');
     await expect(badge).toBeInTheDocument();
+
+    const computed = getComputedStyle(badge);
+    await expect(computed.backgroundColor).toMatch(/^(transparent|rgba\(0, 0, 0, 0\))$/);
+    await expect(computed.borderTopStyle).toBe('solid');
+    await expect(computed.borderTopWidth).toBe('1px');
   },
 };
 
@@ -179,6 +191,33 @@ export const Disabled: Story = {
     const badge = canvas.getByText('Disabled');
     await expect(badge).toBeInTheDocument();
     await expect(badge).toHaveAttribute('aria-disabled', 'true');
+    await expect(badge).toHaveAttribute('data-disabled', 'true');
+
+    const computed = getComputedStyle(badge);
+    await expect(computed.pointerEvents).toBe('none');
+    await expect(computed.cursor).toBe('not-allowed');
+    await expect(computed.opacity).toBe('0.5');
+  },
+};
+
+export const RolePresentation: Story = {
+  args: {
+    children: 'Decorative',
+    variant: 'success',
+    disabled: true,
+    role: 'presentation',
+    'aria-label': 'Decorative badge',
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const badge = canvas.getByText('Decorative');
+    await expect(badge).toBeInTheDocument();
+    await expect(badge).toHaveAttribute('role', 'presentation');
+    await expect(badge).not.toHaveAttribute('aria-label');
+    await expect(badge).not.toHaveAttribute('aria-disabled');
+    await expect(badge).toHaveAttribute('data-disabled', 'true');
+    await expect(badge).toHaveAttribute('data-variant', 'success');
+    await expect(canvas.queryByRole('status')).toBeNull();
   },
 };
 
