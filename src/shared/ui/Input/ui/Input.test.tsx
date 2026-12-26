@@ -734,6 +734,25 @@ describe('Input', () => {
       expect(screen.getByRole('button', { name: /hide password/i })).toBeInTheDocument();
     });
 
+    it('uses custom passwordToggleLabels for the toggle accessible name', async () => {
+      render(
+        <Input
+          type="password"
+          showPasswordToggle
+          passwordToggleLabels={{ show: 'Reveal secret', hide: 'Conceal secret' }}
+        />
+      );
+
+      const showToggle = screen.getByRole('button', { name: 'Reveal secret' });
+      expect(showToggle).toHaveAttribute('aria-pressed', 'false');
+
+      await userEvent.click(showToggle);
+
+      const hideToggle = screen.getByRole('button', { name: 'Conceal secret' });
+      expect(hideToggle).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByRole('button', { name: 'Show password' })).not.toBeInTheDocument();
+    });
+
     it('does not show toggle for non-password types', () => {
       render(<Input type="text" showPasswordToggle />);
       expect(screen.queryByRole('button', { name: /password/i })).not.toBeInTheDocument();

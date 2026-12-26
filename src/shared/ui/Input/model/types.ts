@@ -4,6 +4,12 @@ export type InputVariant = 'default' | 'outline' | 'filled' | 'floating';
 
 export type InputSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
+/** Accessible names for the password visibility toggle button. */
+export type PasswordToggleLabels = {
+  show: string;
+  hide: string;
+};
+
 export type InputOwnProps = {
   variant?: InputVariant;
   size?: InputSize;
@@ -19,6 +25,8 @@ export type InputOwnProps = {
   helperText?: string;
   required?: boolean;
   showPasswordToggle?: boolean;
+  /** Overrides the toggle button's accessible name (defaults to English show/hide). */
+  passwordToggleLabels?: PasswordToggleLabels;
   onClear?: () => void;
   asChild?: boolean;
 } & ({ showCounter?: false; maxLength?: number } | { showCounter: true; maxLength: number }) &

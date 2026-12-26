@@ -44,7 +44,7 @@ test.describe('About-only closeout — live browser evidence', () => {
     await adminPage.getByTestId('auth-login-open').click();
     const loginForm = adminPage.getByTestId('login-form');
     await loginForm.getByLabel('Email').fill(ADMIN_EMAIL);
-    await loginForm.getByLabel('Password').fill(process.env.ADMIN_PASSWORD ?? '');
+    await loginForm.getByLabel('Password', { exact: true }).fill(process.env.ADMIN_PASSWORD ?? '');
     const loginResponsePromise = adminPage.waitForResponse(
       (response) =>
         response.url().includes('/api/auth/login') && response.request().method() === 'POST'
