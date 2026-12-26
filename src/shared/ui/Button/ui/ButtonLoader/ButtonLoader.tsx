@@ -30,7 +30,7 @@ export interface ButtonLoaderProps {
  * @example
  * ```tsx
  * <ButtonLoader loading={true} loadingVariant="spinner" />
- * // Renders: <span><Spinner label="Loading" /></span>
+ * // Renders: <span><Spinner /></span> — Spinner falls back to i18n `t('loading')`
  * ```
  */
 export const ButtonLoader = memo(function ButtonLoader({
@@ -47,7 +47,6 @@ export const ButtonLoader = memo(function ButtonLoader({
       <Spinner
         size={BUTTON_CONSTANTS.LOADER_SPINNER_SIZE}
         color={BUTTON_CONSTANTS.LOADER_SPINNER_COLOR}
-        label={BUTTON_CONSTANTS.DEFAULT_SPINNER_LABEL}
       />
     </span>
   ) : (

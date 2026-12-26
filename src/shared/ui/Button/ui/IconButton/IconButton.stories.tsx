@@ -234,6 +234,21 @@ export const SidebarLoading: Story = {
   },
 };
 
+export const FocusVisible: Story = {
+  args: {
+    icon: <Mail size={20} />,
+    ariaLabel: 'Focus me',
+    variant: 'primary',
+    size: 'md',
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const button = canvas.getByRole('button');
+    await userEvent.tab();
+    await expect(button).toHaveFocus();
+  },
+};
+
 export const SidebarToggle: Story = {
   args: {
     icon: <Menu size={20} />,

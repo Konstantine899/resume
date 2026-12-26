@@ -4,9 +4,10 @@
 
 import { classNames } from '@/shared/lib/utils/classNames';
 import { sanitizeHref } from '@/shared/lib/utils';
-import React, { Children, cloneElement, isValidElement } from 'react';
+import React, { cloneElement } from 'react';
 import type { ButtonOwnProps, PolymorphicProps } from '../../model/types';
 import { useButton } from '../../lib/hooks/useButton';
+import { getAsChildElement } from '../../lib/utils/getAsChildElement';
 import { isInteractiveElement, mergeAsChildProps } from '../../lib/utils/mergeAsChildProps';
 import { resolveButtonAppearance } from '../../lib/utils/resolveButtonAppearance';
 import styles from './Button.module.scss';
@@ -69,8 +70,8 @@ function ButtonImpl<C extends React.ElementType = 'button'>(
 
   // asChild mode: merge props into child element instead of rendering own DOM node
   if (asChild) {
-    const child = Children.only(children);
-    if (!isValidElement(child)) {
+    const child = getAsChildElement(children, 'Button');
+    if (!child) {
       return null;
     }
 
@@ -86,6 +87,7 @@ function ButtonImpl<C extends React.ElementType = 'button'>(
         dataTestId: 'button',
         handleClick,
         handleKeyDown,
+        buttonKeyDown: onKeyDown,
         isDisabled,
         loading,
         href,
@@ -96,32 +98,39 @@ function ButtonImpl<C extends React.ElementType = 'button'>(
 
   const Tag = component || ('button' as React.ElementType);
   const isButtonElement = Tag === 'button';
-  const interactive = isInteractiveElement(Tag);
   const isDisabled = disabled || loading;
+  const sanitizedHref = href !== undefined ? sanitizeHref(href) : undefined;
+  const interactive = isInteractiveElement(Tag, { href: sanitizedHref });
+  const restProps = props as Record<string, unknown>;
+  const dataTestId =
+    typeof restProps['data-testid'] === 'string' ? restProps['data-testid'] : 'button';
 
   // A11y contract for non-native elements:
-  // — role="button" only when the element has no native semantics (a real <a>/<button>
-  //   keeps link/button semantics — giving an <a href> role="button" breaks it);
-  // — tabIndex makes the element reachable (native <button>/<a href> are focusable already);
-  // — Enter/Space activation goes through the guarded click path, while a native <button>
-  //   activates on its own;
+  // — role="button" only when the element has no native semantics (a real <a href>/<button>
+  //   keeps link/button semantics — giving an <a href> role="button" breaks it; an <a>
+  //   without href is not interactive and gets button semantics + keyboard activation);
+  // — tabIndex makes the element reachable (native interactive elements are focusable already);
+  // — Enter/Space activation goes through the guarded click path, while native interactive
+  //   elements activate on their own;
   // — native `disabled` is set ONLY for an explicit `disabled` prop: `loading` keeps the
-  //   element focusable and announces itself via aria-busy/aria-disabled instead.
+  //   element focusable and announces itself via aria-busy/aria-disabled instead;
+  // — component-owned attrs are applied after rest props so callers cannot override them;
+  //   `data-testid` stays caller-overridable as an intentional escape hatch.
   return (
     <Tag
       ref={ref as React.Ref<React.ComponentRef<C>>}
+      {...restProps}
       role={interactive ? undefined : 'button'}
-      tabIndex={isButtonElement ? undefined : 0}
+      tabIndex={interactive ? undefined : 0}
       onClick={handleClick}
-      onKeyDown={isButtonElement ? onKeyDown : handleKeyDown}
+      onKeyDown={interactive ? onKeyDown : handleKeyDown}
       className={classNames(buttonClassName, isDisabled && !isButtonElement && styles.disabled)}
       aria-disabled={isDisabled || undefined}
       aria-busy={loading || undefined}
       data-state={loading ? 'loading' : 'idle'}
-      data-testid="button"
+      data-testid={dataTestId}
       {...(isButtonElement ? { disabled, type: type || 'button' } : {})}
-      {...(props as Record<string, unknown>)}
-      {...(href !== undefined ? { href: sanitizeHref(href) } : {})}
+      {...(sanitizedHref !== undefined ? { href: sanitizedHref } : {})}
     >
       {loader}
       <span className={contentClassName}>{children}</span>

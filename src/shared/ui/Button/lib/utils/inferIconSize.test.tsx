@@ -2,7 +2,9 @@ import React from 'react';
 import { describe, expect, it } from 'vitest';
 import { inferIconSize } from './inferIconSize';
 
-const MockIcon = ({ size }: { size?: number }) => <svg data-size={size} />;
+const MockIcon = ({ size, width, height }: { size?: number; width?: number; height?: number }) => (
+  <svg data-size={size} width={width} height={height} />
+);
 
 describe('inferIconSize', () => {
   const asElement = (node: React.ReactNode): React.ReactElement<{ size?: number }> =>
@@ -36,6 +38,21 @@ describe('inferIconSize', () => {
   it('должен сохранять ручной размер при override', () => {
     const result = asElement(inferIconSize(<MockIcon size={32} />, 'sm'));
     expect(result.props.size).toBe(32);
+  });
+
+  it('должен пропускать клонирование при явном width', () => {
+    const icon = <MockIcon width={40} />;
+    expect(inferIconSize(icon, 'sm')).toBe(icon);
+  });
+
+  it('должен пропускать клонирование при явном height', () => {
+    const icon = <MockIcon height={40} />;
+    expect(inferIconSize(icon, 'sm')).toBe(icon);
+  });
+
+  it('должен возвращать интринсичный DOM-элемент без изменений', () => {
+    const icon = <svg width={12} height={12} />;
+    expect(inferIconSize(icon, 'lg')).toBe(icon);
   });
 
   it('должен возвращать non-element как есть', () => {

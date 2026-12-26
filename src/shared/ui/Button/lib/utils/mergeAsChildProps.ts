@@ -5,6 +5,7 @@ import { classNames } from '@/shared/lib/utils/classNames';
 import type {
   KeyboardEvent as ReactKeyboardEvent,
   KeyboardEventHandler,
+  MouseEvent as ReactMouseEvent,
   MouseEventHandler,
   ReactElement,
 } from 'react';
@@ -24,10 +25,24 @@ const INTERACTIVE_ELEMENTS = ['a', 'button', 'input', 'select', 'textarea'] as c
  * cannot know what they render, so the composed element gets button semantics —
  * the safe default for a Button.
  *
+ * When `props` is passed for an anchor, the anchor is only considered interactive
+ * if it actually has an `href` (an `<a>` without `href` is not focusable or
+ * keyboard-activatable). Calling with just the tag keeps the tag-only check.
+ *
  * @param type - `element.type` of a React element (string tag or component)
+ * @param props - Optional resolved props used to refine anchor interactivity
  */
-export const isInteractiveElement = (type: unknown): boolean =>
-  typeof type === 'string' && (INTERACTIVE_ELEMENTS as readonly string[]).includes(type);
+export const isInteractiveElement = (type: unknown, props?: Record<string, unknown>): boolean => {
+  if (typeof type !== 'string' || !(INTERACTIVE_ELEMENTS as readonly string[]).includes(type)) {
+    return false;
+  }
+
+  if (type === 'a' && props !== undefined) {
+    return typeof props.href === 'string';
+  }
+
+  return true;
+};
 
 /**
  * Options for {@link mergeAsChildProps}.
@@ -39,19 +54,30 @@ export interface MergeAsChildPropsOptions {
   buttonClassName: string;
   /** Optional disabled modifier class from the component's CSS module */
   disabledClassName?: string;
-  /** `data-testid` of the composed element */
+  /** `data-testid` of the composed element (caller can override via restProps) */
   dataTestId: string;
   /** Guarded click handler returned by `useButton` */
   handleClick: MouseEventHandler;
   /** Guarded Enter/Space activation handler returned by `useButton` */
   handleKeyDown: KeyboardEventHandler<HTMLElement>;
+  /**
+   * Raw Button `onKeyDown` for native interactive children.
+   * @description Native interactive elements keep their own activation, so they
+   * only receive the caller's handler (composed with the child's own handler),
+   * never the synthetic Enter/Space activation in `handleKeyDown`.
+   */
+  buttonKeyDown?: KeyboardEventHandler<HTMLElement>;
   /** `disabled || loading` — drives `aria-disabled` and the disabled modifier */
   isDisabled: boolean;
   /** `loading` — drives `aria-busy` and `data-state` */
   loading: boolean;
-  /** `href` passed to the Button component itself (wins over the child's href) */
+  /**
+   * `href` passed to the Button component itself.
+   * @description Precedence: component `href` → child `href` → `extraProps.href` →
+   * `restProps.href`; every source is sanitized.
+   */
   href?: string;
-  /** Component-owned attributes merged before `restProps` (e.g. `aria-label`) */
+  /** Component-owned attributes merged after `restProps` so they win (e.g. `aria-label`) */
   extraProps?: Record<string, unknown>;
   /** Remaining props passed to the Button component */
   restProps?: Record<string, unknown>;
@@ -64,19 +90,25 @@ export interface MergeAsChildPropsOptions {
  * Centralizes the three things every `asChild` implementation must get right so
  * they cannot drift between Button, IconButton and ButtonWithIcon:
  *
- * 1. **Security** — any `href` (child's or the Button's own) goes through
- *    `sanitizeHref`, so `javascript:`/`data:` values are dropped instead of
- *    rendered.
+ * 1. **Security** — any `href` from the Button, child, `extraProps` or `restProps`
+ *    goes through `sanitizeHref`, so `javascript:`/`data:` values are dropped instead
+ *    of rendered. Precedence: component → child → `extraProps` → `restProps`.
  * 2. **Semantics** — only non-interactive children get `role="button"`,
- *    `tabIndex={0}` and an Enter/Space activation handler; a real `<a>`/`<button>`
- *    keeps its native semantics and native activation.
+ *    `tabIndex={0}` and an Enter/Space activation handler; a real `<a href>` /
+ *    `<button>` keeps its native semantics and native activation.
  * 3. **State** — `aria-disabled`, `aria-busy`, `data-state`, `data-testid`,
- *    className merge and the guarded `onClick`.
+ *    className merge and the composed `onClick`/`onKeyDown` are authoritative
+ *    over Button `restProps`; `data-testid` stays caller-overridable.
  *
- * The returned object does NOT contain `ref`: React 19 delivers `ref` inside the
+ * Handlers are composed with child handlers: a child `onClick` runs first and a
+ * child `preventDefault()` stops the Button handler; when disabled/loading the
+ * activation is blocked before either handler runs. Child and Button `onKeyDown`
+ * are both preserved.
+ *
+ * The returned object does not add `ref` itself: React 19 delivers `ref` inside the
  * Button's props (the legacy second-arg `ref` is `undefined` for non-forwardRef
- * components), and `restProps` below already spreads it — re-adding `ref` after the
- * spread would mask the real value with `undefined`.
+ * components), so `restProps` already carries it and it remains in the merged props.
+ * Re-adding `ref` from the second argument would mask the real value with `undefined`.
  *
  * @returns Props to pass to `cloneElement`
  */
@@ -87,6 +119,7 @@ export const mergeAsChildProps = ({
   dataTestId,
   handleClick,
   handleKeyDown,
+  buttonKeyDown,
   isDisabled,
   loading,
   href,
@@ -94,34 +127,83 @@ export const mergeAsChildProps = ({
   restProps,
 }: MergeAsChildPropsOptions): Record<string, unknown> => {
   const childProps = child.props as Record<string, unknown>;
-  const interactive = isInteractiveElement(child.type);
   const childHref = typeof childProps.href === 'string' ? childProps.href : undefined;
+  const extraHref = typeof extraProps?.href === 'string' ? extraProps.href : undefined;
+  const restHref = typeof restProps?.href === 'string' ? restProps.href : undefined;
+  const mergedHref = href ?? childHref ?? extraHref ?? restHref;
+  const sanitizedHref = mergedHref !== undefined ? sanitizeHref(mergedHref) : undefined;
+  const interactive = isInteractiveElement(child.type, { href: sanitizedHref });
   const childKeyDown = childProps.onKeyDown as KeyboardEventHandler<HTMLElement> | undefined;
+  const childClick = childProps.onClick as MouseEventHandler<HTMLElement> | undefined;
 
-  // The Button's own href wins over the child's (consistent with restProps order).
-  const mergedHref = href ?? childHref;
+  const composedClick = (event: ReactMouseEvent<HTMLElement>): void => {
+    if (isDisabled) {
+      event.preventDefault();
+      return;
+    }
+    childClick?.(event);
+    if (event.defaultPrevented) {
+      return;
+    }
+    handleClick(event);
+  };
+
+  const interactiveKeyDown = (event: ReactKeyboardEvent<HTMLElement>): void => {
+    childKeyDown?.(event);
+    buttonKeyDown?.(event);
+  };
 
   const composedKeyDown = (event: ReactKeyboardEvent<HTMLElement>): void => {
     childKeyDown?.(event);
     handleKeyDown(event);
   };
 
-  return {
+  const restTestId = restProps?.['data-testid'];
+  const effectiveDataTestId = typeof restTestId === 'string' ? restTestId : dataTestId;
+
+  const merged: Record<string, unknown> = {
+    ...restProps,
+    ...extraProps,
     className: classNames(
       buttonClassName,
       typeof childProps.className === 'string' ? childProps.className : undefined,
       isDisabled && disabledClassName
     ),
-    onClick: handleClick,
+    onClick: composedClick,
     'aria-disabled': isDisabled || undefined,
     'aria-busy': loading || undefined,
     'data-state': loading ? 'loading' : 'idle',
-    'data-testid': dataTestId,
-    ...(interactive ? {} : { role: childProps.role ?? 'button' }),
-    ...(interactive ? {} : { tabIndex: childProps.tabIndex ?? 0 }),
-    ...extraProps,
-    ...restProps,
-    ...(interactive ? {} : { onKeyDown: composedKeyDown }),
-    ...(mergedHref !== undefined ? { href: sanitizeHref(mergedHref) } : {}),
+    'data-testid': effectiveDataTestId,
   };
+
+  if (interactive) {
+    // Preserve the child's own role/tabIndex, but drop any Button rest-prop override.
+    if (childProps.role !== undefined) {
+      merged.role = childProps.role;
+    } else {
+      delete merged.role;
+    }
+    if (childProps.tabIndex !== undefined) {
+      merged.tabIndex = childProps.tabIndex;
+    } else {
+      delete merged.tabIndex;
+    }
+    if (childKeyDown || buttonKeyDown) {
+      merged.onKeyDown = interactiveKeyDown;
+    } else {
+      delete merged.onKeyDown;
+    }
+  } else {
+    merged.role = childProps.role ?? 'button';
+    merged.tabIndex = childProps.tabIndex ?? 0;
+    merged.onKeyDown = composedKeyDown;
+  }
+
+  // Never let `href` from restProps/extraProps bypass sanitization (or stay non-string).
+  delete merged.href;
+  if (mergedHref !== undefined) {
+    merged.href = sanitizedHref;
+  }
+
+  return merged;
 };

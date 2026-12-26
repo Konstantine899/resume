@@ -10,7 +10,8 @@ export const validateButtonProps = (
   size: string,
   loadingVariant: string,
   loading?: boolean,
-  colorScheme?: string
+  colorScheme?: string,
+  ariaLabel?: string
 ): ButtonValidationWarning[] => {
   const warnings: ButtonValidationWarning[] = [];
 
@@ -54,6 +55,13 @@ export const validateButtonProps = (
         message: `[Button] Invalid colorScheme "${colorScheme}". Valid values: ${validSchemes.join(', ')}`,
       });
     }
+  }
+
+  if (ariaLabel !== undefined && ariaLabel.trim() === '') {
+    warnings.push({
+      prop: 'ariaLabel',
+      message: '[Button] ariaLabel must be a non-empty string.',
+    });
   }
 
   return warnings;

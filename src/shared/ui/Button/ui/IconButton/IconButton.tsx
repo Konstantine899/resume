@@ -4,9 +4,10 @@
 
 import { classNames } from '@/shared/lib/utils/classNames';
 import { sanitizeHref } from '@/shared/lib/utils';
-import React, { Children, cloneElement, isValidElement, useMemo } from 'react';
+import React, { cloneElement, useMemo } from 'react';
 import type { ButtonOwnProps, ButtonSize, PolymorphicProps } from '../../model/types';
 import { useButton } from '../../lib/hooks/useButton';
+import { getAsChildElement } from '../../lib/utils/getAsChildElement';
 import { isInteractiveElement, mergeAsChildProps } from '../../lib/utils/mergeAsChildProps';
 import { resolveButtonAppearance } from '../../lib/utils/resolveButtonAppearance';
 import { inferIconSize } from '../../lib/utils/inferIconSize';
@@ -66,6 +67,7 @@ function IconButtonImpl<C extends React.ElementType = 'button'>(
     className,
     onClick,
     onKeyDown,
+    ariaLabel,
     cssModule: styles,
   });
 
@@ -74,8 +76,8 @@ function IconButtonImpl<C extends React.ElementType = 'button'>(
   // asChild mode: merge props into child element instead of rendering own DOM node.
   // The child owns the content (icon included) — no loader/content wrapper is rendered.
   if (asChild) {
-    const child = Children.only(children);
-    if (!isValidElement(child)) {
+    const child = getAsChildElement(children, 'IconButton');
+    if (!child) {
       return null;
     }
 
@@ -91,6 +93,7 @@ function IconButtonImpl<C extends React.ElementType = 'button'>(
         dataTestId: 'icon-button',
         handleClick,
         handleKeyDown,
+        buttonKeyDown: onKeyDown,
         isDisabled,
         loading,
         href,
@@ -102,27 +105,31 @@ function IconButtonImpl<C extends React.ElementType = 'button'>(
 
   const Tag = component || ('button' as React.ElementType);
   const isButtonElement = Tag === 'button';
-  const interactive = isInteractiveElement(Tag);
   const isDisabled = disabled || loading;
+  const sanitizedHref = href !== undefined ? sanitizeHref(href) : undefined;
+  const interactive = isInteractiveElement(Tag, { href: sanitizedHref });
+  const restProps = props as Record<string, unknown>;
+  const dataTestId =
+    typeof restProps['data-testid'] === 'string' ? restProps['data-testid'] : 'icon-button';
 
   // A11y contract mirrors Button: native semantics preserved, native `disabled` only
   // for an explicit `disabled` prop (loading → aria-busy/aria-disabled).
   return (
     <Tag
       ref={ref as React.Ref<React.ComponentRef<C>>}
-      role={interactive ? undefined : 'button'}
-      tabIndex={isButtonElement ? undefined : 0}
-      onClick={handleClick}
-      onKeyDown={isButtonElement ? onKeyDown : handleKeyDown}
-      className={classNames(buttonClassName, isDisabled && !isButtonElement && styles.disabled)}
+      {...restProps}
       aria-label={ariaLabel}
+      role={interactive ? undefined : 'button'}
+      tabIndex={interactive ? undefined : 0}
+      onClick={handleClick}
+      onKeyDown={interactive ? onKeyDown : handleKeyDown}
+      className={classNames(buttonClassName, isDisabled && !isButtonElement && styles.disabled)}
       aria-disabled={isDisabled || undefined}
       aria-busy={loading || undefined}
       data-state={loading ? 'loading' : 'idle'}
-      data-testid="icon-button"
+      data-testid={dataTestId}
       {...(isButtonElement ? { disabled, type: type || 'button' } : {})}
-      {...(props as Record<string, unknown>)}
-      {...(href !== undefined ? { href: sanitizeHref(href) } : {})}
+      {...(sanitizedHref !== undefined ? { href: sanitizedHref } : {})}
     >
       {loader}
       <span className={contentClassName}>{sizedIcon}</span>

@@ -1,7 +1,5 @@
 // src/shared/ui/Button/ui/Button/Button.module.scss
 
-@use 'sass:color';
-@use '@/shared/styles/variables' as *;
 @use '@/shared/styles/mixins' as *;
 
 // ============================================
@@ -45,6 +43,9 @@
 
   // Color schemes
   @include color-schemes;
+
+  // Disabled state must follow variant rules to win the cascade
+  @include button-disabled-state;
 
   // ============================================
 

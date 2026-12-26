@@ -38,6 +38,11 @@ export interface UseButtonOptions {
    */
   onKeyDown?: React.KeyboardEventHandler<HTMLElement>;
   /**
+   * Optional accessible label for icon-only buttons.
+   * @description Passed to runtime validation so empty/whitespace labels warn in development.
+   */
+  ariaLabel?: string;
+  /**
    * Optional SCSS module styles override.
    * @description When provided, the hook uses these styles instead of the default Button styles.
    * Allows IconButton and ButtonWithIcon to reuse the hook with their own CSS modules.
@@ -89,6 +94,7 @@ export const useButton = ({
   className,
   onClick,
   onKeyDown,
+  ariaLabel,
   cssModule,
 }: UseButtonOptions): UseButtonReturn => {
   // Use custom styles (for IconButton/ButtonWithIcon) or default to Button styles
@@ -108,14 +114,15 @@ export const useButton = ({
         size,
         loadingVariant,
         loading,
-        resolvedColorScheme
+        resolvedColorScheme,
+        ariaLabel
       );
       warnings.forEach((w) => {
         // eslint-disable-next-line no-console
         console.warn(w.message);
       });
     }
-  }, [resolvedVariant, size, loadingVariant, loading, resolvedColorScheme]);
+  }, [resolvedVariant, size, loadingVariant, loading, resolvedColorScheme, ariaLabel]);
 
   // Memoize className calculation
   const buttonClassName = useMemo(

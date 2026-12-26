@@ -25,6 +25,10 @@ export const BUTTON_CONSTANTS = {
     'danger',
   ] as const satisfies readonly ButtonColorScheme[],
   VALID_LOADING_VARIANTS: ['spinner', 'skeleton'] as const satisfies readonly LoadingVariant[],
+  /**
+   * @deprecated ButtonLoader no longer passes a hardcoded label; Spinner falls back to
+   * i18n `t('loading')`. Kept exported for public API stability.
+   */
   DEFAULT_SPINNER_LABEL: 'Loading',
   /** Spinner size used by ButtonLoader when loadingVariant="spinner" */
   LOADER_SPINNER_SIZE: 'sm',
