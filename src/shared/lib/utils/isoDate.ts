@@ -1,4 +1,4 @@
-// src/shared/ui/DatePicker/lib/isoDate.ts
+// src/shared/lib/utils/isoDate.ts
 
 /**
  * Единственный парсер/форматтер дат в проекте (SPEC риск «парсер ровно один»).
@@ -9,8 +9,8 @@
  * день на −1. Вся арифметика — целочисленные алгоритмы civil
  * (Howard Hinnant days_from_civil / civil_from_days), TZ-независимые.
  *
- * Calendar импортирует этот модуль напрямую (legal deep-import сегмента
- * `lib` — тот же allowInternal, что у public-api-only).
+ * Живёт в `shared/lib` как общий leaf-модуль: Calendar и DatePicker
+ * импортируют его напрямую, без deep-import через чужой ui-слайс.
  */
 
 export interface IsoDateParts {

@@ -7,7 +7,7 @@ import { Input } from '@/shared/ui/Input';
 import { Popover } from '@/shared/ui/Popover';
 import { CalendarDays } from 'lucide-react';
 import React, { useState } from 'react';
-import { formatDisplayDate, parseDisplayDate } from '../../lib/isoDate';
+import { formatDisplayDate, parseDisplayDate } from '@/shared/lib/utils/isoDate';
 import styles from './DatePicker.module.scss';
 
 /**

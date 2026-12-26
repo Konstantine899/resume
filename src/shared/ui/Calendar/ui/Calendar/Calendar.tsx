@@ -2,11 +2,6 @@
 
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
-import { Button } from '@/shared/ui/Button';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import React, { useEffect, useId, useRef, useState } from 'react';
-// Calendar deep-imports the single date parser (legal `lib` segment — same
-// allowInternal as public-api-only; isoDate is a leaf module, no cycle).
 import {
   addDays,
   addMonths,
@@ -16,10 +11,19 @@ import {
   partsToIso,
   weekdayMondayZero,
   type IsoDateParts,
-} from '../../../DatePicker/lib/isoDate';
-import { FIRST_DAY_OF_WEEK } from '../../model/constants';
+} from '@/shared/lib/utils/isoDate';
+import { Button } from '@/shared/ui/Button';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { CALENDAR_CONSTANTS, FIRST_DAY_OF_WEEK } from '../../model/constants';
 import type { CalendarProps } from '../../model/types';
 import styles from './Calendar.module.scss';
+
+const { DAYS_PER_WEEK, WEEKS_PER_GRID } = CALENDAR_CONSTANTS;
+const DAYS_PER_GRID = DAYS_PER_WEEK * WEEKS_PER_GRID;
+const MONTHS_PER_YEAR = 12;
+const MIN_YEAR = 1;
+const MAX_YEAR = 9999;
 
 const MONTH_KEYS = [
   'calendarMonthJanuary',
@@ -36,6 +40,8 @@ const MONTH_KEYS = [
   'calendarMonthDecember',
 ] as const;
 
+const getMonthKey = (month: number): string => MONTH_KEYS[month - 1] ?? MONTH_KEYS[0];
+
 /** "Now" in the USER's timezone (local getters). A7 forbids `new Date(iso)`
  *  parsing only — the current moment is legitimately a local Date. */
 const getTodayParts = (): IsoDateParts => {
@@ -43,13 +49,17 @@ const getTodayParts = (): IsoDateParts => {
   return { year: now.getFullYear(), month: now.getMonth() + 1, day: now.getDate() };
 };
 
+const isSupportedYear = (year: number): boolean => year >= MIN_YEAR && year <= MAX_YEAR;
+
+const isSupportedParts = (parts: IsoDateParts): boolean => isSupportedYear(parts.year);
+
 const sameDay = (a: IsoDateParts, b: IsoDateParts): boolean =>
   a.year === b.year && a.month === b.month && a.day === b.day;
 
 /** Offset of a day from the week start (0 … 6) in the locale's week order. */
 const weekOffset = (parts: IsoDateParts, firstDay: number): number => {
-  const sundayZero = (weekdayMondayZero(parts) + 1) % 7;
-  return (sundayZero - firstDay + 7) % 7;
+  const sundayZero = (weekdayMondayZero(parts) + 1) % DAYS_PER_WEEK;
+  return (sundayZero - firstDay + DAYS_PER_WEEK) % DAYS_PER_WEEK;
 };
 
 /**
@@ -68,17 +78,17 @@ const nextForKey = (
     case 'ArrowRight':
       return addDays(current, 1);
     case 'ArrowUp':
-      return addDays(current, -7);
+      return addDays(current, -DAYS_PER_WEEK);
     case 'ArrowDown':
-      return addDays(current, 7);
+      return addDays(current, DAYS_PER_WEEK);
     case 'PageUp':
-      return addMonths(current, shiftKey ? -12 : -1);
+      return addMonths(current, shiftKey ? -MONTHS_PER_YEAR : -1);
     case 'PageDown':
-      return addMonths(current, shiftKey ? 12 : 1);
+      return addMonths(current, shiftKey ? MONTHS_PER_YEAR : 1);
     case 'Home':
       return addDays(current, -weekOffset(current, firstDay));
     case 'End':
-      return addDays(current, 6 - weekOffset(current, firstDay));
+      return addDays(current, DAYS_PER_WEEK - 1 - weekOffset(current, firstDay));
     default:
       return null;
   }
@@ -93,7 +103,7 @@ type CalendarView = 'day' | 'month' | 'decade';
  * @remarks
  * - Controlled only (plan A2): `value` is an ISO string `yyyy-mm-dd` or
  *   `null`; `onChange` always yields a valid ISO date. All date arithmetic
- *   goes through the single parser in `DatePicker/lib/isoDate` — no `Date`
+ *   goes through the single parser in `shared/lib/utils/isoDate` — no `Date`
  *   parsing, no timezone shifts (plan A7).
  * - Fixed 6×7 geometry (6 week-rows + 1 weekday header-row): a stable box,
  *   no layout shift when the month changes.
@@ -103,7 +113,11 @@ type CalendarView = 'day' | 'month' | 'decade';
  *   focusable via `aria-disabled`, never the `disabled` attribute).
  * - The viewed month is derived state: `value`'s month (or today) until the
  *   user navigates; crossing a month boundary re-renders the new month and
- *   moves DOM focus to the roving cell.
+ *   moves DOM focus to the roving cell. An external `value` change resyncs
+ *   the viewed month and roving focus without stealing DOM focus; `null` or
+ *   malformed `value` falls back to today's month and day.
+ * - Navigation is bounded to the supported ISO year range 0001–9999;
+ *   boundary moves are safe no-ops and never emit malformed ISO.
  * - Drill-down (WU-5): the header button walks day → month → decade views;
  *   months/years are native `<button>`s (Tab/Enter for free). Navigation
  *   clicks call `stopPropagation()` so a DatePicker popover stays open
@@ -112,6 +126,7 @@ type CalendarView = 'day' | 'month' | 'decade';
  *   day inside it is selectable — the interval is continuous, so this is
  *   `last < min || first > max`, never a both-ends check (June would look
  *   fully disabled against an in-June window that way).
+ * - `today` refreshes at the next local midnight while mounted.
  *
  * @example
  * ```tsx
@@ -133,13 +148,22 @@ export const Calendar: React.FC<CalendarProps> = ({
   // DOM focus is moved only after a keyboard navigation, never on mount.
   const pendingFocusRef = useRef(false);
 
-  const [today] = useState<IsoDateParts>(getTodayParts);
+  const [today, setToday] = useState<IsoDateParts>(getTodayParts);
   // Explicit month navigation; null = derive the viewed month from value/today.
   const [nav, setNav] = useState<{ year: number; month: number } | null>(null);
   const [focused, setFocused] = useState<IsoDateParts>(
-    () => isoToParts(value ?? '') ?? getTodayParts()
+    () => (value !== null ? isoToParts(value) : null) ?? today
   );
   const [view, setView] = useState<CalendarView>('day');
+  const [prevValue, setPrevValue] = useState(value);
+
+  // External value sync during render (same prev-prop pattern as DatePicker):
+  // resync roving focus / viewed month without touching DOM focus.
+  if (value !== prevValue) {
+    setPrevValue(value);
+    setNav(null);
+    setFocused((value !== null ? isoToParts(value) : null) ?? today);
+  }
 
   const valueParts = value !== null ? isoToParts(value) : null;
   const base = valueParts ?? today;
@@ -154,16 +178,21 @@ export const Calendar: React.FC<CalendarProps> = ({
   // With one continuous [min, max] interval that is exactly
   // `last day < min || first day > max` (see the class doc remark).
   const isMonthDisabled = (year: number, month: number): boolean =>
+    !isSupportedYear(year) ||
     (minDate !== undefined &&
       compareIsoDates(partsToIso({ year, month, day: daysInMonth(year, month) }), minDate) < 0) ||
     (maxDate !== undefined && compareIsoDates(partsToIso({ year, month, day: 1 }), maxDate) > 0);
 
   const isYearDisabled = (year: number): boolean =>
+    !isSupportedYear(year) ||
     (minDate !== undefined &&
-      compareIsoDates(partsToIso({ year, month: 12, day: 31 }), minDate) < 0) ||
+      compareIsoDates(partsToIso({ year, month: MONTHS_PER_YEAR, day: 31 }), minDate) < 0) ||
     (maxDate !== undefined && compareIsoDates(partsToIso({ year, month: 1, day: 1 }), maxDate) > 0);
 
   const selectDay = (parts: IsoDateParts): void => {
+    if (!isSupportedParts(parts) || parts.year !== viewed.year || parts.month !== viewed.month) {
+      return;
+    }
     const iso = partsToIso(parts);
     if (isDisabled(iso)) {
       return;
@@ -171,6 +200,23 @@ export const Calendar: React.FC<CalendarProps> = ({
     setFocused(parts);
     onChange(iso);
   };
+
+  // Keep "today" fresh across midnight for long-lived mounts: one timeout to
+  // the next local midnight. A `today` change reschedules via deps; external
+  // `value` changes also reschedule (cleanup clears the pending timer).
+  useEffect(() => {
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const timerId = setTimeout(() => {
+      const next = getTodayParts();
+      setToday(next);
+      setFocused((cur) => {
+        const valueValid = value !== null && isoToParts(value) !== null;
+        return !valueValid && sameDay(cur, today) ? next : cur;
+      });
+    }, nextMidnight.getTime() - now.getTime());
+    return () => clearTimeout(timerId);
+  }, [today, value]);
 
   // Moves focus to the roving cell after a keyboard navigation re-render,
   // or to the "current" cell of the upper view after a drill-down transition.
@@ -187,6 +233,9 @@ export const Calendar: React.FC<CalendarProps> = ({
   });
 
   const moveFocus = (next: IsoDateParts): void => {
+    if (!isSupportedParts(next)) {
+      return;
+    }
     setFocused(next);
     if (next.month !== viewed.month || next.year !== viewed.year) {
       setNav({ year: next.year, month: next.month });
@@ -219,6 +268,9 @@ export const Calendar: React.FC<CalendarProps> = ({
   const shiftPeriod = (delta: number): void => {
     if (view === 'day') {
       const next = addMonths(focused, delta);
+      if (!isSupportedParts(next)) {
+        return;
+      }
       setNav({ year: next.year, month: next.month });
       setFocused(next);
       return;
@@ -226,7 +278,11 @@ export const Calendar: React.FC<CalendarProps> = ({
     // Month view steps ±1 year, decade view ±10 years. Focus stays on the
     // chevron — no re-render needs to move it.
     const step = view === 'month' ? delta : delta * 10;
-    setNav({ year: viewed.year + step, month: viewed.month });
+    const nextYear = viewed.year + step;
+    if (!isSupportedYear(nextYear)) {
+      return;
+    }
+    setNav({ year: nextYear, month: viewed.month });
   };
 
   // Drill-up via the header: day → month → decade. The upper views are
@@ -238,6 +294,9 @@ export const Calendar: React.FC<CalendarProps> = ({
   };
 
   const pickMonth = (month: number): void => {
+    if (!isSupportedYear(viewed.year) || month < 1 || month > MONTHS_PER_YEAR) {
+      return;
+    }
     setNav({ year: viewed.year, month });
     setFocused((prev) => ({
       year: viewed.year,
@@ -249,6 +308,9 @@ export const Calendar: React.FC<CalendarProps> = ({
   };
 
   const pickYear = (year: number): void => {
+    if (!isSupportedYear(year)) {
+      return;
+    }
     setNav({ year, month: viewed.month });
     setView('month');
     pendingFocusRef.current = true;
@@ -257,14 +319,16 @@ export const Calendar: React.FC<CalendarProps> = ({
   // Fixed 6×7 grid: lead-back to the week start, then 42 consecutive days.
   const firstOfMonth: IsoDateParts = { year: viewed.year, month: viewed.month, day: 1 };
   const gridStart = addDays(firstOfMonth, -weekOffset(firstOfMonth, firstDay));
-  const cells = Array.from({ length: 42 }, (_, index) => addDays(gridStart, index));
-  const weeks = Array.from({ length: 6 }, (_, week) => cells.slice(week * 7, week * 7 + 7));
+  const cells = Array.from({ length: DAYS_PER_GRID }, (_, index) => addDays(gridStart, index));
+  const weeks = Array.from({ length: WEEKS_PER_GRID }, (_, week) =>
+    cells.slice(week * DAYS_PER_WEEK, week * DAYS_PER_WEEK + DAYS_PER_WEEK)
+  );
 
   // Header label per view: "June 2026" → "2026" → "2020–2029" (en-dash).
   const decadeStart = Math.floor(viewed.year / 10) * 10;
   const headerText =
     view === 'day'
-      ? `${t(MONTH_KEYS[viewed.month - 1] ?? '')} ${viewed.year}`
+      ? `${t(getMonthKey(viewed.month))} ${viewed.year}`
       : view === 'month'
         ? String(viewed.year)
         : `${decadeStart}–${decadeStart + 9}`;
@@ -340,8 +404,8 @@ export const Calendar: React.FC<CalendarProps> = ({
           className={styles.grid}
         >
           <div role="row" className={styles.weekHeader}>
-            {Array.from({ length: 7 }, (_, index) => {
-              const weekdayIndex = (firstDay + index) % 7;
+            {Array.from({ length: DAYS_PER_WEEK }, (_, index) => {
+              const weekdayIndex = (firstDay + index) % DAYS_PER_WEEK;
               return (
                 <div role="columnheader" key={weekdayIndex} className={styles.weekday}>
                   {t(`calendarWeekday_${weekdayIndex}`)}
@@ -351,22 +415,23 @@ export const Calendar: React.FC<CalendarProps> = ({
           </div>
 
           {weeks.map((week) => (
-            <div role="row" key={partsToIso(week[0] as IsoDateParts)} className={styles.week}>
+            <div role="row" key={partsToIso(week[0] ?? gridStart)} className={styles.week}>
               {week.map((parts) => {
                 const inMonth = parts.year === viewed.year && parts.month === viewed.month;
                 const iso = partsToIso(parts);
-                const isSelected = iso === value;
+                const isSelected = inMonth && iso === value;
                 const isFocused = sameDay(parts, focused);
                 const isDayDisabled = isDisabled(iso);
-                const isToday = sameDay(parts, today);
+                const isToday = inMonth && sameDay(parts, today);
 
                 return (
                   <div
                     key={iso}
                     role="gridcell"
                     data-iso={iso}
-                    aria-label={`${parts.day} ${t(MONTH_KEYS[parts.month - 1] ?? '')}`}
-                    aria-selected={isSelected || undefined}
+                    aria-label={`${parts.day} ${t(getMonthKey(parts.month))}`}
+                    aria-selected={isSelected}
+                    aria-current={isToday ? 'date' : undefined}
                     aria-disabled={isDayDisabled || undefined}
                     aria-hidden={!inMonth || undefined}
                     tabIndex={isFocused ? 0 : -1}
