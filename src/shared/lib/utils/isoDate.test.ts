@@ -1,4 +1,4 @@
-// src/shared/ui/DatePicker/lib/isoDate.test.ts
+// src/shared/lib/utils/isoDate.test.ts
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {

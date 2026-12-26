@@ -16,7 +16,7 @@ export const CALENDAR_CONSTANTS = {
  * Index of the first weekday: 0 = Sunday … 6 = Saturday (Date#getDay order).
  * ru starts the week on Monday, en on Sunday (план A3 / SPEC).
  */
-export const FIRST_DAY_OF_WEEK: Record<'ru' | 'en', number> = {
+export const FIRST_DAY_OF_WEEK: Readonly<Record<'ru' | 'en', number>> = {
   ru: 1,
   en: 0,
 };

@@ -1,6 +1,6 @@
 // src/shared/ui/Calendar/ui/Calendar/Calendar.test.tsx
 
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Calendar } from './Calendar';
@@ -119,6 +119,20 @@ describe('Calendar', () => {
 
       await user.keyboard('{PageUp}{PageUp}');
       expect(screen.getByText('calendarMonthMay 2026')).toBeInTheDocument();
+      expect(getDayCell(15)).toHaveFocus();
+    });
+
+    it('Shift+PageDown/PageUp двигают фокус по годам (±12 месяцев)', async () => {
+      const user = userEvent.setup();
+      render(<Calendar value="2026-06-15" onChange={vi.fn()} />);
+
+      getDayCell(15).focus();
+      await user.keyboard('{Shift>}{PageDown}{/Shift}');
+      expect(screen.getByText('calendarMonthJune 2027')).toBeInTheDocument();
+      expect(getDayCell(15)).toHaveFocus();
+
+      await user.keyboard('{Shift>}{PageUp}{/Shift}');
+      expect(screen.getByText('calendarMonthJune 2026')).toBeInTheDocument();
       expect(getDayCell(15)).toHaveFocus();
     });
 
@@ -469,6 +483,301 @@ describe('Calendar', () => {
 
       expect(screen.getByText('calendarMonthMay 2026')).toBeInTheDocument();
       expect(getDayCell(31)).toHaveFocus();
+    });
+  });
+
+  describe('External value sync', () => {
+    it('новый value в том же месяце переносит выбор и roving-фокус', () => {
+      const onChange = vi.fn();
+      const { rerender } = render(<Calendar value="2026-06-10" onChange={onChange} />);
+
+      expect(getDayCell(10)).toHaveAttribute('aria-selected', 'true');
+      expect(getDayCell(10)).toHaveAttribute('data-focused', 'true');
+
+      rerender(<Calendar value="2026-06-20" onChange={onChange} />);
+
+      expect(screen.getByText('calendarMonthJune 2026')).toBeInTheDocument();
+      expect(getDayCell(20)).toHaveAttribute('aria-selected', 'true');
+      expect(getDayCell(20)).toHaveAttribute('data-focused', 'true');
+      expect(getDayCell(20)).toHaveAttribute('tabindex', '0');
+      expect(getDayCell(10)).toHaveAttribute('aria-selected', 'false');
+      expect(getDayCell(10)).toHaveAttribute('tabindex', '-1');
+    });
+
+    it('внешняя смена value не перехватывает DOM-фокус', () => {
+      const onChange = vi.fn();
+      const { rerender } = render(<Calendar value="2026-06-10" onChange={onChange} />);
+
+      const day10 = getDayCell(10);
+      day10.focus();
+      expect(day10).toHaveFocus();
+
+      rerender(<Calendar value="2026-06-20" onChange={onChange} />);
+
+      expect(day10).toHaveFocus();
+      expect(getDayCell(20)).not.toHaveFocus();
+    });
+
+    it('новый value другого месяца переключает отображаемый месяц и roving-фокус', () => {
+      const onChange = vi.fn();
+      const { rerender } = render(<Calendar value="2026-06-10" onChange={onChange} />);
+
+      rerender(<Calendar value="2026-08-05" onChange={onChange} />);
+
+      expect(screen.getByText('calendarMonthAugust 2026')).toBeInTheDocument();
+      expect(getDayCell(5)).toHaveAttribute('aria-selected', 'true');
+      expect(getDayCell(5)).toHaveAttribute('data-focused', 'true');
+    });
+
+    it('внешняя смена value сбрасывает ручную навигацию по месяцам', async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      const { rerender } = render(<Calendar value="2026-06-15" onChange={onChange} />);
+
+      await user.click(screen.getByRole('button', { name: 'calendarNextMonth' }));
+      expect(screen.getByText('calendarMonthJuly 2026')).toBeInTheDocument();
+
+      rerender(<Calendar value="2026-06-20" onChange={onChange} />);
+
+      expect(screen.getByText('calendarMonthJune 2026')).toBeInTheDocument();
+      expect(getDayCell(20)).toHaveAttribute('aria-selected', 'true');
+      expect(getDayCell(20)).toHaveAttribute('data-focused', 'true');
+    });
+
+    it('навигация в другой месяц и выбор дня не ломают состояние', async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      const { rerender } = render(<Calendar value={null} onChange={onChange} />);
+
+      await user.click(screen.getByRole('button', { name: 'calendarNextMonth' }));
+      expect(screen.getByText('calendarMonthJuly 2026')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('gridcell', { name: /^10 calendarMonthJuly/ }));
+      expect(onChange).toHaveBeenCalledWith('2026-07-10');
+
+      rerender(<Calendar value="2026-07-10" onChange={onChange} />);
+      expect(screen.getByText('calendarMonthJuly 2026')).toBeInTheDocument();
+      expect(getDayCell(10)).toHaveAttribute('aria-selected', 'true');
+      expect(getDayCell(10)).toHaveAttribute('data-focused', 'true');
+    });
+
+    it('невалидный value безопасно откатывается к сегодняшнему дню', () => {
+      const onChange = vi.fn();
+      const { rerender } = render(<Calendar value="2026-06-10" onChange={onChange} />);
+
+      rerender(<Calendar value="not-a-date" onChange={onChange} />);
+
+      expect(screen.getByText('calendarMonthJune 2026')).toBeInTheDocument();
+      expect(getDayCell(15)).toHaveAttribute('data-today', 'true');
+      expect(getDayCell(15)).toHaveAttribute('data-focused', 'true');
+      expect(getDayCell(15)).toHaveAttribute('tabindex', '0');
+      expect(screen.queryByRole('gridcell', { selected: true, hidden: true })).toBeNull();
+    });
+
+    it('value=null после валидной даты возвращает текущий месяц без выбора', () => {
+      const onChange = vi.fn();
+      const { rerender } = render(<Calendar value="2026-03-15" onChange={onChange} />);
+
+      rerender(<Calendar value={null} onChange={onChange} />);
+
+      expect(screen.getByText('calendarMonthJune 2026')).toBeInTheDocument();
+      expect(getDayCell(15)).toHaveAttribute('data-focused', 'true');
+      expect(screen.queryByRole('gridcell', { selected: true, hidden: true })).toBeNull();
+    });
+  });
+
+  describe('Selection and ARIA state', () => {
+    it('все day-gridcell имеют aria-selected, true ровно у выбранного in-month дня', () => {
+      render(<Calendar value="2026-06-10" onChange={vi.fn()} />);
+
+      const cells = screen.getAllByRole('gridcell', { hidden: true });
+      expect(cells).toHaveLength(42);
+
+      const selected = cells.filter((cell) => cell.getAttribute('aria-selected') === 'true');
+      expect(selected).toHaveLength(1);
+      expect(selected[0]).toBe(getDayCell(10));
+      cells
+        .filter((cell) => cell !== selected[0])
+        .forEach((cell) => expect(cell).toHaveAttribute('aria-selected', 'false'));
+    });
+
+    it('сегодняшний in-month день помечен aria-current="date" и data-today', () => {
+      render(<Calendar value={null} onChange={vi.fn()} />);
+
+      expect(getDayCell(15)).toHaveAttribute('aria-current', 'date');
+      expect(getDayCell(15)).toHaveAttribute('data-today', 'true');
+    });
+
+    it('aria-current не ставится на aria-hidden день соседнего месяца', () => {
+      vi.setSystemTime(new Date(2026, 5, 1));
+      render(<Calendar value="2026-05-10" onChange={vi.fn()} />);
+
+      // Май 2026 (en, вс-старт): сетка включает 1 июня как outside-day.
+      const outsideToday = document.querySelector<HTMLElement>('[data-iso="2026-06-01"]');
+      expect(outsideToday).not.toBeNull();
+      if (outsideToday === null) return;
+      expect(outsideToday).toHaveAttribute('aria-hidden', 'true');
+      expect(outsideToday).not.toHaveAttribute('aria-current');
+      expect(outsideToday).not.toHaveAttribute('data-today');
+    });
+
+    it('выбранный день соседнего месяца (aria-hidden) не получает selection', async () => {
+      const user = userEvent.setup();
+      render(<Calendar value="2026-06-30" onChange={vi.fn()} />);
+
+      await user.click(screen.getByRole('button', { name: 'calendarNextMonth' }));
+      expect(screen.getByText('calendarMonthJuly 2026')).toBeInTheDocument();
+
+      const outside = document.querySelector<HTMLElement>('[data-iso="2026-06-30"]');
+      expect(outside).not.toBeNull();
+      if (outside === null) return;
+      expect(outside).toHaveAttribute('aria-hidden', 'true');
+      expect(outside).toHaveAttribute('aria-selected', 'false');
+      expect(outside.className).not.toMatch(/daySelected/);
+      expect(screen.queryByRole('gridcell', { selected: true, hidden: true })).toBeNull();
+    });
+  });
+
+  describe('ISO year boundary guards', () => {
+    it('Dec 9999: стрелки/PageDown/следующий месяц — no-op, выбор остаётся валидным', async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      render(<Calendar value="9999-12-31" onChange={onChange} />);
+
+      getDayCell(31).focus();
+      await user.keyboard('{ArrowRight}');
+      expect(getDayCell(31)).toHaveFocus();
+      await user.keyboard('{PageDown}');
+      expect(getDayCell(31)).toHaveFocus();
+      await user.keyboard('{Shift>}{PageDown}{/Shift}');
+      expect(getDayCell(31)).toHaveFocus();
+      expect(screen.getByText('calendarMonthDecember 9999')).toBeInTheDocument();
+      expect(onChange).not.toHaveBeenCalled();
+
+      await user.keyboard('{Enter}');
+      expect(onChange).toHaveBeenCalledWith('9999-12-31');
+
+      await user.click(screen.getByRole('button', { name: 'calendarNextMonth' }));
+      expect(screen.getByText('calendarMonthDecember 9999')).toBeInTheDocument();
+    });
+
+    it('Jan 0001: стрелки/PageUp/Shift+PageUp/Home/prev месяц — no-op', async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      render(<Calendar value="0001-01-01" onChange={onChange} />);
+
+      getDayCell(1).focus();
+      for (const key of ['{ArrowLeft}', '{PageUp}', '{Shift>}{PageUp}{/Shift}', '{Home}']) {
+        await user.keyboard(key);
+        expect(getDayCell(1)).toHaveFocus();
+      }
+      expect(screen.getByText('calendarMonthJanuary 1')).toBeInTheDocument();
+      expect(onChange).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'calendarPrevMonth' }));
+      expect(screen.getByText('calendarMonthJanuary 1')).toBeInTheDocument();
+
+      await user.click(getDayCell(1));
+      expect(onChange).toHaveBeenCalledWith('0001-01-01');
+    });
+
+    it('декада у нижней границы: год 0 disabled, предыдущая декада — no-op', async () => {
+      const user = userEvent.setup();
+      render(<Calendar value="0001-06-15" onChange={vi.fn()} />);
+
+      await user.click(screen.getByRole('button', { name: /calendarSelectMonth/ }));
+      await user.click(screen.getByRole('button', { name: /calendarSelectYear/ }));
+      expect(screen.getByText('0–9')).toBeInTheDocument();
+
+      const yearZero = screen.getByRole('button', { name: '0' });
+      expect(yearZero).toHaveAttribute('aria-disabled', 'true');
+      await user.click(yearZero);
+      expect(screen.getByText('0–9')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'calendarPrevDecade' }));
+      expect(screen.getByText('0–9')).toBeInTheDocument();
+    });
+
+    it('верхняя граница: следующий год/декада за 9999 — no-op', async () => {
+      const user = userEvent.setup();
+      render(<Calendar value="9999-12-31" onChange={vi.fn()} />);
+
+      await user.click(screen.getByRole('button', { name: /calendarSelectMonth/ }));
+      expect(screen.getByRole('button', { name: /calendarSelectYear/ })).toHaveTextContent('9999');
+
+      await user.click(screen.getByRole('button', { name: 'calendarNextYear' }));
+      expect(screen.getByRole('button', { name: /calendarSelectYear/ })).toHaveTextContent('9999');
+
+      await user.click(screen.getByRole('button', { name: /calendarSelectYear/ }));
+      expect(screen.getByText('9990–9999')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'calendarNextDecade' }));
+      expect(screen.getByText('9990–9999')).toBeInTheDocument();
+    });
+  });
+
+  describe('Min/max upper views single bound', () => {
+    it('minDate только: месяцы/годы до границы disabled, после — доступны', async () => {
+      const user = userEvent.setup();
+      render(<Calendar value={null} onChange={vi.fn()} minDate="2026-06-10" />);
+
+      await user.click(screen.getByRole('button', { name: /calendarSelectMonth/ }));
+      expect(screen.getByRole('button', { name: 'calendarMonthMay' })).toHaveAttribute(
+        'aria-disabled',
+        'true'
+      );
+      expect(screen.getByRole('button', { name: 'calendarMonthJune' })).not.toHaveAttribute(
+        'aria-disabled'
+      );
+      expect(screen.getByRole('button', { name: 'calendarMonthJuly' })).not.toHaveAttribute(
+        'aria-disabled'
+      );
+
+      await user.click(screen.getByRole('button', { name: /calendarSelectYear/ }));
+      expect(screen.getByRole('button', { name: '2025' })).toHaveAttribute('aria-disabled', 'true');
+      expect(screen.getByRole('button', { name: '2026' })).not.toHaveAttribute('aria-disabled');
+      expect(screen.getByRole('button', { name: '2027' })).not.toHaveAttribute('aria-disabled');
+    });
+  });
+
+  describe('Today refresh', () => {
+    it('обновляет today после полуночи для долгоживущего mount', () => {
+      vi.useRealTimers();
+      vi.useFakeTimers({
+        now: new Date(2026, 5, 30, 23, 59),
+        toFake: ['Date', 'setTimeout', 'clearTimeout'],
+      });
+      const { unmount } = render(<Calendar value={null} onChange={vi.fn()} />);
+
+      expect(screen.getByText('calendarMonthJune 2026')).toBeInTheDocument();
+      expect(getDayCell(30)).toHaveAttribute('data-today', 'true');
+
+      act(() => {
+        vi.advanceTimersByTime(2 * 60 * 1000);
+      });
+
+      expect(screen.getByText('calendarMonthJuly 2026')).toBeInTheDocument();
+      expect(getDayCell(1)).toHaveAttribute('data-today', 'true');
+      expect(getDayCell(1)).toHaveAttribute('aria-current', 'date');
+      expect(getDayCell(1)).toHaveAttribute('data-focused', 'true');
+      expect(getDayCell(1)).toHaveAttribute('tabindex', '0');
+
+      unmount();
+    });
+  });
+
+  describe('Outside-month cells', () => {
+    it('программный фокус + Enter на aria-hidden ячейке соседнего месяца не выбирает дату', async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      render(<Calendar value="2026-06-10" onChange={onChange} />);
+
+      const outside = document.querySelector<HTMLElement>('[data-iso="2026-05-31"]');
+      expect(outside).toHaveAttribute('aria-hidden', 'true');
+      outside?.focus();
+      await user.keyboard('{Enter}');
+
+      expect(onChange).not.toHaveBeenCalled();
     });
   });
 });

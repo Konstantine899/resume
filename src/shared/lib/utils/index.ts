@@ -12,5 +12,21 @@ export {
   toSafeHref,
 } from './externalLink';
 export { getInitials } from './getInitials';
+export {
+  addDays,
+  addMonths,
+  civilFromDays,
+  compareIsoDates,
+  daysFromCivil,
+  daysInMonth,
+  formatDisplayDate,
+  isLeapYear,
+  isValidIsoDate,
+  isoToParts,
+  parseDisplayDate,
+  partsToIso,
+  weekdayMondayZero,
+} from './isoDate';
+export type { IsoDateParts } from './isoDate';
 export { mergeRefs, useMergeRefs } from './mergeRefs';
 export { resolveCssModuleKey } from './resolveCssModuleKey';

@@ -74,8 +74,8 @@
   }
 
   &:focus-visible {
-    outline: none;
-    box-shadow: var(--shadow-focus);
+    outline: var(--space-0-5) solid var(--color-focus-ring);
+    outline-offset: var(--space-0-5);
   }
 }
 
@@ -83,6 +83,11 @@
   font-weight: var(--font-weight-semibold);
   color: var(--color-text-inverse);
   background: var(--color-accent);
+
+  &:hover {
+    color: var(--color-text-inverse);
+    background: var(--color-accent);
+  }
 }
 
 // "Сегодня" — акцентная рамка, чтобы не сливался с выбранным днём.
@@ -151,8 +156,8 @@
   }
 
   &:focus-visible {
-    outline: none;
-    box-shadow: var(--shadow-focus);
+    outline: var(--space-0-5) solid var(--color-focus-ring);
+    outline-offset: var(--space-0-5);
   }
 }
 
@@ -170,5 +175,12 @@
 
   &:hover {
     background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .day,
+  .pickerCell {
+    transition: none;
   }
 }

@@ -1,6 +1,6 @@
 // src/shared/ui/DatePicker/index.ts
 
-export type { IsoDateParts } from './lib/isoDate';
+export type { IsoDateParts } from '@/shared/lib/utils/isoDate';
 export {
   addDays,
   addMonths,
@@ -15,6 +15,6 @@ export {
   parseDisplayDate,
   partsToIso,
   weekdayMondayZero,
-} from './lib/isoDate';
+} from '@/shared/lib/utils/isoDate';
 export type { DatePickerProps } from './ui/DatePicker/DatePicker';
 export { DatePicker } from './ui/DatePicker/DatePicker';

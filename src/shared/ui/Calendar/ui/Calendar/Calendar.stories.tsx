@@ -76,6 +76,29 @@ export const RussianMondayStart: Story = {
   },
 };
 
+export const DrillDownViews: Story = {
+  args: {
+    value: '2026-06-15',
+  },
+  play: async ({ canvasElement, args }) => {
+    await i18n.changeLanguage('en');
+    const canvas = within(canvasElement);
+    const user = userEvent.setup();
+
+    await user.click(canvas.getByRole('button', { name: /June 2026, Choose month and year/ }));
+    await expect(canvas.getByRole('button', { name: 'March' })).toBeInTheDocument();
+
+    await user.click(canvas.getByRole('button', { name: /2026, Choose year/ }));
+    await expect(canvas.getByText('2020–2029')).toBeInTheDocument();
+
+    await user.click(canvas.getByRole('button', { name: '2024' }));
+    await user.click(canvas.getByRole('button', { name: 'March' }));
+    await user.click(canvas.getByRole('gridcell', { name: /^20 March/ }));
+
+    await expect(args.onChange).toHaveBeenCalledWith('2024-03-20');
+  },
+};
+
 export const NarrowViewport: Story = {
   args: {
     value: '2026-06-15',
