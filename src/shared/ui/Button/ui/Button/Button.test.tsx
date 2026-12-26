@@ -2,7 +2,7 @@
 // test fixtures for sanitizeHref — asserting they are REJECTED.
 /* eslint-disable no-script-url */
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
@@ -117,7 +117,9 @@ describe('Button', () => {
         </Button>
       );
 
-      expect(screen.getByLabelText('Loading')).toBeInTheDocument();
+      const status = screen.getByRole('status');
+      expect(status).toBeInTheDocument();
+      expect(status).toHaveAttribute('aria-label', expect.stringMatching(/Loading|Загрузка/i));
     });
 
     it('должен показывать skeleton при loadingVariant="skeleton"', () => {
@@ -436,6 +438,162 @@ describe('Button', () => {
 
       expect(ref).toHaveBeenCalledWith(expect.any(HTMLAnchorElement));
     });
+
+    it('должен композировать onClick ребёнка и Button при asChild', () => {
+      const order: string[] = [];
+      const childClick = vi.fn(() => {
+        order.push('child');
+      });
+      const buttonClick = vi.fn(() => {
+        order.push('button');
+      });
+      render(
+        <Button asChild onClick={buttonClick}>
+          <a href="/about" onClick={childClick}>
+            Link
+          </a>
+        </Button>
+      );
+
+      fireEvent.click(screen.getByTestId('button'));
+
+      expect(childClick).toHaveBeenCalledTimes(1);
+      expect(buttonClick).toHaveBeenCalledTimes(1);
+      expect(order).toEqual(['child', 'button']);
+    });
+
+    it('должен уважать preventDefault ребёнка и не вызывать onClick Button', () => {
+      const childClick = vi.fn((event: React.MouseEvent<HTMLAnchorElement>) => {
+        event.preventDefault();
+      });
+      const buttonClick = vi.fn();
+      render(
+        <Button asChild onClick={buttonClick}>
+          <a href="/about" onClick={childClick}>
+            Link
+          </a>
+        </Button>
+      );
+
+      fireEvent.click(screen.getByTestId('button'));
+
+      expect(childClick).toHaveBeenCalledTimes(1);
+      expect(buttonClick).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['disabled', { disabled: true }],
+      ['loading', { loading: true }],
+    ] as const)(
+      'должен блокировать обработчики ребёнка и Button и отменять клик при %s и asChild',
+      (_state, stateProps) => {
+        const childClick = vi.fn();
+        const buttonClick = vi.fn();
+        render(
+          <Button asChild {...stateProps} onClick={buttonClick}>
+            <a href="/about" onClick={childClick}>
+              Link
+            </a>
+          </Button>
+        );
+
+        const link = screen.getByTestId('button');
+        const clickEvent = createEvent.click(link);
+        fireEvent(link, clickEvent);
+
+        expect(clickEvent.defaultPrevented).toBe(true);
+        expect(childClick).not.toHaveBeenCalled();
+        expect(buttonClick).not.toHaveBeenCalled();
+      }
+    );
+
+    it('должен сохранять onKeyDown ребёнка и Button для нативной ссылки без синтетической активации', () => {
+      const childKeyDown = vi.fn();
+      const buttonKeyDown = vi.fn();
+      const buttonClick = vi.fn();
+      render(
+        <Button asChild onClick={buttonClick} onKeyDown={buttonKeyDown}>
+          <a href="/about" onKeyDown={childKeyDown}>
+            Link
+          </a>
+        </Button>
+      );
+
+      const link = screen.getByTestId('button');
+      expect(link).not.toHaveAttribute('role');
+      expect(link).not.toHaveAttribute('tabindex');
+
+      fireEvent.keyDown(link, { key: 'Enter' });
+
+      expect(childKeyDown).toHaveBeenCalledTimes(1);
+      expect(buttonKeyDown).toHaveBeenCalledTimes(1);
+      expect(buttonClick).not.toHaveBeenCalled();
+    });
+
+    it('должен сохранять onKeyDown ребёнка и Button и активировать неинтерактивный asChild по Enter', () => {
+      const childKeyDown = vi.fn();
+      const buttonKeyDown = vi.fn();
+      const buttonClick = vi.fn();
+      render(
+        <Button asChild onClick={buttonClick} onKeyDown={buttonKeyDown}>
+          <span onKeyDown={childKeyDown}>Custom</span>
+        </Button>
+      );
+
+      const custom = screen.getByTestId('button');
+      fireEvent.keyDown(custom, { key: 'Enter' });
+
+      expect(childKeyDown).toHaveBeenCalledTimes(1);
+      expect(buttonKeyDown).toHaveBeenCalledTimes(1);
+      expect(buttonClick).toHaveBeenCalledTimes(1);
+    });
+
+    it('не должен позволять rest props переопределять состояния, но data-testid остаётся переопределяемым', () => {
+      const restOverrides = {
+        role: 'presentation',
+        tabIndex: 5,
+        'aria-disabled': false,
+        'aria-busy': false,
+        'data-state': 'fake',
+        'data-testid': 'custom-button',
+      } as const;
+      render(
+        <Button {...restOverrides} onClick={vi.fn()}>
+          Button
+        </Button>
+      );
+
+      const button = screen.getByTestId('custom-button');
+      expect(button).not.toHaveAttribute('role');
+      expect(button).not.toHaveAttribute('tabindex');
+      expect(button).not.toHaveAttribute('aria-disabled');
+      expect(button).toHaveAttribute('data-state', 'idle');
+    });
+
+    it('должен рендерить null при невалидном asChild и предупреждать в development', () => {
+      vi.stubEnv('NODE_ENV', 'development');
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const textRender = render(<Button asChild>text</Button>);
+      expect(textRender.container).toBeEmptyDOMElement();
+
+      const multipleRender = render(
+        <Button asChild>
+          <a href="/one">One</a>
+          <a href="/two">Two</a>
+        </Button>
+      );
+      expect(multipleRender.container).toBeEmptyDOMElement();
+
+      const emptyRender = render(<Button asChild>{null}</Button>);
+      expect(emptyRender.container).toBeEmptyDOMElement();
+
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('[Button] asChild requires exactly one React element child')
+      );
+      warnSpy.mockRestore();
+      vi.unstubAllEnvs();
+    });
   });
 
   describe('colorScheme', () => {
@@ -489,7 +647,7 @@ describe('Button', () => {
       expect(handleClick).toHaveBeenCalledTimes(1);
     });
 
-    it('должен активировать component="a" по Enter', () => {
+    it('не должен синтетически активировать нативную ссылку component="a" с href по Enter', () => {
       const handleClick = vi.fn();
       render(
         <Button component="a" href="/test" onClick={handleClick}>
@@ -499,7 +657,33 @@ describe('Button', () => {
 
       fireEvent.keyDown(screen.getByTestId('button'), { key: 'Enter' });
 
+      expect(handleClick).not.toHaveBeenCalled();
+    });
+
+    it('должен активировать component="a" без href по Enter (неинтерактивная ссылка)', () => {
+      const handleClick = vi.fn();
+      render(
+        <Button component="a" onClick={handleClick}>
+          Link
+        </Button>
+      );
+
+      const link = screen.getByTestId('button');
+      expect(link).toHaveAttribute('role', 'button');
+      expect(link).toHaveAttribute('tabindex', '0');
+
+      fireEvent.keyDown(link, { key: 'Enter' });
+
       expect(handleClick).toHaveBeenCalledTimes(1);
+    });
+
+    it('должен пробрасывать onKeyDown нативному <button>', () => {
+      const onKeyDown = vi.fn();
+      render(<Button onKeyDown={onKeyDown}>Native</Button>);
+
+      fireEvent.keyDown(screen.getByRole('button'), { key: 'Enter' });
+
+      expect(onKeyDown).toHaveBeenCalledTimes(1);
     });
 
     it('не должен активировать по другой клавише', () => {
@@ -549,14 +733,22 @@ describe('Button', () => {
       expect(screen.getByTestId('button')).toHaveAttribute('tabindex', '0');
     });
 
-    it('должен иметь tabIndex=0 при component="a"', () => {
+    it('не должен добавлять tabIndex при component="a" с href', () => {
       render(
         <Button component="a" href="/test">
           Link
         </Button>
       );
 
-      expect(screen.getByTestId('button')).toHaveAttribute('tabindex', '0');
+      expect(screen.getByTestId('button')).not.toHaveAttribute('tabindex');
+    });
+
+    it('должен иметь tabIndex=0 при component="a" без href', () => {
+      render(<Button component="a">Link</Button>);
+
+      const link = screen.getByTestId('button');
+      expect(link).toHaveAttribute('tabindex', '0');
+      expect(link).toHaveAttribute('role', 'button');
     });
 
     it('не должен добавлять tabIndex на нативную кнопку', () => {

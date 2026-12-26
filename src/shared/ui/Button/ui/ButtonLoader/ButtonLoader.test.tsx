@@ -9,10 +9,12 @@ describe('ButtonLoader', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it('должен рендерить Spinner при loading=true и loadingVariant="spinner"', () => {
+  it('должен рендерить Spinner с i18n-меткой при loading=true и loadingVariant="spinner"', () => {
     render(<ButtonLoader loading={true} loadingVariant="spinner" />);
 
-    expect(screen.getByLabelText('Loading')).toBeInTheDocument();
+    const status = screen.getByRole('status');
+    expect(status).toBeInTheDocument();
+    expect(status).toHaveAttribute('aria-label', expect.stringMatching(/Loading|Загрузка/i));
   });
 
   it('должен рендерить Skeleton при loading=true и loadingVariant="skeleton"', () => {

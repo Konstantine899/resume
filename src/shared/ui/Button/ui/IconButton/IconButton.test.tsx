@@ -3,6 +3,7 @@
 /* eslint-disable no-script-url */
 
 import { fireEvent, render, screen } from '@testing-library/react';
+import type { MouseEvent as ReactMouseEvent } from 'react';
 import { Mail } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
@@ -78,10 +79,44 @@ describe('IconButton', () => {
       expect(screen.getByRole('button')).toHaveAttribute('aria-disabled', 'true');
     });
 
+    it('не должен позволять rest props переопределять обязательный ariaLabel', () => {
+      const restOverrides = { 'aria-label': 'Override' } as const;
+      render(<IconButton icon={<Mail />} ariaLabel="Required" {...restOverrides} />);
+
+      expect(screen.getByRole('button')).toHaveAttribute('aria-label', 'Required');
+    });
+
     it('должен иметь aria-busy при loading', () => {
       render(<IconButton icon={<Mail />} ariaLabel="Icon" loading />);
 
       expect(screen.getByRole('button')).toHaveAttribute('aria-busy', 'true');
+    });
+
+    it('должен предупреждать в development при пустом или пробельном ariaLabel', () => {
+      vi.stubEnv('NODE_ENV', 'development');
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const emptyRender = render(<IconButton icon={<Mail />} ariaLabel="" />);
+      const whitespaceRender = render(<IconButton icon={<Mail />} ariaLabel="   " />);
+
+      expect(emptyRender.container).toBeInTheDocument();
+      expect(whitespaceRender.container).toBeInTheDocument();
+      expect(warnSpy).toHaveBeenCalledWith('[Button] ariaLabel must be a non-empty string.');
+      expect(warnSpy).toHaveBeenCalledTimes(2);
+
+      warnSpy.mockRestore();
+      vi.unstubAllEnvs();
+    });
+
+    it('не должен предупреждать о пустом ariaLabel в production', () => {
+      vi.stubEnv('NODE_ENV', 'production');
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      render(<IconButton icon={<Mail />} ariaLabel="   " />);
+
+      expect(warnSpy).not.toHaveBeenCalled();
+      warnSpy.mockRestore();
+      vi.unstubAllEnvs();
     });
   });
 
@@ -107,7 +142,9 @@ describe('IconButton', () => {
     it('должен показывать spinner при loadingVariant="spinner"', () => {
       render(<IconButton icon={<Mail />} ariaLabel="Icon" loading loadingVariant="spinner" />);
 
-      expect(screen.getByLabelText('Loading')).toBeInTheDocument();
+      const status = screen.getByRole('status');
+      expect(status).toBeInTheDocument();
+      expect(status).toHaveAttribute('aria-label', expect.stringMatching(/Loading|Загрузка/i));
     });
 
     it('должен показывать skeleton при loadingVariant="skeleton"', () => {
@@ -228,6 +265,44 @@ describe('IconButton', () => {
       render(<IconButton component="a" href="/about" icon={<Mail />} ariaLabel="Mail" ref={ref} />);
 
       expect(ref).toHaveBeenCalledWith(expect.any(HTMLAnchorElement));
+    });
+
+    it('должен сохранять нативную семантику ссылки без синтетических role/tabIndex/активации', () => {
+      const handleClick = vi.fn();
+      render(
+        <IconButton
+          component="a"
+          href="/about"
+          icon={<Mail />}
+          ariaLabel="Mail"
+          onClick={handleClick}
+        />
+      );
+
+      const link = screen.getByTestId('icon-button');
+      expect(link).not.toHaveAttribute('role');
+      expect(link).not.toHaveAttribute('tabindex');
+
+      fireEvent.keyDown(link, { key: 'Enter' });
+
+      expect(handleClick).not.toHaveBeenCalled();
+    });
+
+    it('не должен позволять rest props переопределять состояния, но data-testid остаётся переопределяемым', () => {
+      const restOverrides = {
+        role: 'presentation',
+        tabIndex: 5,
+        'aria-disabled': false,
+        'data-state': 'fake',
+        'data-testid': 'custom-icon-button',
+      } as const;
+      render(<IconButton icon={<Mail />} ariaLabel="Mail" component="div" {...restOverrides} />);
+
+      const button = screen.getByTestId('custom-icon-button');
+      expect(button).toHaveAttribute('role', 'button');
+      expect(button).toHaveAttribute('tabindex', '0');
+      expect(button).not.toHaveAttribute('aria-disabled');
+      expect(button).toHaveAttribute('data-state', 'idle');
     });
   });
 
@@ -378,6 +453,123 @@ describe('IconButton', () => {
       );
 
       expect(screen.getByTestId('icon-button')).not.toHaveAttribute('href');
+    });
+
+    it('должен блокировать onClick ребёнка при disabled и asChild', () => {
+      const childClick = vi.fn();
+      const handleClick = vi.fn();
+      render(
+        <IconButton asChild icon={<Mail />} ariaLabel="Mail" disabled onClick={handleClick}>
+          <a href="/mail" onClick={childClick}>
+            Mail
+          </a>
+        </IconButton>
+      );
+
+      fireEvent.click(screen.getByTestId('icon-button'));
+
+      expect(childClick).not.toHaveBeenCalled();
+      expect(handleClick).not.toHaveBeenCalled();
+    });
+
+    it('не должен позволять rest props переопределять ariaLabel при asChild', () => {
+      const restOverrides = { 'aria-label': 'Override' } as const;
+      render(
+        <IconButton asChild icon={<Mail />} ariaLabel="Required" {...restOverrides}>
+          <a href="/mail">Mail</a>
+        </IconButton>
+      );
+
+      expect(screen.getByTestId('icon-button')).toHaveAttribute('aria-label', 'Required');
+    });
+
+    it('должен композировать onClick ребёнка и Button при asChild', () => {
+      const order: string[] = [];
+      const childClick = vi.fn(() => {
+        order.push('child');
+      });
+      const buttonClick = vi.fn(() => {
+        order.push('button');
+      });
+      render(
+        <IconButton asChild icon={<Mail />} ariaLabel="Mail" onClick={buttonClick}>
+          <a href="/mail" onClick={childClick}>
+            Mail
+          </a>
+        </IconButton>
+      );
+
+      fireEvent.click(screen.getByTestId('icon-button'));
+
+      expect(childClick).toHaveBeenCalledTimes(1);
+      expect(buttonClick).toHaveBeenCalledTimes(1);
+      expect(order).toEqual(['child', 'button']);
+    });
+
+    it('должен уважать preventDefault ребёнка и не вызывать onClick Button при asChild', () => {
+      const childClick = vi.fn((event: ReactMouseEvent<HTMLAnchorElement>) => {
+        event.preventDefault();
+      });
+      const buttonClick = vi.fn();
+      render(
+        <IconButton asChild icon={<Mail />} ariaLabel="Mail" onClick={buttonClick}>
+          <a href="/mail" onClick={childClick}>
+            Mail
+          </a>
+        </IconButton>
+      );
+
+      fireEvent.click(screen.getByTestId('icon-button'));
+
+      expect(childClick).toHaveBeenCalledTimes(1);
+      expect(buttonClick).not.toHaveBeenCalled();
+    });
+
+    it('должен сохранять onKeyDown ребёнка и Button для нативной ссылки при asChild', () => {
+      const childKeyDown = vi.fn();
+      const buttonKeyDown = vi.fn();
+      const buttonClick = vi.fn();
+      render(
+        <IconButton
+          asChild
+          icon={<Mail />}
+          ariaLabel="Mail"
+          onClick={buttonClick}
+          onKeyDown={buttonKeyDown}
+        >
+          <a href="/mail" onKeyDown={childKeyDown}>
+            Mail
+          </a>
+        </IconButton>
+      );
+
+      const link = screen.getByTestId('icon-button');
+      expect(link).not.toHaveAttribute('role');
+      expect(link).not.toHaveAttribute('tabindex');
+
+      fireEvent.keyDown(link, { key: 'Enter' });
+
+      expect(childKeyDown).toHaveBeenCalledTimes(1);
+      expect(buttonKeyDown).toHaveBeenCalledTimes(1);
+      expect(buttonClick).not.toHaveBeenCalled();
+    });
+
+    it('должен рендерить null при невалидном asChild и предупреждать в development', () => {
+      vi.stubEnv('NODE_ENV', 'development');
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const textRender = render(
+        <IconButton asChild icon={<Mail />} ariaLabel="Mail">
+          text
+        </IconButton>
+      );
+      expect(textRender.container).toBeEmptyDOMElement();
+
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('[IconButton] asChild requires exactly one React element child')
+      );
+      warnSpy.mockRestore();
+      vi.unstubAllEnvs();
     });
   });
 });

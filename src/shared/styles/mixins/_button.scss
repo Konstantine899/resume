@@ -6,8 +6,6 @@
 
 // ============================================
 
-@use 'sass:color';
-@use '../variables' as *;
 @use 'layout' as *;
 
 // ============================================
@@ -29,7 +27,6 @@
   --btn-fill-text: var(--color-text-inverse);
   --btn-color: var(--color-accent);
   --btn-color-subtle: var(--color-accent-light);
-  --btn-focus-outline: var(--shadow-focus);
 }
 
 @mixin color-scheme-brand {
@@ -38,7 +35,6 @@
   --btn-fill-text: var(--color-text-inverse);
   --btn-color: var(--color-accent);
   --btn-color-subtle: var(--color-accent-light);
-  --btn-focus-outline: var(--shadow-focus);
 }
 
 @mixin color-scheme-neutral {
@@ -47,7 +43,6 @@
   --btn-fill-text: var(--color-text-inverse);
   --btn-color: var(--secondary);
   --btn-color-subtle: var(--color-neutral-subtle);
-  --btn-focus-outline: var(--shadow-focus);
 
   // --secondary (#6c757d) is theme-invariant; dark --color-text-inverse
 
@@ -63,7 +58,6 @@
   --btn-fill-text: var(--color-text-on-success);
   --btn-color: var(--success);
   --btn-color-subtle: var(--color-success-subtle);
-  --btn-focus-outline: var(--shadow-focus);
 }
 
 @mixin color-scheme-warning {
@@ -72,7 +66,6 @@
   --btn-fill-text: var(--color-text-on-warning);
   --btn-color: var(--warning);
   --btn-color-subtle: var(--color-warning-subtle);
-  --btn-focus-outline: var(--shadow-focus);
 }
 
 @mixin color-scheme-danger {
@@ -81,7 +74,6 @@
   --btn-fill-text: var(--color-text-inverse);
   --btn-color: var(--danger);
   --btn-color-subtle: var(--color-error-subtle);
-  --btn-focus-outline: var(--shadow-focus);
 }
 
 // ============================================
@@ -111,15 +103,8 @@
     transition: none;
   }
 
-  &:disabled,
-  &.disabled {
-    color: var(--color-text-quaternary);
-    cursor: not-allowed;
-    background-color: var(--color-surface-disabled);
-  }
-
   &:focus-visible {
-    outline: var(--btn-focus-outline);
+    outline: var(--space-0-5) solid var(--color-focus-ring);
     outline-offset: var(--space-0-5);
   }
 }
@@ -133,15 +118,14 @@
 @mixin variant-primary {
   color: var(--btn-fill-text, var(--color-text-inverse));
   background-color: var(--btn-fill);
-  transition: all var(--duration-normal) var(--ease-default);
 
-  &:hover:not(:disabled) {
+  &:hover:not(:disabled, .disabled, [aria-disabled='true'], [data-state='loading']) {
     background-color: var(--btn-fill-hover);
     box-shadow: var(--shadow-sm);
     transform: translateY(calc(var(--space-0-5) / -2));
   }
 
-  &:active:not(:disabled) {
+  &:active:not(:disabled, .disabled, [aria-disabled='true'], [data-state='loading']) {
     box-shadow: none;
     transform: translateY(0);
   }
@@ -151,14 +135,13 @@
   color: var(--foreground-muted);
   background-color: transparent;
   border: 1px solid var(--card-border);
-  transition: all var(--duration-normal) var(--ease-default);
 
-  &:hover:not(:disabled) {
+  &:hover:not(:disabled, .disabled, [aria-disabled='true'], [data-state='loading']) {
     background-color: var(--background-secondary);
     border-color: var(--btn-color);
   }
 
-  &:active:not(:disabled) {
+  &:active:not(:disabled, .disabled, [aria-disabled='true'], [data-state='loading']) {
     transform: scale(0.98);
   }
 }
@@ -167,13 +150,12 @@
   color: var(--btn-color);
   background-color: transparent;
   border: 2px solid var(--btn-color);
-  transition: all var(--duration-normal) var(--ease-default);
 
-  &:hover:not(:disabled) {
+  &:hover:not(:disabled, .disabled, [aria-disabled='true'], [data-state='loading']) {
     background-color: var(--btn-color-subtle);
   }
 
-  &:active:not(:disabled) {
+  &:active:not(:disabled, .disabled, [aria-disabled='true'], [data-state='loading']) {
     transform: scale(0.98);
   }
 }
@@ -181,14 +163,13 @@
 @mixin variant-ghost {
   color: var(--foreground-muted);
   background-color: transparent;
-  transition: all var(--duration-normal) var(--ease-default);
 
-  &:hover:not(:disabled) {
+  &:hover:not(:disabled, .disabled, [aria-disabled='true'], [data-state='loading']) {
     color: var(--btn-color);
     background-color: var(--btn-color-subtle);
   }
 
-  &:active:not(:disabled) {
+  &:active:not(:disabled, .disabled, [aria-disabled='true'], [data-state='loading']) {
     transform: scale(0.98);
   }
 }
@@ -197,20 +178,14 @@
   color: var(--foreground);
   background-color: var(--card-bg);
   border: 1px solid var(--card-border);
-  transition: all var(--duration-normal) var(--ease-default);
 
-  &:hover:not(:disabled) {
+  &:hover:not(:disabled, .disabled, [aria-disabled='true'], [data-state='loading']) {
     background-color: var(--background-secondary);
     border-color: var(--foreground-muted);
   }
 
-  &:active:not(:disabled) {
+  &:active:not(:disabled, .disabled, [aria-disabled='true'], [data-state='loading']) {
     transform: scale(0.98);
-  }
-
-  &:focus-visible {
-    outline: var(--btn-focus-outline);
-    outline-offset: var(--space-0-5);
   }
 }
 
@@ -251,6 +226,17 @@
 // State mixins
 
 // ============================================
+
+// Included after variant rules in component modules so disabled state wins the cascade.
+@mixin button-disabled-state {
+  &:disabled,
+  &.disabled,
+  &[aria-disabled='true'] {
+    color: var(--color-text-quaternary);
+    cursor: not-allowed;
+    background-color: var(--color-surface-disabled);
+  }
+}
 
 @mixin button-fullWidth {
   width: 100%;

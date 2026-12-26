@@ -38,6 +38,11 @@ export interface UseButtonOptions {
    */
   onKeyDown?: React.KeyboardEventHandler<HTMLElement>;
   /**
+   * Optional accessible label for icon-only buttons.
+   * @description Passed to runtime validation so empty/whitespace labels warn in development.
+   */
+  ariaLabel?: string;
+  /**
    * Optional SCSS module styles override.
    * @description When provided, the hook uses these styles instead of the default Button styles.
    * Allows IconButton and ButtonWithIcon to reuse the hook with their own CSS modules.
@@ -89,14 +94,14 @@ export const useButton = ({
   className,
   onClick,
   onKeyDown,
+  ariaLabel,
   cssModule,
 }: UseButtonOptions): UseButtonReturn => {
   // Use custom styles (for IconButton/ButtonWithIcon) or default to Button styles
   const s = cssModule ?? buttonStyles;
 
   // Single source of truth for the `variant="danger"` → primary + colorScheme mapping.
-  // Components already resolve at their call site; re-resolving here is idempotent and
-  // keeps direct hook consumers on the same mapping.
+  // The mapping is idempotent, so components and direct hook consumers can pass raw props.
   const appearance = resolveButtonAppearance(variant, colorScheme);
   const { variant: resolvedVariant, colorScheme: resolvedColorScheme } = appearance;
 
@@ -108,14 +113,15 @@ export const useButton = ({
         size,
         loadingVariant,
         loading,
-        resolvedColorScheme
+        resolvedColorScheme,
+        ariaLabel
       );
       warnings.forEach((w) => {
         // eslint-disable-next-line no-console
         console.warn(w.message);
       });
     }
-  }, [resolvedVariant, size, loadingVariant, loading, resolvedColorScheme]);
+  }, [resolvedVariant, size, loadingVariant, loading, resolvedColorScheme, ariaLabel]);
 
   // Memoize className calculation
   const buttonClassName = useMemo(
@@ -132,10 +138,9 @@ export const useButton = ({
     [resolvedVariant, size, resolvedColorScheme, loading, fullWidth, className, s]
   );
 
-  // Memoize content className.
   // Note: content hiding while loading is handled by the `button-loading` mixin on the
   // root element — there is no `.hidden` class in any Button SCSS module.
-  const contentClassName = useMemo(() => classNames(s.content), [s]);
+  const contentClassName = classNames(s.content);
 
   // Memoize guarded click handler
   const handleClick = useCallback(

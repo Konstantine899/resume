@@ -228,6 +228,20 @@ export const LoadingWithSkeleton: Story = {
   },
 };
 
+export const FocusVisible: Story = {
+  args: {
+    children: 'Focus me',
+    variant: 'primary',
+    size: 'md',
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const button = canvas.getByRole('button');
+    await userEvent.tab();
+    await expect(button).toHaveFocus();
+  },
+};
+
 export const FullWidth: Story = {
   args: {
     children: 'Full Width Button',
