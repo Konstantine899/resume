@@ -101,8 +101,7 @@ export const useButton = ({
   const s = cssModule ?? buttonStyles;
 
   // Single source of truth for the `variant="danger"` → primary + colorScheme mapping.
-  // Components already resolve at their call site; re-resolving here is idempotent and
-  // keeps direct hook consumers on the same mapping.
+  // The mapping is idempotent, so components and direct hook consumers can pass raw props.
   const appearance = resolveButtonAppearance(variant, colorScheme);
   const { variant: resolvedVariant, colorScheme: resolvedColorScheme } = appearance;
 
@@ -139,10 +138,9 @@ export const useButton = ({
     [resolvedVariant, size, resolvedColorScheme, loading, fullWidth, className, s]
   );
 
-  // Memoize content className.
   // Note: content hiding while loading is handled by the `button-loading` mixin on the
   // root element — there is no `.hidden` class in any Button SCSS module.
-  const contentClassName = useMemo(() => classNames(s.content), [s]);
+  const contentClassName = classNames(s.content);
 
   // Memoize guarded click handler
   const handleClick = useCallback(
