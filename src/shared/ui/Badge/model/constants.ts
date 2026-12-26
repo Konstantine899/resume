@@ -1,6 +1,6 @@
 import type { BadgeVariant, BadgeSize } from './types';
 
-export const BADGE_VARIANTS: BadgeVariant[] = [
+export const BADGE_VARIANTS: readonly BadgeVariant[] = [
   'default',
   'success',
   'warning',
@@ -9,7 +9,7 @@ export const BADGE_VARIANTS: BadgeVariant[] = [
   'outline',
 ];
 
-export const BADGE_SIZES: BadgeSize[] = ['sm', 'md', 'lg'];
+export const BADGE_SIZES: readonly BadgeSize[] = ['sm', 'md', 'lg'];
 
 export const BADGE_DEFAULTS = {
   variant: 'default' as BadgeVariant,
@@ -18,11 +18,4 @@ export const BADGE_DEFAULTS = {
 };
 
 /** role="status" применяется для этих вариантов */
-export const STATUS_VARIANTS: BadgeVariant[] = ['success', 'warning', 'error'];
-
-/** Автоматический aria-label для статусных вариантов */
-export const ARIA_LABEL_MAP: Record<string, string> = {
-  success: 'Badge: success',
-  warning: 'Badge: warning',
-  error: 'Badge: error',
-};
+export const STATUS_VARIANTS: readonly BadgeVariant[] = ['success', 'warning', 'error'];

@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
+import { BADGE_SIZES, BADGE_VARIANTS, STATUS_VARIANTS } from '../model/constants';
 import { Badge } from './Badge';
 import badgeStyles from './Badge.module.scss';
 
@@ -35,9 +36,77 @@ describe('Badge', () => {
     });
 
     it('does not have role="status" for default/accent/outline', () => {
-      render(<Badge variant="default">Default</Badge>);
+      (['default', 'accent', 'outline'] as const).forEach((variant) => {
+        const { unmount } = render(<Badge variant={variant}>{variant}</Badge>);
 
-      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        unmount();
+      });
+    });
+
+    it('passes through id, title, style, data-testid and event handlers', () => {
+      const onClick = vi.fn();
+      render(
+        <Badge
+          id="badge-id"
+          title="Badge title"
+          data-testid="badge-test"
+          style={{ marginTop: 4 }}
+          onClick={onClick}
+        >
+          Clickable
+        </Badge>
+      );
+
+      const badge = screen.getByTestId('badge-test');
+      expect(badge).toHaveAttribute('id', 'badge-id');
+      expect(badge).toHaveAttribute('title', 'Badge title');
+      expect(badge).toHaveStyle({ marginTop: '4px' });
+
+      fireEvent.click(badge);
+      expect(onClick).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not let rest props override internal state and accessibility attributes', () => {
+      const overrides = {
+        'aria-disabled': 'false' as const,
+        'data-variant': 'outline',
+        'data-size': 'lg',
+        'data-disabled': 'false',
+      };
+
+      render(
+        <Badge variant="success" size="sm" disabled {...overrides}>
+          Locked
+        </Badge>
+      );
+
+      const badge = screen.getByText('Locked');
+      expect(badge).toHaveAttribute('aria-disabled', 'true');
+      expect(badge).toHaveAttribute('data-variant', 'success');
+      expect(badge).toHaveAttribute('data-size', 'sm');
+      expect(badge).toHaveAttribute('data-disabled', 'true');
+    });
+
+    it('keeps disabled=false and variant/size authoritative over conflicting rest props', () => {
+      const overrides = {
+        'aria-disabled': 'true' as const,
+        'data-disabled': 'true',
+        'data-variant': 'outline',
+        'data-size': 'lg',
+      };
+
+      render(
+        <Badge variant="success" size="sm" disabled={false} {...overrides}>
+          Enabled
+        </Badge>
+      );
+
+      const badge = screen.getByText('Enabled');
+      expect(badge).not.toHaveAttribute('aria-disabled');
+      expect(badge).not.toHaveAttribute('data-disabled');
+      expect(badge).toHaveAttribute('data-variant', 'success');
+      expect(badge).toHaveAttribute('data-size', 'sm');
     });
   });
 
@@ -45,9 +114,7 @@ describe('Badge', () => {
   // Variants
   // ============================================
   describe('Variants', () => {
-    const variants = ['default', 'success', 'warning', 'error', 'accent', 'outline'] as const;
-
-    variants.forEach((variant) => {
+    BADGE_VARIANTS.forEach((variant) => {
       it(`renders with variant="${variant}"`, () => {
         render(<Badge variant={variant}>Badge</Badge>);
 
@@ -55,7 +122,7 @@ describe('Badge', () => {
       });
     });
 
-    it('variant="outline" does not have background', () => {
+    it('variant="outline" applies outline class and not default class', () => {
       render(<Badge variant="outline">Outline</Badge>);
 
       const badge = screen.getByText('Outline');
@@ -68,9 +135,7 @@ describe('Badge', () => {
   // Sizes
   // ============================================
   describe('Sizes', () => {
-    const sizes = ['sm', 'md', 'lg'] as const;
-
-    sizes.forEach((size) => {
+    BADGE_SIZES.forEach((size) => {
       it(`renders with size="${size}"`, () => {
         render(<Badge size={size}>Badge</Badge>);
 
@@ -88,6 +153,7 @@ describe('Badge', () => {
 
       const badge = screen.getByText('Disabled');
       expect(badge).toHaveAttribute('aria-disabled', 'true');
+      expect(badge).toHaveAttribute('data-disabled', 'true');
     });
 
     it('is not disabled by default', () => {
@@ -95,6 +161,7 @@ describe('Badge', () => {
 
       const badge = screen.getByText('Enabled');
       expect(badge).not.toHaveAttribute('aria-disabled');
+      expect(badge).not.toHaveAttribute('data-disabled');
     });
   });
 
@@ -136,23 +203,46 @@ describe('Badge', () => {
       expect(screen.getByRole('status')).toHaveAttribute('aria-label', 'User status');
     });
 
-    it('auto-generates aria-label for success', () => {
-      render(<Badge variant="success">Active</Badge>);
+    STATUS_VARIANTS.forEach((variant) => {
+      it(`exposes visible text under role="status" without automatic aria-label for "${variant}"`, () => {
+        render(<Badge variant={variant}>Status text</Badge>);
 
-      expect(screen.getByRole('status')).toHaveAttribute('aria-label', 'Badge: success');
+        const badge = screen.getByRole('status');
+        expect(badge).toHaveTextContent('Status text');
+        expect(badge).not.toHaveAttribute('aria-label');
+      });
     });
 
-    it('auto-generates aria-label for warning', () => {
-      render(<Badge variant="warning">Pending</Badge>);
+    it('accepts a custom role for a status variant', () => {
+      render(
+        <Badge variant="warning" role="note">
+          Pending
+        </Badge>
+      );
 
-      expect(screen.getByRole('status')).toHaveAttribute('aria-label', 'Badge: warning');
+      const badge = screen.getByRole('note');
+      expect(badge).toHaveTextContent('Pending');
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
     });
 
-    it('auto-generates aria-label for error', () => {
-      render(<Badge variant="error">Error</Badge>);
+    it.each(['presentation', 'none'] as const)(
+      'treats role="%s" as presentational, suppressing automatic role and aria-disabled',
+      (role) => {
+        render(
+          <Badge variant="error" role={role} disabled aria-label="Decorative badge">
+            Decorative
+          </Badge>
+        );
 
-      expect(screen.getByRole('status')).toHaveAttribute('aria-label', 'Badge: error');
-    });
+        const badge = screen.getByText('Decorative');
+        expect(badge).toHaveAttribute('role', role);
+        expect(badge).not.toHaveAttribute('aria-label');
+        expect(badge).not.toHaveAttribute('aria-disabled');
+        expect(badge).toHaveAttribute('data-disabled', 'true');
+        expect(badge).toHaveAttribute('data-variant', 'error');
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      }
+    );
 
     it('sets aria-disabled when disabled', () => {
       render(<Badge disabled>Disabled</Badge>);

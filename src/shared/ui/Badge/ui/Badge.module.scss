@@ -1,6 +1,3 @@
-@use '@/shared/styles/variables' as *;
-@use '@/shared/styles/mixins' as *;
-
 .badge {
   display: inline-flex;
   gap: var(--space-1);
@@ -21,11 +18,11 @@
   }
 
   &:focus-visible {
-    outline: 2px solid var(--color-accent);
-    outline-offset: 2px;
+    outline: var(--space-0-5) solid var(--color-focus-ring);
+    outline-offset: var(--space-0-5);
   }
 
-  &:disabled {
+  &[data-disabled='true'] {
     pointer-events: none;
     cursor: not-allowed;
     opacity: 0.5;
@@ -74,6 +71,6 @@
   &.outline {
     color: currentcolor;
     background: transparent;
-    border: 1px solid currentcolor;
+    border: var(--divider-line-thickness) solid currentcolor;
   }
 }
