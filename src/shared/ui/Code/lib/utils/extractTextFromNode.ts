@@ -9,43 +9,35 @@
  * @returns Чистый текст без HTML-разметки
  */
 export const extractTextFromNode = (node: React.ReactNode): string => {
-  if (typeof node === 'string') return node;
-  if (typeof node === 'number') return node.toString();
-  if (typeof node === 'bigint') return node.toString();
-  if (typeof node === 'boolean') return '';
-  if (node === null || node === undefined) return '';
+  if (typeof node === 'string' || typeof node === 'number' || typeof node === 'bigint') {
+    return String(node);
+  }
+  if (!node || typeof node === 'boolean') return '';
 
   if (Array.isArray(node)) {
     return node.map(extractTextFromNode).join('');
   }
 
-  if (typeof node === 'object' && 'props' in node) {
-    const reactNode = node as React.ReactElement;
+  if (typeof node !== 'object' || !('props' in node)) return '';
 
-    // Для функциональных компонентов пытаемся извлечь текст
-    if (typeof reactNode.type === 'function') {
-      const props = reactNode.props as { children?: React.ReactNode } & Record<string, unknown>;
+  const reactNode = node as React.ReactElement;
+  const props = reactNode.props as { children?: React.ReactNode } & Record<string, unknown>;
 
-      // Пробуем вызвать компонент (работает для простых функций без hooks)
-      try {
-        const componentFn = reactNode.type as React.FC<typeof props>;
-        const rendered = componentFn(props);
-        // Проверяем, что это не Promise (не async компонент)
-        if (rendered && typeof (rendered as Promise<unknown>).then !== 'function') {
-          return extractTextFromNode(rendered as React.ReactNode);
-        }
-      } catch {
-        // Компонент использует hooks или контекст — извлекаем из children
+  // Для функциональных компонентов пытаемся извлечь текст
+  if (typeof reactNode.type === 'function') {
+    // Пробуем вызвать компонент (работает для простых функций без hooks)
+    try {
+      const componentFn = reactNode.type as React.FC<typeof props>;
+      const rendered = componentFn(props);
+      // Проверяем, что это не Promise (не async компонент)
+      if (rendered && typeof (rendered as Promise<unknown>).then !== 'function') {
+        return extractTextFromNode(rendered as React.ReactNode);
       }
-
-      // Fallback: извлекаем из props.children
-      return extractTextFromNode(props.children);
+    } catch {
+      // Компонент использует hooks или контекст — извлекаем из children
     }
-
-    // Для обычных HTML-элементов извлекаем children
-    const props = reactNode.props as { children?: React.ReactNode };
-    return extractTextFromNode(props.children);
   }
 
-  return '';
+  // Для обычных HTML-элементов и fallback компонентов извлекаем children
+  return extractTextFromNode(props.children);
 };

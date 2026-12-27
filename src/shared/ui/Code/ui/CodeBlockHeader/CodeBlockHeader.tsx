@@ -62,18 +62,17 @@ const CodeBlockHeaderInner: React.FC<CodeBlockHeaderProps> = ({
   copyButtonSize = 'sm',
   className,
 }) => {
-  const CopyIcon = icons?.copy ?? Copy;
-  const CopiedIcon = icons?.copied ?? Check;
   const { t } = useLanguage();
+  const copiedLabel = isCopied ? t('copied') : undefined;
 
   return (
     <div className={classNames(styles.blockHeader, className)}>
       <div className={styles.blockHeaderLeft}>
         {/* Terminal dots */}
         <div className={styles.terminalDots}>
-          <div className={classNames(styles.dot, styles.red)} />
-          <div className={classNames(styles.dot, styles.yellow)} />
-          <div className={classNames(styles.dot, styles.green)} />
+          {[styles.red, styles.yellow, styles.green].map((color) => (
+            <div key={color} className={classNames(styles.dot, color)} />
+          ))}
         </div>
 
         {/* Language & Title */}
@@ -91,19 +90,20 @@ const CodeBlockHeaderInner: React.FC<CodeBlockHeaderProps> = ({
           variant="primary"
           size={copyButtonSize}
           leftIcon={
-            isCopied ? (
-              <Icon name={CopiedIcon} size={14} color="inherit" decorative />
-            ) : (
-              <Icon name={CopyIcon} size={14} color="inherit" decorative />
-            )
+            <Icon
+              name={isCopied ? (icons?.copied ?? Check) : (icons?.copy ?? Copy)}
+              size={14}
+              color="inherit"
+              decorative
+            />
           }
           onClick={onCopy}
           onKeyDown={onKeyDown}
-          aria-label={isCopied ? t('copied') : t('copyCode')}
+          aria-label={copiedLabel ?? t('copyCode')}
           data-testid="code-copy-button"
           className={classNames(styles.copyButton, isCopied && styles.copied)}
         >
-          {isCopied ? t('copied') : t('copy')}
+          {copiedLabel ?? t('copy')}
         </ButtonWithIcon>
       )}
     </div>

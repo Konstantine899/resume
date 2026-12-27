@@ -1,5 +1,5 @@
 import { classNames } from '@/shared/lib/utils/classNames';
-import { forwardRef, memo, useMemo } from 'react';
+import { forwardRef, memo } from 'react';
 import type { CodeBlockProps } from '../../model/types';
 import { CODE_DEFAULTS } from '../../model/constants';
 import { countLines } from '../../lib/utils/countLines';
@@ -46,83 +46,57 @@ export const CodeBlockUi = memo(
       ref
     ) => {
       const { t } = useLanguage();
-
-      const linesCount = useMemo(() => {
-        if (!showLineNumbers) return 0;
-        return countLines(children);
-      }, [children, showLineNumbers]);
-
-      const hasMultipleLines = linesCount > 1;
-      const lines = useMemo(() => {
-        return Array.from({ length: linesCount }, (_, i) => i + 1);
-      }, [linesCount]);
-
-      if (skeleton) {
-        return (
-          <div
-            ref={ref}
-            className={classNames(styles.blockContainer, className)}
-            data-testid="code-block"
-            role="region"
-            aria-label={ariaLabel ?? (title ? t('codeBlockWithTitle', { title }) : t('codeBlock'))}
-            data-variant="block"
-            data-size={size}
-            data-skeleton="true"
-            aria-busy="true"
-          >
-            <CodeSkeleton variant="block" language={language} title={title} copyable={copyable} />
-          </div>
-        );
-      }
-
-      const contentClassName = classNames(
-        styles.blockContent,
-        showLineNumbers && hasMultipleLines && styles.withLineNumbers
-      );
+      const linesCount = showLineNumbers ? countLines(children) : 0;
+      const showLines = linesCount > 1;
 
       return (
         <div
           ref={ref}
           className={classNames(styles.blockContainer, className)}
           data-testid="code-block"
-          tabIndex={0}
+          tabIndex={skeleton ? undefined : 0}
           role="region"
           aria-label={ariaLabel ?? (title ? t('codeBlockWithTitle', { title }) : t('codeBlock'))}
           data-variant="block"
           data-size={size}
+          data-skeleton={skeleton || undefined}
+          aria-busy={skeleton || undefined}
         >
-          <CodeBlockHeader
-            language={language}
-            title={title}
-            copyable={copyable}
-            isCopied={isCopied}
-            onCopy={onCopy}
-            onKeyDown={onKeyDown}
-            disabled={disabled}
-            icons={icons}
-            copyButtonSize={copyButtonSize}
-          />
+          {skeleton ? (
+            <CodeSkeleton variant="block" language={language} title={title} copyable={copyable} />
+          ) : (
+            <>
+              <CodeBlockHeader
+                language={language}
+                title={title}
+                copyable={copyable}
+                isCopied={isCopied}
+                onCopy={onCopy}
+                onKeyDown={onKeyDown}
+                disabled={disabled}
+                icons={icons}
+                copyButtonSize={copyButtonSize}
+              />
 
-          <div className={contentClassName} style={{ maxHeight }}>
-            {showLineNumbers && hasMultipleLines ? (
-              <>
-                <div className={styles.lineNumbers} aria-hidden="true">
-                  {lines.map((lineNumber) => (
-                    <div key={lineNumber} className={styles.lineNumber}>
-                      {lineNumber}
-                    </div>
-                  ))}
-                </div>
-                <pre className={styles.pre}>
+              <div
+                className={classNames(styles.blockContent, showLines && styles.withLineNumbers)}
+                style={{ maxHeight }}
+              >
+                {showLines && (
+                  <div className={styles.lineNumbers} aria-hidden="true">
+                    {[...Array(linesCount)].map((_, i) => (
+                      <div key={i} className={styles.lineNumber}>
+                        {i + 1}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <pre>
                   <code>{children}</code>
                 </pre>
-              </>
-            ) : (
-              <pre className={styles.pre}>
-                <code>{children}</code>
-              </pre>
-            )}
-          </div>
+              </div>
+            </>
+          )}
         </div>
       );
     }

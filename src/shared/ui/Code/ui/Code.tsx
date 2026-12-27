@@ -43,50 +43,20 @@ export const Code = forwardRef<HTMLElement, CodeProps>(
       [copyEnabled, handleCopy]
     );
 
-    // Skeleton mode
-    if (skeleton) {
-      if (variant === 'block') {
-        return (
-          <CodeBlockUi
-            {...props}
-            ref={ref as React.Ref<HTMLDivElement>}
-            skeleton
-            onCopy={handleCopy}
-          >
-            {children}
-          </CodeBlockUi>
-        );
-      }
-      return (
-        <CodeInlineUi {...props} ref={ref} skeleton onCopy={handleCopy}>
-          {children}
-        </CodeInlineUi>
-      );
-    }
+    const commonProps = {
+      ...props,
+      skeleton,
+      isCopied,
+      onCopy: handleCopy,
+      onKeyDown: handleKeyDown,
+    };
 
-    if (variant === 'inline') {
-      return (
-        <CodeInlineUi
-          {...props}
-          ref={ref}
-          asChild={asChild}
-          isCopied={isCopied}
-          onCopy={handleCopy}
-          onKeyDown={handleKeyDown}
-        >
-          {children}
-        </CodeInlineUi>
-      );
-    }
-
-    return (
-      <CodeBlockUi
-        {...props}
-        ref={ref as React.Ref<HTMLDivElement>}
-        isCopied={isCopied}
-        onCopy={handleCopy}
-        onKeyDown={handleKeyDown}
-      >
+    return variant === 'inline' ? (
+      <CodeInlineUi {...commonProps} ref={ref} asChild={asChild}>
+        {children}
+      </CodeInlineUi>
+    ) : (
+      <CodeBlockUi {...commonProps} ref={ref as React.Ref<HTMLDivElement>}>
         {children}
       </CodeBlockUi>
     );

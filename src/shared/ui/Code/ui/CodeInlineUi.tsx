@@ -3,25 +3,18 @@
 import { classNames } from '@/shared/lib/utils/classNames';
 import { mergeRefs } from '@/shared/lib/utils/mergeRefs';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
-import { cloneElement, forwardRef, isValidElement, memo, useCallback, useMemo } from 'react';
+import { cloneElement, forwardRef, isValidElement, memo, useMemo } from 'react';
 import type { CodeInlineProps } from '../model/types';
 import { CODE_DEFAULTS } from '../model/constants';
 import { CodeSkeleton } from './CodeSkeleton/CodeSkeleton';
 import styles from './CodeInlineUi.module.scss';
 
-const INTERACTIVE_ELEMENTS = ['a', 'button', 'input', 'select', 'textarea'] as const;
+const INTERACTIVE_ELEMENTS: readonly string[] = ['a', 'button', 'input', 'select', 'textarea'];
 
-const isInteractiveElement = (type: unknown, props?: Record<string, unknown>): boolean => {
-  if (typeof type !== 'string' || !(INTERACTIVE_ELEMENTS as readonly string[]).includes(type)) {
-    return false;
-  }
-
-  if (type === 'a' && props !== undefined) {
-    return typeof props.href === 'string';
-  }
-
-  return true;
-};
+const isInteractiveElement = (type: unknown, props?: Record<string, unknown>): boolean =>
+  typeof type === 'string' &&
+  INTERACTIVE_ELEMENTS.includes(type) &&
+  (type !== 'a' || props === undefined || typeof props.href === 'string');
 
 export interface CodeInlineUiProps extends CodeInlineProps {
   isCopied?: boolean;
@@ -60,18 +53,14 @@ export const CodeInlineUi = memo(
       const { t } = useLanguage();
       const copyEnabled = copyable && !disabled;
 
-      const handleClick = useCallback(() => {
-        if (copyEnabled) {
-          onCopy?.();
-        }
-      }, [copyEnabled, onCopy]);
+      const handleClick = () => onCopy?.();
 
       const child = asChild && isValidElement(children) ? (children as React.ReactElement) : null;
-      const childProps = child ? (child.props as Record<string, unknown>) : undefined;
+      const childProps = child?.props as Record<string, unknown> | undefined;
       // React 19: ref is a regular prop; reading child.ref triggers the element.ref deprecation warning.
-      const childRef = childProps?.ref as React.Ref<HTMLElement> | undefined;
+      const childRef = childProps?.ref as React.Ref<HTMLElement>;
       const mergedRef = useMemo(
-        () => mergeRefs(childRef ?? null, ref as React.Ref<HTMLElement>),
+        () => mergeRefs(childRef, ref as React.Ref<HTMLElement>),
         [childRef, ref]
       );
 
@@ -79,6 +68,7 @@ export const CodeInlineUi = memo(
         return <CodeSkeleton variant="inline" size={size} className={className} />;
       }
 
+      const copyAriaLabel = copyEnabled ? t('clickToCopy') : undefined;
       const codeClassName = classNames(
         styles.code,
         styles[size],
@@ -86,6 +76,11 @@ export const CodeInlineUi = memo(
         isCopied && styles.copied,
         className
       );
+      const dataProps = {
+        'data-testid': 'code-inline',
+        'data-size': size,
+        'data-variant': 'inline',
+      };
 
       // asChild: клонируем единственного дочернего ReactElement (Radix Slot pattern),
       // КОМПОНУЕМ (не перезаписываем) обработчики и ref ребёнка с логикой копирования —
@@ -97,9 +92,7 @@ export const CodeInlineUi = memo(
         const childOnClick = childProps.onClick as ((e: React.MouseEvent) => void) | undefined;
         const childOnKeyDown = childProps.onKeyDown as
           ((e: React.KeyboardEvent) => void) | undefined;
-        const interactive = isInteractiveElement(child.type, childProps);
-        const childAriaLabel =
-          typeof childProps['aria-label'] === 'string' ? childProps['aria-label'] : undefined;
+        const copyableChild = copyEnabled && !isInteractiveElement(child.type, childProps);
 
         const mergedProps: Record<string, unknown> = {
           className: classNames(codeClassName, childProps.className as string | undefined),
@@ -109,22 +102,20 @@ export const CodeInlineUi = memo(
               handleClick();
             }
           },
-          'data-testid': 'code-inline',
-          'data-size': size,
-          'data-variant': 'inline',
+          ...dataProps,
           ref: mergedRef,
         };
 
-        if (childOnKeyDown || (copyEnabled && !interactive && onKeyDown)) {
+        if (childOnKeyDown || (copyableChild && onKeyDown)) {
           mergedProps.onKeyDown = (e: React.KeyboardEvent) => {
             childOnKeyDown?.(e);
-            if (copyEnabled && !interactive && !e.defaultPrevented) {
+            if (copyableChild && !e.defaultPrevented) {
               onKeyDown?.(e);
             }
           };
         }
 
-        if (copyEnabled && !interactive) {
+        if (copyableChild) {
           if (childProps.role === undefined) {
             mergedProps.role = 'button';
           }
@@ -133,28 +124,29 @@ export const CodeInlineUi = memo(
           }
         }
 
-        const effectiveAriaLabel =
-          ariaLabel ?? childAriaLabel ?? (copyEnabled ? t('clickToCopy') : undefined);
+        const ariaLabelText =
+          ariaLabel ??
+          (typeof childProps['aria-label'] === 'string' ? childProps['aria-label'] : undefined) ??
+          copyAriaLabel;
 
-        if (effectiveAriaLabel !== undefined) {
-          mergedProps['aria-label'] = effectiveAriaLabel;
+        if (ariaLabelText !== undefined) {
+          mergedProps['aria-label'] = ariaLabelText;
         }
 
         return cloneElement(child, mergedProps) as React.ReactElement;
       }
 
+      const interactiveProps: React.HTMLAttributes<HTMLElement> = copyEnabled
+        ? { onClick: handleClick, onKeyDown, tabIndex: 0, role: 'button' }
+        : {};
+
       return (
         <code
           ref={ref}
           className={codeClassName}
-          onClick={copyEnabled ? handleClick : undefined}
-          onKeyDown={copyEnabled ? onKeyDown : undefined}
-          tabIndex={copyEnabled ? 0 : undefined}
-          role={copyEnabled ? 'button' : undefined}
-          aria-label={ariaLabel ?? (copyEnabled ? t('clickToCopy') : undefined)}
-          data-testid="code-inline"
-          data-size={size}
-          data-variant="inline"
+          {...interactiveProps}
+          aria-label={ariaLabel ?? copyAriaLabel}
+          {...dataProps}
         >
           {children}
         </code>

@@ -9,6 +9,5 @@ import { extractTextFromNode } from './extractTextFromNode';
  */
 export const countLines = (node: React.ReactNode): number => {
   const text = extractTextFromNode(node);
-  if (text.length === 0) return 0;
-  return text.split('\n').length;
+  return text ? text.split('\n').length : 0;
 };

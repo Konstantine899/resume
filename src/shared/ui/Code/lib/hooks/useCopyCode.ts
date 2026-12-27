@@ -54,65 +54,53 @@ export const useCopyCode = (
   // Мемоизируем извлечение текста — избегаем повторного обхода дерева на каждый рендер
   const codeText = useMemo(() => (enabled ? extractTextFromNode(code) : ''), [code, enabled]);
 
-  const clearResetTimer = useCallback(() => {
+  const cancel = useCallback(() => {
+    attemptIdRef.current += 1;
     if (resetTimeoutRef.current !== null) {
       clearTimeout(resetTimeoutRef.current);
       resetTimeoutRef.current = null;
     }
   }, []);
 
-  useEffect(() => {
-    return () => {
-      attemptIdRef.current += 1;
-      clearResetTimer();
-    };
-  }, [clearResetTimer]);
+  useEffect(() => cancel, [cancel]);
 
   // Invalidate pending attempts and cancel any pending reset when copying is disabled.
   useEffect(() => {
-    if (enabled) return;
-    attemptIdRef.current += 1;
-    clearResetTimer();
-  }, [enabled, clearResetTimer]);
-
-  const scheduleReset = useCallback(
-    (attemptId: number) => {
-      clearResetTimer();
-      resetTimeoutRef.current = setTimeout(() => {
-        resetTimeoutRef.current = null;
-        if (attemptIdRef.current !== attemptId) return;
-        setIsCopied(false);
-      }, copyTimeout);
-    },
-    [clearResetTimer, copyTimeout]
-  );
+    if (!enabled) cancel();
+  }, [enabled, cancel]);
 
   const handleCopy = useCallback(() => {
     if (!enabled) return;
 
-    const attemptId = ++attemptIdRef.current;
+    cancel();
+    const attemptId = attemptIdRef.current;
 
-    clearResetTimer();
     setIsCopied(false);
     setIsError(false);
 
-    const isCurrentAttempt = (): boolean => attemptIdRef.current === attemptId;
-
     const fail = (): void => {
-      if (!isCurrentAttempt()) return;
+      if (attemptIdRef.current !== attemptId) return;
       setIsError(true);
       onCopyResult?.(false);
     };
 
-    if (!navigator.clipboard) {
+    const clipboard = navigator.clipboard;
+    if (!clipboard) {
       fail();
       return;
     }
 
     const succeed = (): void => {
-      if (!isCurrentAttempt()) return;
+      if (attemptIdRef.current !== attemptId) return;
       setIsCopied(true);
-      scheduleReset(attemptId);
+      if (resetTimeoutRef.current !== null) {
+        clearTimeout(resetTimeoutRef.current);
+      }
+      resetTimeoutRef.current = setTimeout(() => {
+        resetTimeoutRef.current = null;
+        if (attemptIdRef.current !== attemptId) return;
+        setIsCopied(false);
+      }, copyTimeout);
       onCopyResult?.(true);
       onCopy?.();
     };
@@ -120,21 +108,18 @@ export const useCopyCode = (
     try {
       // Use the rejection handler of `.then` (not `.catch`) so exceptions thrown
       // by callbacks in `succeed` do not get treated as clipboard failures.
-      navigator.clipboard.writeText(codeText).then(succeed, fail);
+      clipboard.writeText(codeText).then(succeed, fail);
     } catch {
       fail();
     }
-  }, [codeText, onCopyResult, onCopy, enabled, clearResetTimer, scheduleReset]);
+  }, [codeText, onCopyResult, onCopy, enabled, cancel, copyTimeout]);
 
   const reset = useCallback(() => {
-    attemptIdRef.current += 1;
-    clearResetTimer();
+    cancel();
     setIsCopied(false);
-  }, [clearResetTimer]);
+  }, [cancel]);
 
-  const resetError = useCallback(() => {
-    setIsError(false);
-  }, []);
+  const resetError = useCallback(() => setIsError(false), []);
 
   return { isCopied, isError, handleCopy, reset, resetError };
 };
