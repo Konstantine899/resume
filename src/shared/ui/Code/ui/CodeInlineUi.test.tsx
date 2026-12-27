@@ -1,4 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { cloneElement, createRef } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CodeInlineUi } from './CodeInlineUi';
 import styles from './CodeInlineUi.module.scss';
@@ -108,6 +110,18 @@ describe('CodeInlineUi', () => {
       fireEvent.click(screen.getByTestId('code-inline'));
       expect(handleCopy).not.toHaveBeenCalled();
     });
+
+    it('НЕ должен вызывать onCopy при copyable=false', () => {
+      const handleCopy = vi.fn();
+      render(
+        <CodeInlineUi copyable={false} onCopy={handleCopy}>
+          const x = 10;
+        </CodeInlineUi>
+      );
+
+      fireEvent.click(screen.getByTestId('code-inline'));
+      expect(handleCopy).not.toHaveBeenCalled();
+    });
   });
 
   describe('Accessibility', () => {
@@ -156,6 +170,45 @@ describe('CodeInlineUi', () => {
       const codeEl = screen.getByTestId('code-inline');
       expect(codeEl).not.toHaveAttribute('role');
     });
+
+    it('НЕ должен иметь role, tabIndex и aria-label при copyable=true и disabled=true', () => {
+      render(
+        <CodeInlineUi copyable disabled>
+          const x = 10;
+        </CodeInlineUi>
+      );
+
+      const codeEl = screen.getByTestId('code-inline');
+      expect(codeEl).not.toHaveAttribute('role');
+      expect(codeEl).not.toHaveAttribute('tabIndex');
+      expect(codeEl).not.toHaveAttribute('aria-label');
+    });
+
+    it('сохраняет явный ariaLabel при copyable=true и disabled=true', () => {
+      render(
+        <CodeInlineUi copyable disabled ariaLabel="Explicit label">
+          const x = 10;
+        </CodeInlineUi>
+      );
+
+      const codeEl = screen.getByTestId('code-inline');
+      expect(codeEl).toHaveAttribute('aria-label', 'Explicit label');
+      expect(codeEl).not.toHaveAttribute('role');
+      expect(codeEl).not.toHaveAttribute('tabIndex');
+    });
+
+    it('сохраняет явный ariaLabel при copyable=false', () => {
+      render(
+        <CodeInlineUi copyable={false} ariaLabel="Explicit label">
+          const x = 10;
+        </CodeInlineUi>
+      );
+
+      const codeEl = screen.getByTestId('code-inline');
+      expect(codeEl).toHaveAttribute('aria-label', 'Explicit label');
+      expect(codeEl).not.toHaveAttribute('role');
+      expect(codeEl).not.toHaveAttribute('tabIndex');
+    });
   });
 
   describe('Keyboard', () => {
@@ -185,11 +238,16 @@ describe('CodeInlineUi', () => {
       expect(handleKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: ' ' }));
     });
 
-    it('НЕ должен иметь onKeyDown при copyable=false', () => {
-      const { container } = render(<CodeInlineUi copyable={false}>const x = 10;</CodeInlineUi>);
+    it('НЕ должен вызывать onKeyDown при copyable=false', () => {
+      const handleKeyDown = vi.fn();
+      render(
+        <CodeInlineUi copyable={false} onKeyDown={handleKeyDown}>
+          const x = 10;
+        </CodeInlineUi>
+      );
 
-      const codeEl = container.querySelector('code');
-      expect(codeEl).not.toHaveAttribute('onKeyDown');
+      fireEvent.keyDown(screen.getByTestId('code-inline'), { key: 'Enter' });
+      expect(handleKeyDown).not.toHaveBeenCalled();
     });
 
     it('должен применять кастомный className', () => {
@@ -267,9 +325,266 @@ describe('CodeInlineUi', () => {
       expect(el).toHaveAttribute('tabIndex', '0');
     });
 
+    it('не навязывает role, tabIndex и keyboard-активацию дочернему <a>', () => {
+      const handleCopy = vi.fn();
+      const handleKeyDown = vi.fn();
+      render(
+        <CodeInlineUi asChild copyable onCopy={handleCopy} onKeyDown={handleKeyDown}>
+          <a href="#docs">docs</a>
+        </CodeInlineUi>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      expect(el.tagName).toBe('A');
+      expect(el).toHaveAttribute('href', '#docs');
+      expect(el).not.toHaveAttribute('role');
+      expect(el).not.toHaveAttribute('tabIndex');
+      fireEvent.click(el);
+      expect(handleCopy).toHaveBeenCalledTimes(1);
+      fireEvent.keyDown(el, { key: 'Enter' });
+      expect(handleKeyDown).not.toHaveBeenCalled();
+    });
+
+    const interactiveChildren: Array<[string, ReactElement]> = [
+      ['button', <button type="button">code</button>],
+      ['input', <input defaultValue="code" />],
+      [
+        'select',
+        <select defaultValue="a">
+          <option value="a">a</option>
+        </select>,
+      ],
+      ['textarea', <textarea defaultValue="code" />],
+    ];
+
+    it.each(interactiveChildren)(
+      'не навязывает role/tabIndex интерактивному <%s> и сохраняет обработчики',
+      (tag, child) => {
+        const handleCopy = vi.fn();
+        const handleKeyDown = vi.fn();
+        const childClick = vi.fn();
+        const childKeyDown = vi.fn();
+        const interactiveChild = child as ReactElement<{
+          onClick?: (event: React.MouseEvent) => void;
+          onKeyDown?: (event: ReactKeyboardEvent) => void;
+        }>;
+        const childWithHandlers = cloneElement(interactiveChild, {
+          onClick: childClick,
+          onKeyDown: childKeyDown,
+        });
+
+        render(
+          <CodeInlineUi asChild copyable onCopy={handleCopy} onKeyDown={handleKeyDown}>
+            {childWithHandlers}
+          </CodeInlineUi>
+        );
+
+        const el = screen.getByTestId('code-inline');
+        expect(el.tagName).toBe(tag.toUpperCase());
+        expect(el).not.toHaveAttribute('role');
+        expect(el).not.toHaveAttribute('tabIndex');
+
+        fireEvent.click(el);
+        expect(childClick).toHaveBeenCalledTimes(1);
+        expect(handleCopy).toHaveBeenCalledTimes(1);
+
+        fireEvent.keyDown(el, { key: 'Enter' });
+        expect(childKeyDown).toHaveBeenCalledTimes(1);
+        expect(handleKeyDown).not.toHaveBeenCalled();
+      }
+    );
+
+    it('обрабатывает <a> без href как неинтерактивный, сохраняя обработчики', () => {
+      const handleCopy = vi.fn();
+      const handleKeyDown = vi.fn();
+      const childClick = vi.fn();
+      const childKeyDown = vi.fn();
+      render(
+        <CodeInlineUi asChild copyable onCopy={handleCopy} onKeyDown={handleKeyDown}>
+          <a onClick={childClick} onKeyDown={childKeyDown}>
+            docs
+          </a>
+        </CodeInlineUi>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      expect(el.tagName).toBe('A');
+      expect(el).toHaveAttribute('role', 'button');
+      expect(el).toHaveAttribute('tabIndex', '0');
+
+      fireEvent.click(el);
+      expect(childClick).toHaveBeenCalledTimes(1);
+      expect(handleCopy).toHaveBeenCalledTimes(1);
+
+      fireEvent.keyDown(el, { key: 'Enter' });
+      expect(childKeyDown).toHaveBeenCalledTimes(1);
+      expect(handleKeyDown).toHaveBeenCalledTimes(1);
+    });
+
+    it('не вызывает onKeyDown родителя, если дочерний onKeyDown вызвал preventDefault', () => {
+      const handleKeyDown = vi.fn();
+      const childKeyDown = vi.fn((event: ReactKeyboardEvent) => event.preventDefault());
+      render(
+        <CodeInlineUi asChild copyable onKeyDown={handleKeyDown}>
+          <span onKeyDown={childKeyDown}>code</span>
+        </CodeInlineUi>
+      );
+
+      fireEvent.keyDown(screen.getByTestId('code-inline'), { key: 'Enter' });
+
+      expect(childKeyDown).toHaveBeenCalledTimes(1);
+      expect(handleKeyDown).not.toHaveBeenCalled();
+    });
+
+    it('сохраняет role, tabIndex и обработчики дочернего элемента', () => {
+      const childClick = vi.fn();
+      const childKeyDown = vi.fn();
+      const handleCopy = vi.fn();
+      const handleKeyDown = vi.fn();
+      render(
+        <CodeInlineUi
+          asChild
+          copyable
+          ariaLabel="Override label"
+          onCopy={handleCopy}
+          onKeyDown={handleKeyDown}
+        >
+          <span
+            role="link"
+            tabIndex={2}
+            aria-label="Child label"
+            onClick={childClick}
+            onKeyDown={childKeyDown}
+          >
+            code
+          </span>
+        </CodeInlineUi>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      expect(el).toHaveAttribute('role', 'link');
+      expect(el).toHaveAttribute('tabIndex', '2');
+      expect(el).toHaveAttribute('aria-label', 'Override label');
+      fireEvent.click(el);
+      expect(childClick).toHaveBeenCalledTimes(1);
+      expect(handleCopy).toHaveBeenCalledTimes(1);
+      fireEvent.keyDown(el, { key: 'Enter' });
+      expect(childKeyDown).toHaveBeenCalledTimes(1);
+      expect(handleKeyDown).toHaveBeenCalledTimes(1);
+    });
+
+    it('сохраняет aria-label дочернего элемента, если ariaLabel не передан', () => {
+      render(
+        <CodeInlineUi asChild copyable>
+          <span aria-label="Child label">code</span>
+        </CodeInlineUi>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      expect(el).toHaveAttribute('aria-label', 'Child label');
+    });
+
+    it('сохраняет явный ariaLabel при disabled', () => {
+      render(
+        <CodeInlineUi asChild copyable disabled ariaLabel="Explicit label">
+          <span>code</span>
+        </CodeInlineUi>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      expect(el).toHaveAttribute('aria-label', 'Explicit label');
+      expect(el).not.toHaveAttribute('role');
+      expect(el).not.toHaveAttribute('tabIndex');
+    });
+
+    it('сохраняет явный ariaLabel при copyable=false', () => {
+      render(
+        <CodeInlineUi asChild copyable={false} ariaLabel="Explicit label">
+          <span aria-label="Child label">code</span>
+        </CodeInlineUi>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      expect(el).toHaveAttribute('aria-label', 'Explicit label');
+      expect(el).not.toHaveAttribute('role');
+      expect(el).not.toHaveAttribute('tabIndex');
+    });
+
+    it('не копирует, если дочерний onClick вызвал preventDefault', () => {
+      const handleCopy = vi.fn();
+      render(
+        <CodeInlineUi asChild copyable onCopy={handleCopy}>
+          <span onClick={(event) => event.preventDefault()}>code</span>
+        </CodeInlineUi>
+      );
+
+      fireEvent.click(screen.getByTestId('code-inline'));
+      expect(handleCopy).not.toHaveBeenCalled();
+    });
+
+    it('при copyable=true и disabled=true не добавляет role, tabIndex и aria-label', () => {
+      const handleCopy = vi.fn();
+      const childClick = vi.fn();
+      render(
+        <CodeInlineUi asChild copyable disabled onCopy={handleCopy}>
+          <span onClick={childClick}>code</span>
+        </CodeInlineUi>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      expect(el).not.toHaveAttribute('role');
+      expect(el).not.toHaveAttribute('tabIndex');
+      expect(el).not.toHaveAttribute('aria-label');
+      fireEvent.click(el);
+      expect(childClick).toHaveBeenCalledTimes(1);
+      expect(handleCopy).not.toHaveBeenCalled();
+    });
+
+    it('сохраняет обработчики дочернего элемента при copyable=false', () => {
+      const childClick = vi.fn();
+      const childKeyDown = vi.fn();
+      const handleCopy = vi.fn();
+      const handleKeyDown = vi.fn();
+      render(
+        <CodeInlineUi asChild copyable={false} onCopy={handleCopy} onKeyDown={handleKeyDown}>
+          <span onClick={childClick} onKeyDown={childKeyDown}>
+            code
+          </span>
+        </CodeInlineUi>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      fireEvent.click(el);
+      fireEvent.keyDown(el, { key: 'Enter' });
+      expect(childClick).toHaveBeenCalledTimes(1);
+      expect(childKeyDown).toHaveBeenCalledTimes(1);
+      expect(handleCopy).not.toHaveBeenCalled();
+      expect(handleKeyDown).not.toHaveBeenCalled();
+      expect(el).not.toHaveAttribute('role');
+      expect(el).not.toHaveAttribute('tabIndex');
+      expect(el).not.toHaveAttribute('aria-label');
+    });
+
     it('должен возвращать null при asChild без валидного дочернего элемента', () => {
       const { container } = render(<CodeInlineUi asChild>{'plain text'}</CodeInlineUi>);
       expect(container).toBeEmptyDOMElement();
+    });
+
+    it('мержит ref дочернего элемента и внешний ref без предупреждений React 19 о element.ref', () => {
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const childRef = createRef<HTMLSpanElement>();
+      const outerRef = createRef<HTMLElement>();
+
+      render(
+        <CodeInlineUi asChild ref={outerRef}>
+          <span ref={childRef}>const x = 10;</span>
+        </CodeInlineUi>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      expect(childRef.current).toBe(el);
+      expect(outerRef.current).toBe(el);
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
     });
   });
 });

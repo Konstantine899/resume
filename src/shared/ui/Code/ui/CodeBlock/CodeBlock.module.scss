@@ -1,30 +1,4 @@
-@use '@/shared/styles/variables' as *;
 @use '@/shared/styles/mixins' as *;
-
-// stylelint-disable selector-pseudo-class-no-unknown
-:global([class*='CodeBlock_module__blockContent'])::-webkit-scrollbar {
-  width: var(--space-1-5);
-  height: var(--space-1-5);
-}
-
-:global([class*='CodeBlock_module__blockContent'])::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-:global([class*='CodeBlock_module__blockContent'])::-webkit-scrollbar-thumb {
-  background: var(--color-accent-hover);
-  border-radius: var(--radius-full);
-}
-
-:global([class*='CodeBlock_module__blockContent'])::-webkit-scrollbar-thumb:hover {
-  background: var(--color-accent-hover);
-  opacity: 0.7;
-}
-
-:global([class*='CodeBlock_module__blockContent']) {
-  scrollbar-color: var(--color-accent-hover) transparent;
-  scrollbar-width: thin;
-}
 
 .blockContainer {
   width: 80%;
@@ -38,6 +12,32 @@
   @include sm {
     width: 100%;
   }
+
+  /*
+   * Cross-feature class-name contract: consumers (e.g. features/Skills) mark
+   * syntax tokens with plain keyword/string/number/punctuation/property
+   * classes on descendants, so scope those rules under the block container
+   * instead of shipping global CSS.
+   */
+  [class~='keyword'] {
+    color: var(--color-text-muted);
+  }
+
+  [class~='string'] {
+    color: var(--color-accent);
+  }
+
+  [class~='number'] {
+    color: var(--color-accent-muted);
+  }
+
+  [class~='punctuation'] {
+    color: var(--color-text);
+  }
+
+  [class~='property'] {
+    color: var(--color-text-muted);
+  }
 }
 
 .blockContent {
@@ -48,6 +48,27 @@
   // Обеспечивает скролл для типичного контента резюме
   max-height: var(--code-max-height, 310px);
   overflow: auto;
+  scrollbar-color: var(--color-accent-hover) transparent;
+  scrollbar-width: thin;
+
+  &::-webkit-scrollbar {
+    width: var(--space-1-5);
+    height: var(--space-1-5);
+  }
+
+  &::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: var(--color-accent-hover);
+    border-radius: var(--radius-full);
+
+    &:hover {
+      background: var(--color-accent-hover);
+      opacity: 0.7;
+    }
+  }
 
   &.withLineNumbers {
     display: flex;
@@ -97,15 +118,27 @@
   display: flex;
   flex-shrink: 0;
   flex-direction: column;
-  padding: var(--space-4) var(--space-4) var(--space-4) 0;
+  padding: var(--space-6) var(--space-4) var(--space-6) 0;
   font-family: var(--font-family-code);
-  font-size: var(--text-sm);
+  font-size: var(--text-xs);
   line-height: var(--leading-relaxed);
   color: var(--color-text-secondary);
   text-align: right;
   user-select: none;
   background: var(--color-surface-alt);
   border-right: 1px solid var(--color-border-subtle);
+
+  @include xs {
+    font-size: var(--text-sm);
+  }
+
+  @include sm {
+    font-size: var(--text-base);
+  }
+
+  @include md {
+    font-size: var(--text-lg);
+  }
 }
 
 .lineNumber {
@@ -116,34 +149,5 @@
 @media (prefers-reduced-motion: reduce) {
   .blockContainer {
     backdrop-filter: none;
-  }
-}
-
-// --------------------------------------------
-
-// Global Syntax Highlighting
-
-// Единое определение для всей подсветки синтаксиса
-
-// --------------------------------------------
-:global {
-  .keyword {
-    color: var(--color-text-muted);
-  }
-
-  .string {
-    color: var(--color-accent);
-  }
-
-  .number {
-    color: var(--color-accent-muted);
-  }
-
-  .punctuation {
-    color: var(--color-text);
-  }
-
-  .property {
-    color: var(--color-text-muted);
   }
 }

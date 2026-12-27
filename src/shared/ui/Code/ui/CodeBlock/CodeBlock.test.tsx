@@ -11,8 +11,8 @@ vi.mock('@/shared/lib/i18n/hooks', () => ({
         copied: 'Copied!',
         copyCode: 'Copy code',
         clickToCopy: 'Click to copy code',
-        codeBlock: 'Code block',
-        codeBlockWithTitle: 'Code block: {{title}}',
+        codeBlock: '__LOCALIZED_CODE_BLOCK__',
+        codeBlockWithTitle: '__LOCALIZED_CODE_BLOCK_WITH_TITLE__: {{title}}',
       };
       let value = map[key] ?? key;
       if (opts) {
@@ -91,6 +91,38 @@ describe('CodeBlockUi', () => {
 
       const block = screen.getByTestId('code-block');
       expect(block).toHaveAttribute('aria-label', 'Code block: test.ts');
+    });
+
+    it('должен использовать локализованный aria-label без title', () => {
+      render(<CodeBlockUi>const x = 10;</CodeBlockUi>);
+
+      const block = screen.getByTestId('code-block');
+      expect(block).toHaveAttribute('aria-label', '__LOCALIZED_CODE_BLOCK__');
+    });
+
+    it('должен использовать локализованный aria-label с title', () => {
+      render(<CodeBlockUi title="test.ts">const x = 10;</CodeBlockUi>);
+
+      const block = screen.getByTestId('code-block');
+      expect(block).toHaveAttribute('aria-label', '__LOCALIZED_CODE_BLOCK_WITH_TITLE__: test.ts');
+    });
+
+    it('должен сохранять явный пустой ariaLabel', () => {
+      render(<CodeBlockUi ariaLabel="">const x = 10;</CodeBlockUi>);
+
+      const block = screen.getByTestId('code-block');
+      expect(block).toHaveAttribute('aria-label', '');
+    });
+
+    it('должен сохранять явный пустой ariaLabel в skeleton-режиме', () => {
+      render(
+        <CodeBlockUi skeleton ariaLabel="">
+          const x = 10;
+        </CodeBlockUi>
+      );
+
+      const block = screen.getByTestId('code-block');
+      expect(block).toHaveAttribute('aria-label', '');
     });
   });
 

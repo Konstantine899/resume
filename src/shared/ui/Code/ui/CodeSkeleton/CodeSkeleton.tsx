@@ -49,8 +49,8 @@ export const CodeSkeleton = ({
         width={INLINE_WIDTH[size]}
         height={INLINE_HEIGHT[size]}
         className={className}
-        aria-busy="true"
-        data-skeleton="true"
+        aria-busy={true}
+        data-skeleton={true}
       />
     );
   }
@@ -58,14 +58,14 @@ export const CodeSkeleton = ({
   return (
     <div
       className={classNames(styles.blockSkeleton, className)}
-      aria-busy="true"
-      data-skeleton="true"
+      aria-busy={true}
+      data-skeleton={true}
     >
       <div className={styles.header}>
         <div className={styles.terminalDots}>
-          <div className={classNames(styles.dot, styles.red)} />
-          <div className={classNames(styles.dot, styles.yellow)} />
-          <div className={classNames(styles.dot, styles.green)} />
+          {[styles.red, styles.yellow, styles.green].map((color) => (
+            <div key={color} className={classNames(styles.dot, color)} />
+          ))}
         </div>
         <div className={styles.title}>
           {language && (
@@ -86,8 +86,8 @@ export const CodeSkeleton = ({
         variant="rectangular"
         width="100%"
         height="310px"
-        aria-busy="true"
-        data-skeleton="true"
+        aria-busy={true}
+        data-skeleton={true}
       />
     </div>
   );

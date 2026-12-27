@@ -39,6 +39,12 @@ describe('CodeBlockHeader', () => {
       expect(screen.getByText('TypeScript')).toBeInTheDocument();
     });
 
+    it('должен рендерить language badge без title', () => {
+      render(<CodeBlockHeader language="TypeScript" />);
+
+      expect(screen.getByText('TypeScript')).toBeInTheDocument();
+    });
+
     it('должен рендерить кнопку Copy при copyable=true', () => {
       render(<CodeBlockHeader copyable />);
 

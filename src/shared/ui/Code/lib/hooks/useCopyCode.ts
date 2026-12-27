@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { extractTextFromNode } from '../utils/extractTextFromNode';
 
 interface UseCopyCodeOptions {
@@ -38,52 +38,88 @@ export const useCopyCode = (
 
   const [isCopied, setIsCopied] = useState(false);
   const [isError, setIsError] = useState(false);
+  const [prevEnabled, setPrevEnabled] = useState(enabled);
+  const resetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const attemptIdRef = useRef(0);
+
+  // Render-time state adjustment: when copying becomes disabled, clear the copied flag.
+  // An effect would trigger react-hooks/set-state-in-effect.
+  if (prevEnabled !== enabled) {
+    setPrevEnabled(enabled);
+    if (!enabled) {
+      setIsCopied(false);
+    }
+  }
 
   // Мемоизируем извлечение текста — избегаем повторного обхода дерева на каждый рендер
   const codeText = useMemo(() => (enabled ? extractTextFromNode(code) : ''), [code, enabled]);
 
+  const cancel = useCallback(() => {
+    attemptIdRef.current += 1;
+    if (resetTimeoutRef.current !== null) {
+      clearTimeout(resetTimeoutRef.current);
+      resetTimeoutRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => cancel, [cancel]);
+
+  // Invalidate pending attempts and cancel any pending reset when copying is disabled.
+  useEffect(() => {
+    if (!enabled) cancel();
+  }, [enabled, cancel]);
+
   const handleCopy = useCallback(() => {
     if (!enabled) return;
 
+    cancel();
+    const attemptId = attemptIdRef.current;
+
+    setIsCopied(false);
     setIsError(false);
 
-    if (!navigator.clipboard) {
+    const fail = (): void => {
+      if (attemptIdRef.current !== attemptId) return;
       setIsError(true);
       onCopyResult?.(false);
+    };
+
+    const clipboard = navigator.clipboard;
+    if (!clipboard) {
+      fail();
       return;
     }
 
-    navigator.clipboard
-      .writeText(codeText)
-      .then(() => {
-        setIsCopied(true);
-        onCopyResult?.(true);
-        onCopy?.();
-      })
-      .catch(() => {
-        setIsError(true);
-        onCopyResult?.(false);
-      });
-  }, [codeText, onCopyResult, onCopy, enabled]);
+    const succeed = (): void => {
+      if (attemptIdRef.current !== attemptId) return;
+      setIsCopied(true);
+      if (resetTimeoutRef.current !== null) {
+        clearTimeout(resetTimeoutRef.current);
+      }
+      resetTimeoutRef.current = setTimeout(() => {
+        resetTimeoutRef.current = null;
+        if (attemptIdRef.current !== attemptId) return;
+        setIsCopied(false);
+      }, copyTimeout);
+      onCopyResult?.(true);
+      onCopy?.();
+    };
 
-  // Cleanup таймаута при размонтировании или изменении isCopied
-  useEffect(() => {
-    if (!isCopied || !enabled) return;
-
-    const timeoutId = setTimeout(() => {
-      setIsCopied(false);
-    }, copyTimeout);
-
-    return () => clearTimeout(timeoutId);
-  }, [isCopied, enabled, copyTimeout]);
+    try {
+      // Use the rejection handler of `.then` (not `.catch`) so exceptions thrown
+      // by callbacks in `succeed` do not get treated as clipboard failures.
+      clipboard.writeText(codeText).then(succeed, fail);
+    } catch {
+      fail();
+    }
+  }, [codeText, onCopyResult, onCopy, enabled, cancel, copyTimeout]);
 
   const reset = useCallback(() => {
+    cancel();
     setIsCopied(false);
-  }, []);
+  }, [cancel]);
 
-  const resetError = useCallback(() => {
-    setIsError(false);
-  }, []);
+  const resetError = useCallback(() => setIsError(false), []);
 
   return { isCopied, isError, handleCopy, reset, resetError };
 };

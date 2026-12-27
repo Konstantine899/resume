@@ -13,6 +13,21 @@ describe('useCopyCode', () => {
     vi.useRealTimers();
   });
 
+  const createDeferred = <T = void>() => {
+    let resolve!: (value: T | PromiseLike<T>) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+
+  const flushMicrotasks = async (): Promise<void> => {
+    await Promise.resolve();
+    await Promise.resolve();
+  };
+
   describe('handleCopy — Clipboard API success', () => {
     it('вызывает clipboard.writeText с codeText', () => {
       const writeText = vi.fn().mockResolvedValue(undefined);
@@ -284,6 +299,343 @@ describe('useCopyCode', () => {
         vi.advanceTimersByTime(1);
       });
       expect(result.current.isCopied).toBe(false);
+    });
+  });
+
+  describe('повторное копирование', () => {
+    it('перезапускает таймер при повторном копировании, пока isCopied = true', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.assign(navigator, { clipboard: { writeText } });
+
+      const { result } = renderHook(() => useCopyCode('test', { copyTimeout: 1000 }));
+      await act(async () => {
+        result.current.handleCopy();
+      });
+      expect(result.current.isCopied).toBe(true);
+
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(result.current.isCopied).toBe(true);
+
+      await act(async () => {
+        result.current.handleCopy();
+      });
+      expect(result.current.isCopied).toBe(true);
+
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(result.current.isCopied).toBe(true);
+
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      expect(result.current.isCopied).toBe(false);
+    });
+
+    it('сбрасывает устаревший isCopied при неудачной повторной попытке', async () => {
+      const writeText = vi
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('fail'));
+      Object.assign(navigator, { clipboard: { writeText } });
+      const onCopyResult = vi.fn();
+
+      const { result } = renderHook(() => useCopyCode('test', { onCopyResult }));
+      await act(async () => {
+        result.current.handleCopy();
+      });
+      expect(result.current.isCopied).toBe(true);
+
+      await act(async () => {
+        result.current.handleCopy();
+      });
+      expect(result.current.isCopied).toBe(false);
+      expect(result.current.isError).toBe(true);
+      expect(onCopyResult).toHaveBeenLastCalledWith(false);
+    });
+
+    it('обрабатывает синхронное исключение writeText', () => {
+      const writeText = vi.fn().mockImplementation(() => {
+        throw new Error('sync fail');
+      });
+      Object.assign(navigator, { clipboard: { writeText } });
+      const onCopyResult = vi.fn();
+
+      const { result } = renderHook(() => useCopyCode('test', { onCopyResult }));
+      act(() => {
+        result.current.handleCopy();
+      });
+
+      expect(result.current.isCopied).toBe(false);
+      expect(result.current.isError).toBe(true);
+      expect(onCopyResult).toHaveBeenCalledWith(false);
+    });
+  });
+
+  describe('гонки попыток копирования', () => {
+    it('игнорирует устаревший успешный ответ после успеха новой попытки', async () => {
+      const first = createDeferred();
+      const second = createDeferred();
+      const writeText = vi
+        .fn()
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+      Object.assign(navigator, { clipboard: { writeText } });
+      const onCopyResult = vi.fn();
+      const onCopy = vi.fn();
+
+      const { result } = renderHook(() => useCopyCode('test', { onCopyResult, onCopy }));
+
+      act(() => {
+        result.current.handleCopy();
+      });
+      act(() => {
+        result.current.handleCopy();
+      });
+
+      await act(async () => {
+        second.resolve(undefined);
+        await flushMicrotasks();
+      });
+
+      expect(result.current.isCopied).toBe(true);
+      expect(onCopyResult).toHaveBeenCalledTimes(1);
+      expect(onCopyResult).toHaveBeenLastCalledWith(true);
+      expect(onCopy).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        vi.advanceTimersByTime(1500);
+      });
+
+      await act(async () => {
+        first.resolve(undefined);
+        await flushMicrotasks();
+      });
+
+      expect(result.current.isCopied).toBe(true);
+      expect(onCopyResult).toHaveBeenCalledTimes(1);
+      expect(onCopy).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+
+      expect(result.current.isCopied).toBe(false);
+    });
+
+    it('игнорирует устаревший отказ после успеха новой попытки', async () => {
+      const first = createDeferred();
+      const second = createDeferred();
+      const writeText = vi
+        .fn()
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+      Object.assign(navigator, { clipboard: { writeText } });
+      const onCopyResult = vi.fn();
+      const onCopy = vi.fn();
+
+      const { result } = renderHook(() => useCopyCode('test', { onCopyResult, onCopy }));
+
+      act(() => {
+        result.current.handleCopy();
+      });
+      act(() => {
+        result.current.handleCopy();
+      });
+
+      await act(async () => {
+        second.resolve(undefined);
+        await flushMicrotasks();
+      });
+
+      expect(result.current.isCopied).toBe(true);
+      expect(result.current.isError).toBe(false);
+      expect(onCopyResult).toHaveBeenCalledTimes(1);
+      expect(onCopyResult).toHaveBeenLastCalledWith(true);
+      expect(onCopy).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        first.reject(new Error('stale fail'));
+        await flushMicrotasks();
+      });
+
+      expect(result.current.isCopied).toBe(true);
+      expect(result.current.isError).toBe(false);
+      expect(onCopyResult).toHaveBeenCalledTimes(1);
+      expect(onCopyResult).toHaveBeenLastCalledWith(true);
+      expect(onCopy).toHaveBeenCalledTimes(1);
+    });
+
+    it('игнорирует устаревший успешный ответ после ошибки новой попытки', async () => {
+      const first = createDeferred();
+      const second = createDeferred();
+      const writeText = vi
+        .fn()
+        .mockReturnValueOnce(first.promise)
+        .mockReturnValueOnce(second.promise);
+      Object.assign(navigator, { clipboard: { writeText } });
+      const onCopyResult = vi.fn();
+      const onCopy = vi.fn();
+
+      const { result } = renderHook(() => useCopyCode('test', { onCopyResult, onCopy }));
+
+      act(() => {
+        result.current.handleCopy();
+      });
+      act(() => {
+        result.current.handleCopy();
+      });
+
+      await act(async () => {
+        second.reject(new Error('fail'));
+        await flushMicrotasks();
+      });
+
+      expect(result.current.isError).toBe(true);
+      expect(result.current.isCopied).toBe(false);
+      expect(onCopyResult).toHaveBeenCalledTimes(1);
+      expect(onCopyResult).toHaveBeenLastCalledWith(false);
+      expect(onCopy).not.toHaveBeenCalled();
+
+      await act(async () => {
+        first.resolve(undefined);
+        await flushMicrotasks();
+      });
+
+      expect(result.current.isError).toBe(true);
+      expect(result.current.isCopied).toBe(false);
+      expect(onCopyResult).toHaveBeenCalledTimes(1);
+      expect(onCopy).not.toHaveBeenCalled();
+    });
+
+    it('игнорирует устаревший успешный ответ после reset', async () => {
+      const deferred = createDeferred();
+      const writeText = vi.fn().mockReturnValue(deferred.promise);
+      Object.assign(navigator, { clipboard: { writeText } });
+      const onCopyResult = vi.fn();
+      const onCopy = vi.fn();
+
+      const { result } = renderHook(() => useCopyCode('test', { onCopyResult, onCopy }));
+      act(() => {
+        result.current.handleCopy();
+      });
+      act(() => {
+        result.current.reset();
+      });
+
+      await act(async () => {
+        deferred.resolve(undefined);
+        await flushMicrotasks();
+      });
+
+      expect(result.current.isCopied).toBe(false);
+      expect(onCopyResult).not.toHaveBeenCalled();
+      expect(onCopy).not.toHaveBeenCalled();
+    });
+
+    it('не вызывает колбэки и не планирует таймер после unmount (resolve)', async () => {
+      const deferred = createDeferred();
+      const writeText = vi.fn().mockReturnValue(deferred.promise);
+      Object.assign(navigator, { clipboard: { writeText } });
+      const onCopyResult = vi.fn();
+      const onCopy = vi.fn();
+
+      const { result, unmount } = renderHook(() => useCopyCode('test', { onCopyResult, onCopy }));
+      act(() => {
+        result.current.handleCopy();
+      });
+      unmount();
+
+      await act(async () => {
+        deferred.resolve(undefined);
+        await flushMicrotasks();
+      });
+
+      expect(onCopyResult).not.toHaveBeenCalled();
+      expect(onCopy).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('не вызывает колбэки после unmount при ошибке', async () => {
+      const deferred = createDeferred();
+      const writeText = vi.fn().mockReturnValue(deferred.promise);
+      Object.assign(navigator, { clipboard: { writeText } });
+      const onCopyResult = vi.fn();
+      const onCopy = vi.fn();
+
+      const { result, unmount } = renderHook(() => useCopyCode('test', { onCopyResult, onCopy }));
+      act(() => {
+        result.current.handleCopy();
+      });
+      unmount();
+
+      await act(async () => {
+        deferred.reject(new Error('fail'));
+        await flushMicrotasks();
+      });
+
+      expect(onCopyResult).not.toHaveBeenCalled();
+      expect(onCopy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('enabled', () => {
+    it('игнорирует pending writeText при enabled true→false', async () => {
+      const deferred = createDeferred();
+      const writeText = vi.fn().mockReturnValue(deferred.promise);
+      Object.assign(navigator, { clipboard: { writeText } });
+      const onCopyResult = vi.fn();
+      const onCopy = vi.fn();
+
+      const { result, rerender } = renderHook(
+        ({ enabled }: { enabled: boolean }) =>
+          useCopyCode('test', { enabled, onCopyResult, onCopy }),
+        { initialProps: { enabled: true } }
+      );
+
+      act(() => {
+        result.current.handleCopy();
+      });
+
+      rerender({ enabled: false });
+
+      await act(async () => {
+        deferred.resolve(undefined);
+        await flushMicrotasks();
+      });
+
+      expect(result.current.isCopied).toBe(false);
+      expect(result.current.isError).toBe(false);
+      expect(onCopyResult).not.toHaveBeenCalled();
+      expect(onCopy).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('сбрасывает isCopied и очищает таймер при enabled true→false', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.assign(navigator, { clipboard: { writeText } });
+
+      const { result, rerender } = renderHook(
+        ({ enabled }: { enabled: boolean }) => useCopyCode('test', { enabled }),
+        { initialProps: { enabled: true } }
+      );
+
+      await act(async () => {
+        result.current.handleCopy();
+      });
+      expect(result.current.isCopied).toBe(true);
+      expect(vi.getTimerCount()).toBe(1);
+
+      rerender({ enabled: false });
+
+      expect(result.current.isCopied).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 });
