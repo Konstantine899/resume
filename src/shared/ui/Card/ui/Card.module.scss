@@ -95,11 +95,7 @@
   }
 
   &.rounded2xl {
-    border-radius: var(--radius-lg);
-
-    @include sm {
-      border-radius: var(--radius-xl);
-    }
+    border-radius: var(--radius-2xl);
   }
 
   // fullWidth модификатор

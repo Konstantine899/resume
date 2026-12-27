@@ -8,6 +8,10 @@
     margin-bottom: var(--space-4);
   }
 
+  &.withBorder {
+    padding-top: 0;
+  }
+
   &:first-child {
     .divider {
       display: none;

@@ -23,18 +23,17 @@ import styles from './CardFooter.module.scss';
  */
 export const CardFooter: React.FC<CardFooterProps> = ({
   children,
-  className = '',
-  withBorder = false,
+  className,
+  withBorder,
   ...props
-}) => {
-  const footerClasses = classNames(styles.cardFooter, withBorder && styles.withBorder, className);
-
-  return (
-    <div className={footerClasses} {...props}>
-      {withBorder && <Divider className={styles.divider} />}
-      <div className={styles.content}>{children}</div>
-    </div>
-  );
-};
+}) => (
+  <div
+    className={classNames(styles.cardFooter, withBorder && styles.withBorder, className)}
+    {...props}
+  >
+    {withBorder && <Divider className={styles.divider} />}
+    <div className={styles.content}>{children}</div>
+  </div>
+);
 
 CardFooter.displayName = 'CardFooter';

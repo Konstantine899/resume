@@ -2,8 +2,8 @@
 // Card Component Tests
 // ============================================
 
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Card } from './Card';
 import { CardHeader } from './CardHeader';
 import { CardBody } from './CardBody';
@@ -121,6 +121,7 @@ describe('Card', () => {
       );
       const footer = container.querySelector('[class*="cardFooter"]');
       expect(footer).toHaveClass(/withBorder/);
+      expect(screen.getByRole('separator')).toBeInTheDocument();
     });
 
     it('renders Card.Image', () => {
@@ -164,6 +165,8 @@ describe('Card', () => {
       const img = screen.getByAltText('Test');
       expect(img).toBeInTheDocument();
       expect(img).toHaveAttribute('src', '/test.jpg');
+      const container = img.closest('figure') as HTMLElement;
+      expect(container).toHaveStyle({ width: '200px', height: '150px' });
     });
   });
 
@@ -186,6 +189,77 @@ describe('Card', () => {
         </>
       );
       expect(screen.getByRole('group')).toHaveAttribute('aria-describedby', 'description');
+    });
+
+    it('does not warn for a default static card without onClick in development', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.stubEnv('NODE_ENV', 'development');
+      try {
+        render(<Card>Static card</Card>);
+        expect(warnSpy).not.toHaveBeenCalled();
+      } finally {
+        warnSpy.mockRestore();
+        vi.unstubAllEnvs();
+      }
+    });
+  });
+
+  describe('Clickable Accessibility', () => {
+    it('adds button semantics and invokes onClick once per click/keyboard activation', () => {
+      const onClick = vi.fn();
+      render(<Card onClick={onClick}>Clickable</Card>);
+      const card = screen.getByRole('button');
+      expect(card).toHaveAttribute('tabindex', '0');
+
+      fireEvent.click(card);
+      expect(onClick).toHaveBeenCalledTimes(1);
+
+      fireEvent.keyDown(card, { key: 'Enter' });
+      expect(onClick).toHaveBeenCalledTimes(2);
+
+      fireEvent.keyDown(card, { key: ' ' });
+      expect(onClick).toHaveBeenCalledTimes(3);
+    });
+
+    it('keeps role group and no tabIndex when not clickable', () => {
+      render(<Card>Static</Card>);
+      const card = screen.getByRole('group');
+      expect(card).not.toHaveAttribute('tabindex');
+    });
+
+    it('ignores clicks and keydown from nested interactive controls', () => {
+      const onClick = vi.fn();
+      const { container } = render(
+        <Card onClick={onClick}>
+          <button type="button">Nested action</button>
+        </Card>
+      );
+      const root = container.firstChild as HTMLElement;
+      const nested = container.querySelector('button') as HTMLElement;
+
+      fireEvent.click(nested);
+      fireEvent.keyDown(nested, { key: 'Enter' });
+      expect(onClick).not.toHaveBeenCalled();
+
+      fireEvent.click(root);
+      expect(onClick).toHaveBeenCalledTimes(1);
+    });
+
+    it('preserves user-provided role, tabIndex and onKeyDown', () => {
+      const onClick = vi.fn();
+      const onKeyDown = vi.fn();
+      const { container } = render(
+        <Card onClick={onClick} role="region" tabIndex={-1} onKeyDown={onKeyDown}>
+          Custom attrs
+        </Card>
+      );
+      const root = container.firstChild as HTMLElement;
+
+      expect(root).toHaveAttribute('role', 'region');
+      expect(root).toHaveAttribute('tabindex', '-1');
+      fireEvent.keyDown(root, { key: 'Enter' });
+      expect(onKeyDown).toHaveBeenCalledTimes(1);
+      expect(onClick).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -283,6 +357,47 @@ describe('Card', () => {
     });
   });
 
+  describe('Specialized variant dispatch', () => {
+    it('forwards className and onClick to ProjectCard variant', () => {
+      const onClick = vi.fn();
+      const { container } = render(
+        <Card
+          variant="project"
+          title="Variant Project"
+          description="Desc"
+          className="custom-project"
+          onClick={onClick}
+        />
+      );
+      const root = container.firstChild as HTMLElement;
+      expect(root).toHaveClass('custom-project');
+      expect(screen.getByText('Variant Project')).toBeInTheDocument();
+      fireEvent.click(root);
+      expect(onClick).toHaveBeenCalledTimes(1);
+    });
+
+    it('forwards className to WorkHistoryCard variant', () => {
+      const { container } = render(
+        <Card variant="workHistory" title="Variant Work" company="Co" className="custom-work" />
+      );
+      const root = container.firstChild as HTMLElement;
+      expect(root).toHaveClass('custom-work');
+      expect(screen.getByText('Variant Work')).toBeInTheDocument();
+    });
+
+    it('forwards className and children to ContactCard variant', () => {
+      const { container } = render(
+        <Card variant="contact" title="Contacts" className="custom-contact">
+          Contact child
+        </Card>
+      );
+      const root = container.firstChild as HTMLElement;
+      expect(root).toHaveClass('custom-contact');
+      expect(screen.getByText('Contacts')).toBeInTheDocument();
+      expect(screen.getByText('Contact child')).toBeInTheDocument();
+    });
+  });
+
   describe('Polymorphic component prop', () => {
     it('renders as section with component="section"', () => {
       const { container } = render(<Card component="section">Section card</Card>);
@@ -349,6 +464,21 @@ describe('Card', () => {
       const { container } = render(<Card>Default div</Card>);
       const el = container.firstChild as HTMLElement;
       expect(el.tagName).toBe('DIV');
+    });
+
+    it('does not add button semantics to non-div polymorphic elements', () => {
+      const onClick = vi.fn();
+      render(
+        <Card component="a" href="/test" onClick={onClick}>
+          Link Card
+        </Card>
+      );
+      const link = screen.getByText('Link Card');
+      expect(link.tagName).toBe('A');
+      expect(link).not.toHaveAttribute('role', 'button');
+      expect(link).not.toHaveAttribute('tabindex');
+      fireEvent.click(link);
+      expect(onClick).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -502,7 +632,9 @@ describe('Card', () => {
           <Card.Title>Card Title</Card.Title>
         </Card>
       );
-      expect(screen.getByText('Card Title').tagName).toBe('H3');
+      const title = screen.getByText('Card Title');
+      expect(title.tagName).toBe('H3');
+      expect(title).toHaveAttribute('data-level', '3');
     });
 
     it('renders Card.Title with custom heading level', () => {
@@ -511,7 +643,9 @@ describe('Card', () => {
           <Card.Title as="h2">H2 Title</Card.Title>
         </Card>
       );
-      expect(screen.getByText('H2 Title').tagName).toBe('H2');
+      const title = screen.getByText('H2 Title');
+      expect(title.tagName).toBe('H2');
+      expect(title).toHaveAttribute('data-level', '2');
     });
 
     it('renders Card.Description via Paragraph with s/muted classes', () => {
@@ -576,10 +710,28 @@ describe('Card', () => {
       const metaText = screen.getByText('Meta info');
       expect(metaText).toBeInTheDocument();
       // Paragraph-backed: text carries the paragraph base class and xs/tertiary data attributes
-      expect(metaText.tagName).toBe('P');
+      expect(metaText.tagName).toBe('DIV');
       expect(metaText).toHaveClass(/paragraph/);
       expect(metaText).toHaveAttribute('data-size', 'xs');
       expect(metaText).toHaveAttribute('data-theme', 'tertiary');
+    });
+
+    it('renders multiple Card.Meta children as direct children of the flex root', () => {
+      render(
+        <Card>
+          <Card.Meta>
+            <span>Left</span>
+            <span>Right</span>
+          </Card.Meta>
+        </Card>
+      );
+      const left = screen.getByText('Left');
+      const right = screen.getByText('Right');
+      const meta = left.parentElement as HTMLElement;
+      expect(meta.tagName).toBe('DIV');
+      expect(meta).toHaveClass(/cardMeta/);
+      expect(meta.children).toHaveLength(2);
+      expect(right.parentElement).toBe(meta);
     });
 
     it('renders Card.Grid with default 3 columns', () => {
@@ -648,14 +800,17 @@ describe('CardBody', () => {
 });
 
 describe('CardFooter', () => {
-  it('renders with children', () => {
-    render(<CardFooter>Footer</CardFooter>);
+  it('renders with children and no divider by default', () => {
+    const { container } = render(<CardFooter>Footer</CardFooter>);
     expect(screen.getByText('Footer')).toBeInTheDocument();
+    expect(container.firstChild).not.toHaveClass(/withBorder/);
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument();
   });
 
-  it('applies withBorder class', () => {
+  it('applies withBorder class and renders a separator', () => {
     const { container } = render(<CardFooter withBorder>Footer</CardFooter>);
     expect(container.firstChild).toHaveClass(/withBorder/);
+    expect(screen.getByRole('separator')).toBeInTheDocument();
   });
 
   it('forwards HTML attributes', () => {
@@ -678,14 +833,68 @@ describe('CardImage', () => {
     expect(img).toBeInTheDocument();
   });
 
-  it('applies custom className', () => {
-    const { container } = render(<CardImage src="/test.jpg" alt="Test" className="custom" />);
-    expect(container.firstChild).toHaveClass('custom');
+  it('applies custom className to container and fills the card by default', () => {
+    render(<CardImage src="/test.jpg" alt="Test" className="custom" />);
+    const figure = screen.getByAltText('Test').closest('figure') as HTMLElement;
+    expect(figure).toHaveClass('custom');
+    expect(figure).toHaveClass(/cardImage/);
+    expect(figure).toHaveAttribute('data-size', 'full');
+    expect(figure).toHaveAttribute('data-variant', 'default');
+    expect(figure.style.width).toBe('');
+    expect(figure.style.borderRadius).toBe('var(--radius-md)');
   });
 
-  it('applies custom className to container', () => {
-    render(<CardImage src="/test.jpg" alt="Test" className="custom" />);
-    const img = screen.getByAltText('Test');
-    expect(img).toHaveAttribute('src', '/test.jpg');
+  it('maps width/height to container dimensions and preserves user style', () => {
+    render(
+      <CardImage src="/test.jpg" alt="Test" width={200} height="150px" style={{ opacity: 0.5 }} />
+    );
+    const figure = screen.getByAltText('Test').closest('figure') as HTMLElement;
+    expect(figure).toHaveStyle({ width: '200px', height: '150px', opacity: 0.5 });
+  });
+
+  it('forwards supported HTML attributes to the image content', async () => {
+    const onError = vi.fn();
+    render(
+      <CardImage
+        src="/test.jpg"
+        alt="Test"
+        loading="eager"
+        data-testid="card-image"
+        aria-label="Card image"
+        onError={onError}
+      />
+    );
+    const img = screen.getByTestId('card-image');
+    const figure = img.closest('figure') as HTMLElement;
+    expect(img.tagName).toBe('IMG');
+    expect(img).toHaveAttribute('loading', 'eager');
+    expect(img).toHaveAttribute('aria-label', 'Card image');
+    fireEvent.error(img);
+    expect(onError).toHaveBeenCalledTimes(1);
+    // Consumer onError must not override shared Image's internal error handling.
+    await waitFor(() => {
+      expect(figure).toHaveAttribute('data-loading', 'error');
+    });
+    expect(screen.getByText('Image not available')).toBeInTheDocument();
+  });
+
+  it('bridges consumer onLoad without breaking shared Image loading state', async () => {
+    const onLoad = vi.fn();
+    render(<CardImage src="/test.jpg" alt="Load" onLoad={onLoad} />);
+    const img = screen.getByAltText('Load');
+    const figure = img.closest('figure') as HTMLElement;
+    fireEvent.load(img);
+    expect(onLoad).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(figure).toHaveAttribute('data-loading', 'loaded');
+    });
+  });
+
+  it('forwards onLoadStart to the image element', () => {
+    const onLoadStart = vi.fn();
+    render(<CardImage src="/test.jpg" alt="Loadstart" onLoadStart={onLoadStart} />);
+    const img = screen.getByAltText('Loadstart') as HTMLImageElement;
+    img.dispatchEvent(new Event('loadstart'));
+    expect(onLoadStart).toHaveBeenCalledTimes(1);
   });
 });

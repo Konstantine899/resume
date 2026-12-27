@@ -4,31 +4,44 @@ import { Image } from '@/shared/ui/Image';
 import type { CardImageProps } from '../../model/types';
 import styles from './CardImage.module.scss';
 
+/**
+ * CardImage — изображение карточки.
+ *
+ * `width`/`height` задают размеры контейнера Image (не HTML-атрибуты `<img>`).
+ * Поддерживаемые HTML-атрибуты (`loading`, `data-*`, `aria-*` и т.п.)
+ * пробрасываются в контент `<img>` по контракту shared Image.
+ * `onLoad`/`onError` не пробрасываются в `<img>` напрямую: они бриджатся в
+ * `Image`-колбэки `onLoadSuccess`/`onLoadError`, чтобы потребительские
+ * обработчики вызывались и внутреннее состояние загрузки `Image` продолжало
+ * обновляться (`loadingStatus`, fallback).
+ */
 const CardImageComponent: React.FC<CardImageProps> = ({
   src,
   alt = '',
-  className = '',
+  className,
   height,
   width,
-  objectFit = 'cover',
-}) => {
-  const imageClasses = classNames(styles.cardImage, className);
-
-  return (
-    <Image
-      className={imageClasses}
-      src={src}
-      alt={alt}
-      height={height}
-      width={width}
-      objectFit={objectFit}
-      variant="default"
-      placeholder="skeleton"
-    />
-  );
-};
-
-CardImageComponent.displayName = 'CardImage';
+  objectFit,
+  style,
+  onLoad,
+  onError,
+  ...rest
+}) => (
+  <Image
+    {...rest}
+    className={classNames(styles.cardImage, className)}
+    src={src}
+    alt={alt}
+    height={height}
+    width={width}
+    objectFit={objectFit}
+    size="full"
+    placeholder="skeleton"
+    style={{ borderRadius: 'var(--radius-md)', ...style }}
+    onLoadSuccess={onLoad}
+    onLoadError={onError}
+  />
+);
 
 export const CardImage = memo(CardImageComponent);
 CardImage.displayName = 'CardImage';

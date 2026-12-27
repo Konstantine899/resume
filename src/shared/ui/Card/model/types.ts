@@ -4,6 +4,7 @@
 
 import {
   HTMLAttributes,
+  ImgHTMLAttributes,
   ReactNode,
   MouseEvent,
   ElementType,
@@ -154,12 +155,18 @@ export interface CardFooterProps extends HTMLAttributes<HTMLDivElement> {
   withBorder?: boolean;
 }
 
-export interface CardImageProps extends Omit<HTMLAttributes<HTMLImageElement>, 'src' | 'alt'> {
+export interface CardImageProps extends Omit<
+  ImgHTMLAttributes<HTMLImageElement>,
+  'src' | 'alt' | 'width' | 'height'
+> {
   src: string;
   alt?: string;
   className?: string;
+  /** Container height (not the HTML `<img>` attribute). */
   height?: string | number;
+  /** Container width (not the HTML `<img>` attribute). */
   width?: string | number;
+  onLoadStart?: () => void;
   objectFit?: 'cover' | 'contain' | 'fill' | 'none' | 'scale-down';
 }
 

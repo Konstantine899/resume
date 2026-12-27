@@ -7,12 +7,24 @@ import { mediaUrl } from '@/shared/lib/media';
 import { Link } from '@/shared/ui/Link';
 import { Paragraph } from '@/shared/ui/Paragraph';
 import { useLanguage } from '@/shared/lib/i18n';
+import { useKeyboardAction } from '@/shared/lib/hooks/useKeyboardAction';
 import { memo } from 'react';
 import type { ProjectCardProps } from '../../model/types';
+import { escapeCssUrl } from '../../lib/utils/escapeCssUrl';
+import { isNestedEvent } from '../../lib/utils/isEventFromNestedInteractive';
 import styles from './ProjectCard.module.scss';
 
 /**
  * ProjectCard Component — карточка проекта для портфолио
+ *
+ * Accessibility:
+ * - `onClick` без `link`: корневой элемент получает `role="button"`, `tabIndex={0}`
+ *   и активацию с клавиатуры (Enter/Space).
+ * - `link` без `onClick`: корень не интерактивен, интерактивна только ссылка.
+ * - `onClick` вместе с `link`: корень остаётся неинтерактивной обёрткой, а
+ *   нессылочный контент оборачивается во внутренний `role="button"`; ссылка
+ *   рендерится соседним элементом, а не потомком кнопки (без вложенного
+ *   интерактива).
  *
  * @example
  * // Basic usage
@@ -43,90 +55,101 @@ const ProjectCardComponent: React.FC<ProjectCardProps> = ({
   role,
   metrics,
   year,
-  className = '',
+  className,
   onClick,
 }) => {
   const { t } = useLanguage();
-  const builtUsingDisplay = builtUsingLabel ?? t('builtUsing');
-  const linkDisplay = linkLabel ?? t('link');
+  const hasOnClick = Boolean(onClick);
+  const hasYear = year !== undefined;
+  const keyboardAction = useKeyboardAction({ enabled: hasOnClick });
+
+  const handleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!isNestedEvent(event)) onClick?.();
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!isNestedEvent(event)) keyboardAction(event);
+  };
+
+  const interactionProps = {
+    role: 'button' as const,
+    tabIndex: 0,
+    onClick: handleClick,
+    onKeyDown: handleKeyDown,
+  };
+
+  const primaryContent = (
+    <>
+      {title && <h3 className={styles.title}>{title}</h3>}
+      {(role || hasYear) && (
+        <p className={styles.meta}>
+          {role && <span className={styles.role}>{role}</span>}
+          {role && hasYear && (
+            <span className={styles.metaDivider} aria-hidden="true">
+              ·
+            </span>
+          )}
+          {hasYear && <span className={styles.year}>{year}</span>}
+        </p>
+      )}
+      {description && (
+        <Paragraph lineClamp={3} theme="muted">
+          {description}
+        </Paragraph>
+      )}
+      {metrics?.length ? (
+        <div className={styles.metrics}>
+          {metrics.map((metric, index) => (
+            <span key={`${metric}-${index}`} className={styles.metric}>
+              {metric}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {techIcons?.length ? (
+        <div className={styles.techSection}>
+          <Paragraph as="span" size="xs" theme="muted">
+            {builtUsingLabel ?? t('builtUsing')}
+          </Paragraph>
+          <div className={styles.techIcons}>
+            {techIcons.map((tech, index) => (
+              <img
+                key={`${tech.url}-${index}`}
+                src={mediaUrl(tech.url)}
+                alt={tech.name || (tech.url.split('/').pop() ?? tech.url)}
+                className={classNames(
+                  styles.techIcon,
+                  tech.invertInDark ? styles.techIconInvert : undefined
+                )}
+                title={tech.name}
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+
   return (
     <div
       className={classNames(styles.projectCard, className)}
-      onClick={onClick}
-      role={onClick ? 'button' : undefined}
-      tabIndex={onClick ? 0 : undefined}
-      onKeyDown={
-        onClick
-          ? (e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                onClick();
-              }
-            }
-          : undefined
-      }
+      {...(hasOnClick && !link ? interactionProps : undefined)}
     >
       {backgroundImage && (
         <div
           className={styles.backgroundImage}
-          style={{ backgroundImage: `url('${backgroundImage}')` }}
+          style={{ backgroundImage: `url('${escapeCssUrl(backgroundImage)}')` }}
         />
       )}
 
       <div className={styles.gradientOverlay} />
 
       <div className={styles.content}>
-        {title && <h3 className={styles.title}>{title}</h3>}
-        {(role || year !== undefined) && (
-          <p className={styles.meta}>
-            {role && <span className={styles.role}>{role}</span>}
-            {role && year !== undefined && (
-              <span className={styles.metaDivider} aria-hidden="true">
-                ·
-              </span>
-            )}
-            {year !== undefined && <span className={styles.year}>{year}</span>}
-          </p>
-        )}
-        {description && (
-          <Paragraph lineClamp={3} theme="muted">
-            {description}
-          </Paragraph>
-        )}
-        {metrics && metrics.length > 0 && (
-          <div className={styles.metrics}>
-            {metrics.map((metric) => (
-              <span key={metric} className={styles.metric}>
-                {metric}
-              </span>
-            ))}
-          </div>
-        )}
-        {techIcons && techIcons.length > 0 && (
-          <div className={styles.techSection}>
-            <Paragraph as="span" size="xs" theme="muted">
-              {builtUsingDisplay}
-            </Paragraph>
-            <div className={styles.techIcons}>
-              {techIcons.map((tech) => (
-                <img
-                  key={tech.url}
-                  src={mediaUrl(tech.url)}
-                  alt={tech.name || (tech.url.split('/').pop() ?? tech.url)}
-                  className={classNames(
-                    styles.techIcon,
-                    tech.invertInDark ? styles.techIconInvert : undefined
-                  )}
-                  title={tech.name}
-                />
-              ))}
-            </div>
-          </div>
-        )}
+        {hasOnClick && link ? <div {...interactionProps}>{primaryContent}</div> : primaryContent}
         {link && (
           <div className={styles.linkSection}>
             <Paragraph as="span" size="xs" theme="muted">
-              {linkDisplay}
+              {linkLabel ?? t('link')}
             </Paragraph>
             <Link
               href={link}
@@ -144,8 +167,6 @@ const ProjectCardComponent: React.FC<ProjectCardProps> = ({
     </div>
   );
 };
-
-ProjectCardComponent.displayName = 'ProjectCard';
 
 export const ProjectCard = memo(ProjectCardComponent);
 ProjectCard.displayName = 'ProjectCard';

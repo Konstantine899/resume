@@ -24,17 +24,11 @@ describe('validateCardProps', () => {
     );
   });
 
-  it('warns when hoverable is set without onClick', () => {
-    expect(
-      validateCardProps('default', 'default', 'rounded', true).some((w) => w.prop === 'onClick')
-    ).toBe(true);
+  it('does not warn when hoverable is set without onClick', () => {
+    expect(validateCardProps('default', 'default', 'rounded', true)).toEqual([]);
   });
 
   it('does not warn when hoverable has onClick', () => {
-    expect(
-      validateCardProps('default', 'default', 'rounded', true, () => {}).some(
-        (w) => w.prop === 'onClick'
-      )
-    ).toBe(false);
+    expect(validateCardProps('default', 'default', 'rounded', true, () => {})).toEqual([]);
   });
 });

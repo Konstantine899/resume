@@ -5,22 +5,21 @@ import styles from './CardActions.module.scss';
 
 export const CardActions: React.FC<CardActionsProps> = ({
   children,
-  className = '',
+  className,
   align = 'start',
   ...props
-}) => {
-  const actionsClasses = classNames(
-    styles.cardActions,
-    styles[`align${align.charAt(0).toUpperCase() + align.slice(1)}`],
-    className
-  );
-
-  return (
-    <div className={actionsClasses} {...props}>
-      <Divider className={styles.divider} />
-      <div className={styles.actionsInner}>{children}</div>
-    </div>
-  );
-};
+}) => (
+  <div
+    className={classNames(
+      styles.cardActions,
+      styles[`align${align.charAt(0).toUpperCase() + align.slice(1)}`],
+      className
+    )}
+    {...props}
+  >
+    <Divider className={styles.divider} />
+    <div className={styles.actionsInner}>{children}</div>
+  </div>
+);
 
 CardActions.displayName = 'CardActions';

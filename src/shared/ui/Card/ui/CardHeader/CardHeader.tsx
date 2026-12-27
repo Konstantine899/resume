@@ -21,18 +21,17 @@ import styles from './CardHeader.module.scss';
  */
 export const CardHeader: React.FC<CardHeaderProps> = ({
   children,
-  className = '',
-  withBorder = false,
+  className,
+  withBorder,
   ...props
-}) => {
-  const headerClasses = classNames(styles.cardHeader, withBorder && styles.withBorder, className);
-
-  return (
-    <div className={headerClasses} {...props}>
-      <div className={styles.content}>{children}</div>
-      {withBorder && <Divider className={styles.divider} />}
-    </div>
-  );
-};
+}) => (
+  <div
+    className={classNames(styles.cardHeader, withBorder && styles.withBorder, className)}
+    {...props}
+  >
+    <div className={styles.content}>{children}</div>
+    {withBorder && <Divider className={styles.divider} />}
+  </div>
+);
 
 CardHeader.displayName = 'CardHeader';
