@@ -9,8 +9,8 @@ export const validateCardProps = (
   variant: string,
   size: string,
   radius: string,
-  hoverable?: boolean,
-  onClick?: unknown
+  _hoverable?: boolean,
+  _onClick?: unknown
 ): CardValidationWarning[] => {
   const warnings: CardValidationWarning[] = [];
 
@@ -35,14 +35,6 @@ export const validateCardProps = (
     warnings.push({
       prop: 'radius',
       message: `[Card] Invalid radius "${radius}". Valid values: ${validRadii.join(', ')}`,
-    });
-  }
-
-  if (hoverable && !onClick) {
-    warnings.push({
-      prop: 'onClick',
-      message:
-        '[Card] hoverable is true but onClick is not provided. Hover effects will have no interaction.',
     });
   }
 

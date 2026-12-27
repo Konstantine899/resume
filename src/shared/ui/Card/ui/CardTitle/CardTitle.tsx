@@ -1,4 +1,5 @@
 import { Heading } from '@/shared/ui/Heading';
+import type { HeadingLevel } from '@/shared/ui/Heading';
 import type { CardTitleProps } from '../../model/types';
 
 /**
@@ -23,8 +24,18 @@ export const CardTitle: React.FC<CardTitleProps> = ({
   align,
   ...props
 }) => {
+  const level = Number(as.slice(1)) as HeadingLevel;
+
   return (
-    <Heading as={as} size={size} theme={theme} align={align} className={className} {...props}>
+    <Heading
+      as={as}
+      level={level}
+      size={size}
+      theme={theme}
+      align={align}
+      className={className}
+      {...props}
+    >
       {children}
     </Heading>
   );

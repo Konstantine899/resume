@@ -25,10 +25,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-
-  span {
-    color: var(--color-text);
-  }
 }
 
 .title {
@@ -79,10 +75,6 @@
   display: flex;
   gap: var(--space-2);
   align-items: center;
-
-  span {
-    color: var(--color-text-muted);
-  }
 }
 
 .period {

@@ -23,7 +23,6 @@ export function useCard({
   fullWidth = false,
   hoverable = true,
   className = '',
-  onClick,
 }: UseCardConfig): UseCardReturn {
   const safeVariant = variant ?? CARD_CONSTANTS.DEFAULT_VARIANT;
   const safeSize = size ?? CARD_CONSTANTS.DEFAULT_SIZE;
@@ -31,13 +30,13 @@ export function useCard({
 
   useEffect(() => {
     if (process.env.NODE_ENV === 'development') {
-      const warnings = validateCardProps(safeVariant, safeSize, safeRadius, hoverable, onClick);
+      const warnings = validateCardProps(safeVariant, safeSize, safeRadius);
       warnings.forEach((w: { message: string }) => {
         // eslint-disable-next-line no-console
         console.warn(w.message);
       });
     }
-  }, [safeVariant, safeSize, safeRadius, hoverable, onClick]);
+  }, [safeVariant, safeSize, safeRadius]);
 
   const cardClasses = useMemo(
     () =>

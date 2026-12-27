@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useCard } from './useCard';
+import type { CardOwnProps } from '../../model/types';
 
 describe('useCard', () => {
   it('returns default values with no props', () => {
@@ -39,5 +40,29 @@ describe('useCard', () => {
   it('includes custom className', () => {
     const { result } = renderHook(() => useCard({ className: 'my-card' }));
     expect(result.current.cardClasses).toContain('my-card');
+  });
+
+  it('warns for an invalid variant in development (warning path is exercised)', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubEnv('NODE_ENV', 'development');
+    try {
+      renderHook(() => useCard({ variant: 'invalid' as unknown as CardOwnProps['variant'] }));
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Invalid variant "invalid"'));
+    } finally {
+      warnSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('does not warn for a default static card without onClick in development', () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubEnv('NODE_ENV', 'development');
+    try {
+      renderHook(() => useCard({}));
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+      vi.unstubAllEnvs();
+    }
   });
 });

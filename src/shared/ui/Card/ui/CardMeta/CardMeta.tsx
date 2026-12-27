@@ -7,11 +7,9 @@ export const CardMeta: React.FC<CardMetaProps> = ({ children, className = '', ..
   const metaClasses = classNames(styles.cardMeta, className);
 
   return (
-    <div className={metaClasses} {...props}>
-      <Paragraph size="xs" theme="tertiary">
-        {children}
-      </Paragraph>
-    </div>
+    <Paragraph as="div" size="xs" theme="tertiary" className={metaClasses} {...props}>
+      {children}
+    </Paragraph>
   );
 };
 
