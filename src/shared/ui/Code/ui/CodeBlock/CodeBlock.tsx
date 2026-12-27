@@ -64,7 +64,7 @@ export const CodeBlockUi = memo(
             className={classNames(styles.blockContainer, className)}
             data-testid="code-block"
             role="region"
-            aria-label={ariaLabel || (title ? t('codeBlockWithTitle', { title }) : t('codeBlock'))}
+            aria-label={ariaLabel ?? (title ? t('codeBlockWithTitle', { title }) : t('codeBlock'))}
             data-variant="block"
             data-size={size}
             data-skeleton="true"
@@ -87,11 +87,9 @@ export const CodeBlockUi = memo(
           data-testid="code-block"
           tabIndex={0}
           role="region"
-          aria-label={ariaLabel || (title ? `Code block: ${title}` : 'Code block')}
+          aria-label={ariaLabel ?? (title ? t('codeBlockWithTitle', { title }) : t('codeBlock'))}
           data-variant="block"
           data-size={size}
-          data-skeleton={skeleton || undefined}
-          aria-busy={skeleton || undefined}
         >
           <CodeBlockHeader
             language={language}

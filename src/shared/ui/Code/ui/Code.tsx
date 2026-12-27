@@ -25,21 +25,22 @@ export const Code = forwardRef<HTMLElement, CodeProps>(
     },
     ref
   ) => {
+    const copyEnabled = Boolean(props.copyable) && !props.disabled;
     const { isCopied, handleCopy } = useCopyCode(children, {
       onCopyResult,
       onCopy,
       copyTimeout,
-      enabled: !skeleton,
+      enabled: !skeleton && copyEnabled,
     });
 
     const handleKeyDown = useCallback(
       (event: React.KeyboardEvent) => {
-        if (props.copyable && !props.disabled && (event.key === 'Enter' || event.key === ' ')) {
+        if (copyEnabled && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault();
           handleCopy();
         }
       },
-      [props.copyable, props.disabled, handleCopy]
+      [copyEnabled, handleCopy]
     );
 
     // Skeleton mode

@@ -77,7 +77,7 @@ const CodeBlockHeaderInner: React.FC<CodeBlockHeaderProps> = ({
         </div>
 
         {/* Language & Title */}
-        {title && (
+        {(language || title) && (
           <div className={styles.blockTitle}>
             {language && <span className={styles.language}>{language}</span>}
             {title}

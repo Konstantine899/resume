@@ -1,6 +1,15 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Code } from './Code';
+import { extractTextFromNode } from '../lib/utils/extractTextFromNode';
+
+vi.mock('../lib/utils/extractTextFromNode', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/utils/extractTextFromNode')>();
+  return {
+    extractTextFromNode: vi.fn(actual.extractTextFromNode),
+  };
+});
 
 // Mock navigator.clipboard
 const mockWriteText = vi.fn();
@@ -205,6 +214,75 @@ describe('Code (Integration)', () => {
       await vi.waitFor(() => {
         expect(mockWriteText).toHaveBeenCalledWith('line 1\nline 2');
       });
+    });
+
+    it('не копирует, если дочерний onKeyDown вызвал preventDefault (asChild)', () => {
+      const childOnKeyDown = vi.fn((event: ReactKeyboardEvent) => event.preventDefault());
+      render(
+        <Code variant="inline" copyable asChild>
+          <span onKeyDown={childOnKeyDown}>npm install test</span>
+        </Code>
+      );
+
+      fireEvent.keyDown(screen.getByTestId('code-inline'), { key: 'Enter' });
+
+      expect(childOnKeyDown).toHaveBeenCalledTimes(1);
+      expect(mockWriteText).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Извлечение текста для копирования', () => {
+    const extractMock = vi.mocked(extractTextFromNode);
+
+    it('извлекает текст для copyable inline (контрольный случай)', () => {
+      render(
+        <Code variant="inline" copyable>
+          const x = 10;
+        </Code>
+      );
+
+      expect(extractMock).toHaveBeenCalled();
+    });
+
+    it('не извлекает текст для skeleton (inline и block)', () => {
+      render(
+        <Code variant="inline" skeleton>
+          const x = 10;
+        </Code>
+      );
+      render(
+        <Code variant="block" skeleton>
+          const x = 10;
+        </Code>
+      );
+
+      expect(extractMock).not.toHaveBeenCalled();
+    });
+
+    it('не извлекает текст для copyable=false (inline и block)', () => {
+      render(<Code variant="inline">const x = 10;</Code>);
+      render(
+        <Code variant="block" copyable={false}>
+          const x = 10;
+        </Code>
+      );
+
+      expect(extractMock).not.toHaveBeenCalled();
+    });
+
+    it('не извлекает текст для disabled (inline и block)', () => {
+      render(
+        <Code variant="inline" copyable disabled>
+          const x = 10;
+        </Code>
+      );
+      render(
+        <Code variant="block" copyable disabled>
+          const x = 10;
+        </Code>
+      );
+
+      expect(extractMock).not.toHaveBeenCalled();
     });
   });
 });

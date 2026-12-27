@@ -11,8 +11,7 @@
 // ============================================
 
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test';
-import { ToastProvider } from '@/shared/lib/contexts/ToastContext';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Code } from './Code';
 import i18n from '@/shared/lib/i18n/config/i18n';
 
@@ -114,14 +113,6 @@ const meta = {
       control: 'text',
     },
   },
-  // Все истории обёрнуты в ToastProvider — useToast() обязателен для copyable-режима
-  decorators: [
-    (Story) => (
-      <ToastProvider>
-        <Story />
-      </ToastProvider>
-    ),
-  ],
 } satisfies Meta<typeof Code>;
 
 export default meta;
@@ -313,6 +304,7 @@ export const BlockCopy: Story = {
     showLineNumbers: true,
   },
   play: async ({ canvasElement }) => {
+    const previousLanguage = i18n.language;
     await i18n.changeLanguage('en');
     const canvas = within(canvasElement);
     const restoreClipboard = mockClipboardSuccess();
@@ -343,6 +335,7 @@ export const BlockCopy: Story = {
       expect(copyButton).toHaveAttribute('aria-label', 'Copy code');
     } finally {
       restoreClipboard();
+      await i18n.changeLanguage(previousLanguage);
     }
   },
 };
@@ -361,6 +354,7 @@ export const BlockCopyError: Story = {
     copyable: true,
   },
   play: async ({ canvasElement }) => {
+    const previousLanguage = i18n.language;
     await i18n.changeLanguage('en');
     const canvas = within(canvasElement);
     const restoreClipboard = mockClipboardError();
@@ -380,6 +374,7 @@ export const BlockCopyError: Story = {
       expect(canvas.queryByText('Copied!')).not.toBeInTheDocument();
     } finally {
       restoreClipboard();
+      await i18n.changeLanguage(previousLanguage);
     }
   },
 };
@@ -399,6 +394,7 @@ export const BlockSkillsCode: Story = {
     copyable: true,
   },
   play: async ({ canvasElement }) => {
+    const previousLanguage = i18n.language;
     await i18n.changeLanguage('en');
     const canvas = within(canvasElement);
     const restoreClipboard = mockClipboardSuccess();
@@ -425,6 +421,7 @@ export const BlockSkillsCode: Story = {
       });
     } finally {
       restoreClipboard();
+      await i18n.changeLanguage(previousLanguage);
     }
   },
 };
@@ -465,14 +462,15 @@ export const BlockSkeleton: Story = {
     showLineNumbers: true,
     skeleton: true,
   },
-  play: async () => {
-    const block = screen.getByTestId('code-block');
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const block = canvas.getByTestId('code-block');
     expect(block).toBeInTheDocument();
     expect(block).toHaveAttribute('data-skeleton', 'true');
     expect(block).toHaveAttribute('aria-busy', 'true');
     // Header skeleton placeholders instead of real text
-    expect(screen.queryByText('developer.ts')).not.toBeInTheDocument();
-    expect(screen.queryByText('TypeScript')).not.toBeInTheDocument();
+    expect(canvas.queryByText('developer.ts')).not.toBeInTheDocument();
+    expect(canvas.queryByText('TypeScript')).not.toBeInTheDocument();
     // Skeleton elements — header placeholders + content skeleton carry data-skeleton
     const innerSkeletons = block.querySelectorAll('[data-skeleton="true"]');
     expect(innerSkeletons.length).toBeGreaterThanOrEqual(1);
