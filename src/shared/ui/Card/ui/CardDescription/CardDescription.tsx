@@ -5,20 +5,18 @@ import styles from './CardDescription.module.scss';
 
 export const CardDescription: React.FC<CardDescriptionProps> = ({
   children,
-  className = '',
+  className,
   ...props
-}) => {
-  return (
-    <Paragraph
-      as="p"
-      size="s"
-      theme="muted"
-      className={classNames(styles.cardDescription, className)}
-      {...props}
-    >
-      {children}
-    </Paragraph>
-  );
-};
+}) => (
+  <Paragraph
+    as="p"
+    size="s"
+    theme="muted"
+    className={classNames(styles.cardDescription, className)}
+    {...props}
+  >
+    {children}
+  </Paragraph>
+);
 
 CardDescription.displayName = 'CardDescription';

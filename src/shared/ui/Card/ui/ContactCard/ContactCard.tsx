@@ -26,12 +26,7 @@ import styles from './ContactCard.module.scss';
  * </ContactCard>
  * ```
  */
-const ContactCardComponent: React.FC<ContactCardProps> = ({
-  title,
-  icon,
-  children,
-  className = '',
-}) => {
+const ContactCardComponent: React.FC<ContactCardProps> = ({ title, icon, children, className }) => {
   return (
     <div className={classNames(styles.contactCard, className)}>
       <div className={styles.centeredContent}>
@@ -42,8 +37,6 @@ const ContactCardComponent: React.FC<ContactCardProps> = ({
     </div>
   );
 };
-
-ContactCardComponent.displayName = 'ContactCard';
 
 export const ContactCard = memo(ContactCardComponent);
 ContactCard.displayName = 'ContactCard';

@@ -18,38 +18,30 @@ import styles from './CardImage.module.scss';
 const CardImageComponent: React.FC<CardImageProps> = ({
   src,
   alt = '',
-  className = '',
+  className,
   height,
   width,
-  objectFit = 'cover',
+  objectFit,
   style,
   onLoad,
   onError,
   ...rest
-}) => {
-  const imageClasses = classNames(styles.cardImage, className);
-  const mergedStyle = { borderRadius: 'var(--radius-md)', ...style };
-
-  return (
-    <Image
-      {...rest}
-      className={imageClasses}
-      src={src}
-      alt={alt}
-      height={height}
-      width={width}
-      objectFit={objectFit}
-      variant="default"
-      size="full"
-      placeholder="skeleton"
-      style={mergedStyle}
-      onLoadSuccess={onLoad}
-      onLoadError={onError}
-    />
-  );
-};
-
-CardImageComponent.displayName = 'CardImage';
+}) => (
+  <Image
+    {...rest}
+    className={classNames(styles.cardImage, className)}
+    src={src}
+    alt={alt}
+    height={height}
+    width={width}
+    objectFit={objectFit}
+    size="full"
+    placeholder="skeleton"
+    style={{ borderRadius: 'var(--radius-md)', ...style }}
+    onLoadSuccess={onLoad}
+    onLoadError={onError}
+  />
+);
 
 export const CardImage = memo(CardImageComponent);
 CardImage.displayName = 'CardImage';

@@ -11,7 +11,7 @@ import { useKeyboardAction } from '@/shared/lib/hooks/useKeyboardAction';
 import { memo } from 'react';
 import type { ProjectCardProps } from '../../model/types';
 import { escapeCssUrl } from '../../lib/utils/escapeCssUrl';
-import { isEventFromNestedInteractive } from '../../lib/utils/isEventFromNestedInteractive';
+import { isNestedEvent } from '../../lib/utils/isEventFromNestedInteractive';
 import styles from './ProjectCard.module.scss';
 
 /**
@@ -55,42 +55,41 @@ const ProjectCardComponent: React.FC<ProjectCardProps> = ({
   role,
   metrics,
   year,
-  className = '',
+  className,
   onClick,
 }) => {
   const { t } = useLanguage();
-  const builtUsingDisplay = builtUsingLabel ?? t('builtUsing');
-  const linkDisplay = linkLabel ?? t('link');
-  const isRootInteractive = Boolean(onClick) && !link;
-  const hasSplitInteractive = Boolean(onClick) && Boolean(link);
-  const keyboardAction = useKeyboardAction({ enabled: Boolean(onClick) });
+  const hasOnClick = Boolean(onClick);
+  const hasYear = year !== undefined;
+  const keyboardAction = useKeyboardAction({ enabled: hasOnClick });
 
-  const handleClick = onClick
-    ? (event: React.MouseEvent<HTMLDivElement>) => {
-        if (isEventFromNestedInteractive(event.target, event.currentTarget)) return;
-        onClick();
-      }
-    : undefined;
+  const handleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (!isNestedEvent(event)) onClick?.();
+  };
 
-  const handleKeyDown = onClick
-    ? (event: React.KeyboardEvent<HTMLDivElement>) => {
-        if (isEventFromNestedInteractive(event.target, event.currentTarget)) return;
-        keyboardAction(event);
-      }
-    : undefined;
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!isNestedEvent(event)) keyboardAction(event);
+  };
+
+  const interactionProps = {
+    role: 'button' as const,
+    tabIndex: 0,
+    onClick: handleClick,
+    onKeyDown: handleKeyDown,
+  };
 
   const primaryContent = (
     <>
       {title && <h3 className={styles.title}>{title}</h3>}
-      {(role || year !== undefined) && (
+      {(role || hasYear) && (
         <p className={styles.meta}>
           {role && <span className={styles.role}>{role}</span>}
-          {role && year !== undefined && (
+          {role && hasYear && (
             <span className={styles.metaDivider} aria-hidden="true">
               ·
             </span>
           )}
-          {year !== undefined && <span className={styles.year}>{year}</span>}
+          {hasYear && <span className={styles.year}>{year}</span>}
         </p>
       )}
       {description && (
@@ -98,7 +97,7 @@ const ProjectCardComponent: React.FC<ProjectCardProps> = ({
           {description}
         </Paragraph>
       )}
-      {metrics && metrics.length > 0 && (
+      {metrics?.length ? (
         <div className={styles.metrics}>
           {metrics.map((metric, index) => (
             <span key={`${metric}-${index}`} className={styles.metric}>
@@ -106,11 +105,11 @@ const ProjectCardComponent: React.FC<ProjectCardProps> = ({
             </span>
           ))}
         </div>
-      )}
-      {techIcons && techIcons.length > 0 && (
+      ) : null}
+      {techIcons?.length ? (
         <div className={styles.techSection}>
           <Paragraph as="span" size="xs" theme="muted">
-            {builtUsingDisplay}
+            {builtUsingLabel ?? t('builtUsing')}
           </Paragraph>
           <div className={styles.techIcons}>
             {techIcons.map((tech, index) => (
@@ -127,17 +126,14 @@ const ProjectCardComponent: React.FC<ProjectCardProps> = ({
             ))}
           </div>
         </div>
-      )}
+      ) : null}
     </>
   );
 
   return (
     <div
       className={classNames(styles.projectCard, className)}
-      onClick={isRootInteractive ? handleClick : undefined}
-      role={isRootInteractive ? 'button' : undefined}
-      tabIndex={isRootInteractive ? 0 : undefined}
-      onKeyDown={isRootInteractive ? handleKeyDown : undefined}
+      {...(hasOnClick && !link ? interactionProps : undefined)}
     >
       {backgroundImage && (
         <div
@@ -149,17 +145,11 @@ const ProjectCardComponent: React.FC<ProjectCardProps> = ({
       <div className={styles.gradientOverlay} />
 
       <div className={styles.content}>
-        {hasSplitInteractive ? (
-          <div role="button" tabIndex={0} onClick={handleClick} onKeyDown={handleKeyDown}>
-            {primaryContent}
-          </div>
-        ) : (
-          primaryContent
-        )}
+        {hasOnClick && link ? <div {...interactionProps}>{primaryContent}</div> : primaryContent}
         {link && (
           <div className={styles.linkSection}>
             <Paragraph as="span" size="xs" theme="muted">
-              {linkDisplay}
+              {linkLabel ?? t('link')}
             </Paragraph>
             <Link
               href={link}
@@ -177,8 +167,6 @@ const ProjectCardComponent: React.FC<ProjectCardProps> = ({
     </div>
   );
 };
-
-ProjectCardComponent.displayName = 'ProjectCard';
 
 export const ProjectCard = memo(ProjectCardComponent);
 ProjectCard.displayName = 'ProjectCard';

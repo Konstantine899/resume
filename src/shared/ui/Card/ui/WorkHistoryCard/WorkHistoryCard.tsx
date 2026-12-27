@@ -51,7 +51,7 @@ const WorkHistoryCardComponent: React.FC<WorkHistoryCardProps> = ({
   location,
   achievements,
   techStack,
-  className = '',
+  className,
 }) => {
   return (
     <div className={cn(cardStyles.card, cardStyles.workHistory, className)}>
@@ -108,7 +108,7 @@ const WorkHistoryCardComponent: React.FC<WorkHistoryCardProps> = ({
           </div>
         )}
 
-        {achievements && achievements.length > 0 && (
+        {achievements?.length ? (
           <ul className={styles.achievements}>
             {achievements.map((achievement, index) => (
               <li key={index}>
@@ -118,9 +118,9 @@ const WorkHistoryCardComponent: React.FC<WorkHistoryCardProps> = ({
               </li>
             ))}
           </ul>
-        )}
+        ) : null}
 
-        {techStack && techStack.length > 0 && (
+        {techStack?.length ? (
           <div className={styles.techStack}>
             <Divider className={styles.techDivider} />
             <div className={styles.techBadges}>
@@ -131,13 +131,11 @@ const WorkHistoryCardComponent: React.FC<WorkHistoryCardProps> = ({
               ))}
             </div>
           </div>
-        )}
+        ) : null}
       </CardBody>
     </div>
   );
 };
-
-WorkHistoryCardComponent.displayName = 'WorkHistoryCard';
 
 export const WorkHistoryCard = memo(WorkHistoryCardComponent);
 WorkHistoryCard.displayName = 'WorkHistoryCard';

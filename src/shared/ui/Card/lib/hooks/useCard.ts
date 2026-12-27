@@ -1,13 +1,10 @@
-import { useMemo, useEffect } from 'react';
-import { CARD_CONSTANTS } from '../../model/constants';
+import { useEffect } from 'react';
 import { classNames } from '@/shared/lib/utils/classNames';
 import { validateCardProps } from '../utils/validateCardProps';
 import type { CardOwnProps } from '../../model/types';
 import styles from '../../ui/Card.module.scss';
 
-export interface UseCardConfig extends CardOwnProps {
-  onClick?: React.MouseEventHandler;
-}
+export type UseCardConfig = CardOwnProps;
 
 export interface UseCardReturn {
   cardClasses: string;
@@ -17,39 +14,34 @@ export interface UseCardReturn {
 }
 
 export function useCard({
-  variant = CARD_CONSTANTS.DEFAULT_VARIANT,
-  size = CARD_CONSTANTS.DEFAULT_SIZE,
-  radius = CARD_CONSTANTS.DEFAULT_RADIUS,
-  fullWidth = false,
-  hoverable = true,
-  className = '',
+  variant,
+  size,
+  radius,
+  fullWidth,
+  hoverable,
+  className,
 }: UseCardConfig): UseCardReturn {
-  const safeVariant = variant ?? CARD_CONSTANTS.DEFAULT_VARIANT;
-  const safeSize = size ?? CARD_CONSTANTS.DEFAULT_SIZE;
-  const safeRadius = radius ?? CARD_CONSTANTS.DEFAULT_RADIUS;
+  const safeVariant = variant ?? 'default';
+  const safeSize = size ?? 'default';
+  const safeRadius = radius ?? 'rounded';
 
   useEffect(() => {
     if (process.env.NODE_ENV === 'development') {
-      const warnings = validateCardProps(safeVariant, safeSize, safeRadius);
-      warnings.forEach((w: { message: string }) => {
+      validateCardProps(safeVariant, safeSize, safeRadius).forEach(({ message }) => {
         // eslint-disable-next-line no-console
-        console.warn(w.message);
+        console.warn(message);
       });
     }
   }, [safeVariant, safeSize, safeRadius]);
 
-  const cardClasses = useMemo(
-    () =>
-      classNames(
-        styles.card,
-        styles[safeVariant ?? CARD_CONSTANTS.DEFAULT_VARIANT],
-        styles[safeSize ?? CARD_CONSTANTS.DEFAULT_SIZE],
-        styles[safeRadius ?? CARD_CONSTANTS.DEFAULT_RADIUS],
-        fullWidth && styles.fullWidth,
-        !hoverable && styles.noHover,
-        className
-      ),
-    [safeVariant, safeSize, safeRadius, fullWidth, hoverable, className]
+  const cardClasses = classNames(
+    styles.card,
+    styles[safeVariant],
+    styles[safeSize],
+    styles[safeRadius],
+    fullWidth && styles.fullWidth,
+    hoverable === false && styles.noHover,
+    className
   );
 
   return { cardClasses, safeVariant, safeSize, safeRadius };

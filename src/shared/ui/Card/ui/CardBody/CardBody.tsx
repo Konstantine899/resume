@@ -18,14 +18,10 @@ import styles from './CardBody.module.scss';
  * </Card>
  * ```
  */
-export const CardBody: React.FC<CardBodyProps> = ({ children, className = '', ...props }) => {
-  const bodyClasses = classNames(styles.cardBody, className);
-
-  return (
-    <div className={bodyClasses} {...props}>
-      {children}
-    </div>
-  );
-};
+export const CardBody: React.FC<CardBodyProps> = ({ children, className, ...props }) => (
+  <div className={classNames(styles.cardBody, className)} {...props}>
+    {children}
+  </div>
+);
 
 CardBody.displayName = 'CardBody';

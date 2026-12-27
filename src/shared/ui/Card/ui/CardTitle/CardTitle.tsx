@@ -17,28 +17,24 @@ import type { CardTitleProps } from '../../model/types';
  */
 export const CardTitle: React.FC<CardTitleProps> = ({
   children,
-  className = '',
+  className,
   as = 'h3',
   size,
   theme = 'primary',
   align,
   ...props
-}) => {
-  const level = Number(as.slice(1)) as HeadingLevel;
-
-  return (
-    <Heading
-      as={as}
-      level={level}
-      size={size}
-      theme={theme}
-      align={align}
-      className={className}
-      {...props}
-    >
-      {children}
-    </Heading>
-  );
-};
+}) => (
+  <Heading
+    as={as}
+    level={Number(as.slice(1)) as HeadingLevel}
+    size={size}
+    theme={theme}
+    align={align}
+    className={className}
+    {...props}
+  >
+    {children}
+  </Heading>
+);
 
 CardTitle.displayName = 'CardTitle';

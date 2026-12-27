@@ -4,23 +4,22 @@ import styles from './CardGrid.module.scss';
 
 export const CardGrid: React.FC<CardGridProps> = ({
   children,
-  className = '',
+  className,
   columns = 3,
   gap = 'md',
   ...props
-}) => {
-  const gridClasses = classNames(
-    styles.cardGrid,
-    styles[`cols${columns}`],
-    styles[`gap${gap.charAt(0).toUpperCase() + gap.slice(1)}`],
-    className
-  );
-
-  return (
-    <div className={gridClasses} {...props}>
-      {children}
-    </div>
-  );
-};
+}) => (
+  <div
+    className={classNames(
+      styles.cardGrid,
+      styles[`cols${columns}`],
+      styles[`gap${gap.charAt(0).toUpperCase() + gap.slice(1)}`],
+      className
+    )}
+    {...props}
+  >
+    {children}
+  </div>
+);
 
 CardGrid.displayName = 'CardGrid';

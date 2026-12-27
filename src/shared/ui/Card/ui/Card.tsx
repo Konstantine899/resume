@@ -21,7 +21,7 @@ import { CardDescription } from './CardDescription';
 import { CardActions } from './CardActions';
 import { CardGrid } from './CardGrid';
 import { CardMeta } from './CardMeta';
-import { isEventFromNestedInteractive } from '../lib/utils/isEventFromNestedInteractive';
+import { isNestedEvent } from '../lib/utils/isEventFromNestedInteractive';
 
 /**
  * Card — универсальный компонент-контейнер для контента.
@@ -88,9 +88,8 @@ const CardComponent = (props: CardProps) => {
   const { variant, size, radius, fullWidth, hoverable, className, children, component, ...rest } =
     props;
 
-  const restProps = rest as Record<string, unknown>;
-  const onClick = restProps.onClick as React.MouseEventHandler<HTMLElement> | undefined;
-  const onKeyDown = restProps.onKeyDown as React.KeyboardEventHandler<HTMLElement> | undefined;
+  const onClick = rest.onClick as React.MouseEventHandler<HTMLElement> | undefined;
+  const onKeyDown = rest.onKeyDown as React.KeyboardEventHandler<HTMLElement> | undefined;
   const { cardClasses, safeVariant, safeSize, safeRadius } = useCard({
     variant,
     size,
@@ -98,7 +97,6 @@ const CardComponent = (props: CardProps) => {
     fullWidth,
     hoverable,
     className,
-    onClick,
   });
 
   const Tag = component ?? 'div';
@@ -122,11 +120,7 @@ const CardComponent = (props: CardProps) => {
     );
   }
 
-  // For 'skill' and 'about' variants, wrap content in Container for max-width and centering
-  const shouldUseContainer = safeVariant === 'skill' || safeVariant === 'about';
-  const containerSize = safeVariant === 'skill' ? 'xl' : 'lg';
-
-  let elementProps: Record<string, unknown> = {
+  const elementProps: Record<string, unknown> = {
     className: cardClasses,
     role: isNativeDiv ? 'group' : undefined,
     'data-state': hoverable !== false ? 'hoverable' : 'static',
@@ -137,39 +131,30 @@ const CardComponent = (props: CardProps) => {
   };
 
   if (isClickableDiv) {
-    const userRole = restProps.role as string | undefined;
-    const userTabIndex = restProps.tabIndex as number | undefined;
     const handleClick = (event: React.MouseEvent<HTMLElement>) => {
-      if (isEventFromNestedInteractive(event.target, event.currentTarget)) return;
-      onClick?.(event);
+      if (!isNestedEvent(event)) onClick?.(event);
     };
     const handleKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
-      if (isEventFromNestedInteractive(event.target, event.currentTarget)) return;
+      if (isNestedEvent(event)) return;
       onKeyDown?.(event);
-      if (event.defaultPrevented) return;
-      keyboardAction(event);
+      if (!event.defaultPrevented) keyboardAction(event);
     };
 
-    elementProps = {
-      ...elementProps,
-      role: userRole ?? 'button',
-      tabIndex: userTabIndex ?? 0,
-      onClick: handleClick,
-      onKeyDown: handleKeyDown,
-    };
+    elementProps.role = rest.role ?? 'button';
+    elementProps.tabIndex = rest.tabIndex ?? 0;
+    elementProps.onClick = handleClick;
+    elementProps.onKeyDown = handleKeyDown;
   }
 
   const cardElement = createElement(Tag, elementProps, children);
 
   // Wrap in Container for skill/about variants
-  if (shouldUseContainer) {
-    return <Container size={containerSize}>{cardElement}</Container>;
+  if (safeVariant === 'skill' || safeVariant === 'about') {
+    return <Container size={safeVariant === 'skill' ? 'xl' : 'lg'}>{cardElement}</Container>;
   }
 
   return cardElement;
 };
-
-CardComponent.displayName = 'Card';
 
 const Card = Object.assign(memo(CardComponent), {
   Header: CardHeader,
