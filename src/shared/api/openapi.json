@@ -247,7 +247,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "204": {
             "description": ""
           }
         },
@@ -290,7 +290,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "204": {
             "description": ""
           }
         },
@@ -371,7 +371,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "204": {
             "description": ""
           }
         },
@@ -414,7 +414,7 @@
           }
         ],
         "responses": {
-          "200": {
+          "204": {
             "description": ""
           }
         },
@@ -423,14 +423,32 @@
     },
     "/content/import": {
       "post": {
+        "description": "Body is `{ dump, dryRun? }` (strict top-level); `dryRun` defaults to true and previews the report without writing. Dump validation errors are returned in the 200 report (`validationErrors`), not as 400.",
         "operationId": "ContentImportController_importContent",
         "parameters": [],
         "responses": {
           "200": {
-            "description": ""
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentImportReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body (RFC 7807)"
+          },
+          "401": {
+            "description": "Not authenticated"
+          },
+          "403": {
+            "description": "Not an admin"
           }
         },
-        "tags": ["ContentImport"]
+        "summary": "Import a content dump (admin only)",
+        "tags": ["content"]
       }
     },
     "/site/settings": {
@@ -910,6 +928,156 @@
           }
         },
         "required": ["id", "email", "role", "theme", "language"]
+      },
+      "ImportCountBreakdownDto": {
+        "type": "object",
+        "properties": {
+          "about": {
+            "type": "number"
+          },
+          "contact": {
+            "type": "number"
+          },
+          "projects": {
+            "type": "number"
+          },
+          "skillCategories": {
+            "type": "number"
+          },
+          "jobs": {
+            "type": "number"
+          },
+          "technologies": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "about",
+          "contact",
+          "projects",
+          "skillCategories",
+          "jobs",
+          "technologies",
+          "total"
+        ]
+      },
+      "ImportIdListsDto": {
+        "type": "object",
+        "properties": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "skillCategories": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "jobs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "technologies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["projects", "skillCategories", "jobs", "technologies"]
+      },
+      "ImportIssueDto": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "example": "projects[0].title"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["path", "message"]
+      },
+      "ContentImportReportDto": {
+        "type": "object",
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "willWrite": {
+            "type": "boolean"
+          },
+          "applied": {
+            "type": "boolean"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ImportCountBreakdownDto"
+          },
+          "newCounts": {
+            "$ref": "#/components/schemas/ImportCountBreakdownDto"
+          },
+          "updatedCounts": {
+            "$ref": "#/components/schemas/ImportCountBreakdownDto"
+          },
+          "createdIds": {
+            "$ref": "#/components/schemas/ImportIdListsDto"
+          },
+          "updatedIds": {
+            "$ref": "#/components/schemas/ImportIdListsDto"
+          },
+          "new": {
+            "type": "number"
+          },
+          "updated": {
+            "type": "number"
+          },
+          "errorCount": {
+            "type": "number"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportIssueDto"
+            }
+          },
+          "validationErrors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportIssueDto"
+            }
+          },
+          "diff": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "dryRun",
+          "willWrite",
+          "applied",
+          "counts",
+          "newCounts",
+          "updatedCounts",
+          "createdIds",
+          "updatedIds",
+          "new",
+          "updated",
+          "errorCount",
+          "errors",
+          "validationErrors",
+          "diff"
+        ]
       },
       "PublicLocalizedTextDto": {
         "type": "object",
