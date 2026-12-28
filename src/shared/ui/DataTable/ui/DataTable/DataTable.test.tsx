@@ -168,6 +168,46 @@ describe('DataTable', () => {
     }
   });
 
+  it('normalizes runtime non-number page values to page 1 with sane pagination', () => {
+    const invalidPages = [undefined, 'abc', {}, null] as unknown as number[];
+    for (const page of invalidPages) {
+      const onPageChange = vi.fn();
+      const { unmount } = renderTable({ page, onPageChange });
+
+      expect(screen.getByText('Row 1')).toBeInTheDocument();
+      expect(screen.getByText('Row 5')).toBeInTheDocument();
+      expect(screen.queryByText('Row 6')).not.toBeInTheDocument();
+      expect(screen.getByRole('navigation')).toBeInTheDocument();
+      expect(document.querySelector('[aria-current="page"]')?.textContent).toBe('1');
+
+      const nav = screen.getByRole('navigation');
+      fireEvent.click(within(nav).getByText('2'));
+      expect(onPageChange).toHaveBeenCalledWith(2);
+      unmount();
+    }
+  });
+
+  it('truncates a fractional page and clamps ±Infinity to the last/first page', () => {
+    const fractional = renderTable({ page: 2.9 });
+    expect(screen.getByText('Row 6')).toBeInTheDocument();
+    expect(screen.getByText('Row 7')).toBeInTheDocument();
+    expect(screen.queryByText('Row 1')).not.toBeInTheDocument();
+    expect(document.querySelector('[aria-current="page"]')?.textContent).toBe('2');
+    fractional.unmount();
+
+    const positiveInfinity = renderTable({ page: Number.POSITIVE_INFINITY });
+    expect(screen.getByText('Row 6')).toBeInTheDocument();
+    expect(screen.getByText('Row 7')).toBeInTheDocument();
+    expect(screen.queryByText('Row 1')).not.toBeInTheDocument();
+    expect(document.querySelector('[aria-current="page"]')?.textContent).toBe('2');
+    positiveInfinity.unmount();
+
+    renderTable({ page: Number.NEGATIVE_INFINITY });
+    expect(screen.getByText('Row 1')).toBeInTheDocument();
+    expect(screen.queryByText('Row 6')).not.toBeInTheDocument();
+    expect(document.querySelector('[aria-current="page"]')?.textContent).toBe('1');
+  });
+
   it('normalizes negative, fractional and NaN pageSize values to >= 1 row per page', () => {
     const { unmount } = renderTable({ pageSize: -5 });
     expect(screen.getByText('Row 1')).toBeInTheDocument();
@@ -200,6 +240,57 @@ describe('DataTable', () => {
 
   it('renders no size group and no phantom wrapper for an empty pageSizeOptions array', () => {
     const { container } = renderTable({ pageSizeOptions: [], onPageSizeChange: vi.fn() });
+
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
+    const table = screen.getByRole('table');
+    expect(table.parentElement?.previousElementSibling).toBeNull();
+    expect(container.firstElementChild).toBe(table.parentElement);
+    expect(screen.getByRole('navigation')).toBeInTheDocument();
+  });
+
+  it('sanitizes pageSizeOptions: drops invalid values and dedupes preserving order', () => {
+    const options = [10, 10, 0, -5, 2.9, Number.NaN, Number.POSITIVE_INFINITY];
+    const onPageSizeChange = vi.fn();
+    const view = renderTable({ pageSizeOptions: options, onPageSizeChange });
+
+    const group = screen.getByRole('group', { name: 'perPageLabel' });
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .map((button) => button.textContent)
+    ).toEqual(['10', '2']);
+    expect(within(group).queryByRole('button', { name: '0' })).not.toBeInTheDocument();
+
+    const two = within(group).getByRole('button', { name: '2' });
+    expect(two).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(two);
+    expect(onPageSizeChange).toHaveBeenCalledWith(2);
+    expect(onPageSizeChange).toHaveBeenCalledTimes(1);
+
+    view.rerender(
+      <DataTable
+        {...BASE}
+        pageSize={2}
+        pageSizeOptions={options}
+        onPageSizeChange={onPageSizeChange}
+      />
+    );
+    const updatedGroup = screen.getByRole('group', { name: 'perPageLabel' });
+    expect(within(updatedGroup).getByRole('button', { name: '2' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    expect(within(updatedGroup).getByRole('button', { name: '10' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+  });
+
+  it('renders no size group or phantom wrapper when all pageSizeOptions are invalid', () => {
+    const { container } = renderTable({
+      pageSizeOptions: [0, Number.NaN],
+      onPageSizeChange: vi.fn(),
+    });
 
     expect(screen.queryByRole('group')).not.toBeInTheDocument();
     const table = screen.getByRole('table');
@@ -437,6 +528,82 @@ describe('DataTable', () => {
 
       renderItems({ rows: tied, sort: { key: 'score', direction: 'desc' } });
       expect(visibleNames()).toEqual(['First', 'Third', 'Fourth', 'Second']);
+    });
+
+    it('orders ±Infinity and keeps -0/0 ties stable in both directions', () => {
+      type Edge = { id: string; label: string; score: number };
+      const edges: Edge[] = [
+        { id: 'e1', label: 'posInfA', score: Number.POSITIVE_INFINITY },
+        { id: 'e2', label: 'negZero', score: -0 },
+        { id: 'e3', label: 'two', score: 2 },
+        { id: 'e4', label: 'zero', score: 0 },
+        { id: 'e5', label: 'negInf', score: Number.NEGATIVE_INFINITY },
+        { id: 'e6', label: 'posInfB', score: Number.POSITIVE_INFINITY },
+      ];
+      const columns: DataTableColumn<Edge>[] = [
+        { key: 'label', header: 'Label' },
+        { key: 'score', header: 'Score', sortable: true, sortValue: (row) => row.score },
+      ];
+      const renderEdges = (sort: SortState) =>
+        render(
+          <DataTable<Edge>
+            columns={columns}
+            rows={edges}
+            getKey={(row) => row.id}
+            caption="Edges"
+            page={1}
+            pageSize={10}
+            onPageChange={vi.fn()}
+            sort={sort}
+          />
+        );
+
+      const asc = renderEdges({ key: 'score', direction: 'asc' });
+      expect(visibleNames()).toEqual(['negInf', 'negZero', 'zero', 'two', 'posInfA', 'posInfB']);
+      asc.unmount();
+
+      renderEdges({ key: 'score', direction: 'desc' });
+      expect(visibleNames()).toEqual(['posInfA', 'posInfB', 'two', 'negZero', 'zero', 'negInf']);
+    });
+
+    it('normalizes unexpected runtime sortValue values to strings for a total order', () => {
+      type RuntimeRow = { id: string; label: string; value: unknown };
+      const runtimeRows: RuntimeRow[] = [
+        { id: 'u1', label: 'null', value: null },
+        { id: 'u2', label: 'five', value: 5 },
+        { id: 'u3', label: 'true', value: true },
+        { id: 'u4', label: 'undefined', value: undefined },
+        { id: 'u5', label: 'one', value: 1 },
+      ];
+      const runtimeColumns: DataTableColumn<RuntimeRow>[] = [
+        { key: 'label', header: 'Label' },
+        {
+          key: 'value',
+          header: 'Value',
+          sortable: true,
+          sortValue: (row) => row.value as string | number,
+        },
+      ];
+      const renderRuntime = (sort: SortState) =>
+        render(
+          <DataTable<RuntimeRow>
+            columns={runtimeColumns}
+            rows={runtimeRows}
+            getKey={(row) => row.id}
+            caption="Runtime"
+            page={1}
+            pageSize={10}
+            onPageChange={vi.fn()}
+            sort={sort}
+          />
+        );
+
+      const asc = renderRuntime({ key: 'value', direction: 'asc' });
+      expect(visibleNames()).toEqual(['one', 'five', 'null', 'true', 'undefined']);
+      asc.unmount();
+
+      renderRuntime({ key: 'value', direction: 'desc' });
+      expect(visibleNames()).toEqual(['undefined', 'true', 'null', 'five', 'one']);
     });
 
     it('ranks NaN sortValue after numbers and before strings, reversing in desc', () => {

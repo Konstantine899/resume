@@ -17,20 +17,27 @@ function nextSort(current: SortState | null | undefined, key: string): SortState
   return null;
 }
 
+/** Runtime normalization keeps the comparator total even for unexpected values. */
+const normalizeSortValue = (value: unknown): string | number =>
+  typeof value === 'number' || typeof value === 'string' ? value : String(value);
+
 /**
- * Comparator for one column (plan A3): `sortValue` when present (numbers and
- * dates compare as their value), otherwise `String(row[key])` + `localeCompare`.
+ * Comparator for one column (plan A3): `sortValue` when present (numbers
+ * compare numerically; non-number values are stringified — pass dates as
+ * timestamps), otherwise `String(row[key])` + `localeCompare`.
  *
  * `sortValue` may return `string | number` per row: to keep the comparator
  * transitive (a valid total order, required by Array#sort), equal values
  * compare as `0`, both numbers compare numerically with `NaN` ranking after
  * finite/±Infinity numbers, both strings compare via `localeCompare`, and a
- * mixed pair orders numbers (including `NaN`) before strings.
+ * mixed pair orders numbers (including `NaN`) before strings. Unexpected
+ * runtime values (anything not `typeof number`/`string`, e.g. `null`,
+ * `undefined`, booleans) are normalized with `String(value)` first.
  */
 function compareRows<T>(column: DataTableColumn<T>, a: T, b: T): number {
   if (column.sortValue) {
-    const left = column.sortValue(a);
-    const right = column.sortValue(b);
+    const left = normalizeSortValue(column.sortValue(a));
+    const right = normalizeSortValue(column.sortValue(b));
     if (left === right) return 0;
     if (typeof left === 'number' && typeof right === 'number') {
       if (Number.isNaN(left)) return Number.isNaN(right) ? 0 : 1;
@@ -87,9 +94,10 @@ function decorateColumns<T>(
  *
  * @remarks
  * - Controlled composition (plan A2): the container owns `page`/`pageSize`
- *   AND `sort`; clamp (`safePage` normalizes non-finite/fractional `page`
- *   to a 1-based integer), windowing and sorting are render-time
- *   derivations — no `setState`-in-effect, ready for page⇄URL / sort⇄URL.
+ *   AND `sort`; clamp (`safePage` normalizes `NaN`→1, truncates fractions
+ *   and clamps `±Infinity`/out-of-range values to the 1..`totalPages` range),
+ *   windowing and sorting are render-time derivations — no `setState`-in-effect,
+ *   ready for page⇄URL / sort⇄URL.
  * - Sorting (WU-5, verdict 2026-10-10): single controlled axis, client-side
  *   (A3). Sort is applied BEFORE the pagination window. The kit never
  *   reorders on its own — a click only emits `onSortChange(next)`.
@@ -99,8 +107,9 @@ function decorateColumns<T>(
  *   An empty list renders the `emptyState` pass-through with no controls.
  * - Layout mirrors the approved MyWork arrangement: size group above the
  *   table, right-aligned; navigation below, centered (plan rev.5 OPEN-6).
- * - The size group renders only when BOTH `pageSizeOptions` (non-empty)
- *   and `onPageSizeChange` are provided (an empty list renders no wrapper).
+ * - The size group renders only when BOTH sanitized `pageSizeOptions`
+ *   (non-empty) and `onPageSizeChange` are provided (an empty/fully invalid
+ *   list renders no wrapper).
  *
  * Note: `check:axe:stories` currently reports the advisory `region`
  * (best-practice) rule against div-root kit components repo-wide
@@ -144,8 +153,18 @@ export function DataTable<T>({
 }: DataTableProps<T>) {
   const effectivePageSize = Math.max(1, Math.trunc(pageSize) || 1);
   const totalPages = Math.max(1, Math.ceil(rows.length / effectivePageSize));
-  const normalizedPage = Number.isFinite(page) ? Math.trunc(page) : 1;
+  const normalizedPage = typeof page === 'number' && !Number.isNaN(page) ? Math.trunc(page) : 1;
   const safePage = Math.min(Math.max(normalizedPage, 1), totalPages);
+
+  const sanitizedPageSizeOptions = pageSizeOptions
+    ? [
+        ...new Set(
+          pageSizeOptions
+            .map((size) => Math.trunc(size))
+            .filter((size) => Number.isFinite(size) && size > 0)
+        ),
+      ]
+    : [];
 
   // Sorting happens BEFORE windowing: page 2 must show rows 6–7 of the
   // sorted order, not of the source array.
@@ -163,17 +182,14 @@ export function DataTable<T>({
 
   const showControls = rows.length > 0;
   const showSizeGroup =
-    showControls &&
-    pageSizeOptions !== undefined &&
-    pageSizeOptions.length > 0 &&
-    onPageSizeChange !== undefined;
+    showControls && sanitizedPageSizeOptions.length > 0 && onPageSizeChange !== undefined;
 
   return (
     <>
       {showSizeGroup && (
         <div className={styles.sizeRow}>
           <PageSizeGroup
-            sizes={pageSizeOptions}
+            sizes={sanitizedPageSizeOptions}
             value={effectivePageSize}
             onChange={onPageSizeChange}
           />
