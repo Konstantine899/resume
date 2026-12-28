@@ -96,21 +96,21 @@ describe('Combobox', () => {
     expect(listbox).toHaveAttribute('aria-multiselectable', 'true');
 
     const options = within(listbox).getAllByRole('option');
-    expect(options[0]).toHaveAttribute('id', `${listbox.id}-option-0`);
+    expect(options[0]).toHaveAttribute('id', `${listbox.id}-o-0`);
     expect(options[0]).toHaveAttribute('aria-selected', 'false');
-    expect(options[0]).toHaveAttribute('aria-labelledby', `${listbox.id}-option-0-label`);
-    expect(options[0]).toHaveAttribute('aria-describedby', `${listbox.id}-option-0-description`);
+    expect(options[0]).toHaveAttribute('aria-labelledby', `${listbox.id}-o-0-l`);
+    expect(options[0]).toHaveAttribute('aria-describedby', `${listbox.id}-o-0-d`);
     expect(options[0]).toHaveAccessibleName('React');
     expect(options[0]).toHaveAccessibleDescription('UI library');
-    expect(options[1]).toHaveAttribute('id', `${listbox.id}-option-1`);
+    expect(options[1]).toHaveAttribute('id', `${listbox.id}-o-1`);
     expect(options[1]).not.toHaveAttribute('aria-describedby');
 
     fireEvent.keyDown(input, { key: 'ArrowDown' });
-    expect(input).toHaveAttribute('aria-activedescendant', `${listbox.id}-option-0`);
+    expect(input).toHaveAttribute('aria-activedescendant', `${listbox.id}-o-0`);
     expect(options[0]).toHaveClass(resolveCssModuleKey(styles, 'active'));
     expect(options[1]).not.toHaveClass(resolveCssModuleKey(styles, 'active'));
     fireEvent.keyDown(input, { key: 'ArrowDown' });
-    expect(input).toHaveAttribute('aria-activedescendant', `${listbox.id}-option-1`);
+    expect(input).toHaveAttribute('aria-activedescendant', `${listbox.id}-o-1`);
     expect(options[0]).not.toHaveClass(resolveCssModuleKey(styles, 'active'));
     expect(options[1]).toHaveClass(resolveCssModuleKey(styles, 'active'));
   });
@@ -134,8 +134,8 @@ describe('Combobox', () => {
     expect(firstListboxId).not.toBe(secondListboxId);
     expect(document.getElementById(firstListboxId as string)).toBeInTheDocument();
     expect(document.getElementById(secondListboxId as string)).toBeInTheDocument();
-    expect(document.getElementById(`${firstListboxId}-option-0`)).toBeInTheDocument();
-    expect(document.getElementById(`${secondListboxId}-option-0`)).toBeInTheDocument();
+    expect(document.getElementById(`${firstListboxId}-o-0`)).toBeInTheDocument();
+    expect(document.getElementById(`${secondListboxId}-o-0`)).toBeInTheDocument();
   });
 
   it('clears the active descendant when options shrink while open', () => {
@@ -146,7 +146,7 @@ describe('Combobox', () => {
     fireEvent.click(input);
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     fireEvent.keyDown(input, { key: 'ArrowDown' });
-    expect(input).toHaveAttribute('aria-activedescendant', expect.stringMatching(/-option-1$/));
+    expect(input).toHaveAttribute('aria-activedescendant', expect.stringMatching(/-o-1$/));
 
     rerender(
       <Combobox
@@ -168,7 +168,7 @@ describe('Combobox', () => {
     fireEvent.click(input);
     fireEvent.keyDown(input, { key: 'ArrowDown' });
     fireEvent.keyDown(input, { key: 'ArrowDown' });
-    expect(input).toHaveAttribute('aria-activedescendant', expect.stringMatching(/-option-1$/));
+    expect(input).toHaveAttribute('aria-activedescendant', expect.stringMatching(/-o-1$/));
 
     rerender(
       <Combobox
@@ -246,7 +246,7 @@ describe('Combobox', () => {
     expect(screen.getByRole('listbox')).toBeInTheDocument();
 
     fireEvent.keyDown(input, { key: 'ArrowDown' });
-    expect(input).toHaveAttribute('aria-activedescendant', expect.stringMatching(/-option-0$/));
+    expect(input).toHaveAttribute('aria-activedescendant', expect.stringMatching(/-o-0$/));
     parentKeyDown.mockClear();
 
     expect(fireEvent.keyDown(input, { key: 'Escape' })).toBe(false);
@@ -312,6 +312,22 @@ describe('Combobox', () => {
     rerender(<Combobox values={[]} options={OPTIONS} onChange={onChange} label="Tech" disabled />);
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Tech' })).toBeDisabled();
+  });
+
+  it('drops aria-controls and aria-activedescendant while disabled with an active option', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <Combobox values={[]} options={OPTIONS} onChange={onChange} label="Tech" />
+    );
+    const input = screen.getByRole('combobox', { name: 'Tech' });
+    fireEvent.click(input);
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(input).toHaveAttribute('aria-activedescendant', expect.stringMatching(/-o-0$/));
+
+    rerender(<Combobox values={[]} options={OPTIONS} onChange={onChange} label="Tech" disabled />);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(input).not.toHaveAttribute('aria-controls');
+    expect(input).not.toHaveAttribute('aria-activedescendant');
   });
 
   it('clears a pending blur timer on disable and does not reopen after re-enable', () => {
