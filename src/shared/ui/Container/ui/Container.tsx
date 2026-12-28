@@ -2,12 +2,60 @@
 // Container Component — polymorphic, uses useContainer hook
 // ============================================
 
-import React, { useMemo } from 'react';
-import { classNames } from '@/shared/lib/utils/classNames';
+import { forwardRef, memo } from 'react';
+import type { ComponentRef, ElementType, ForwardedRef, ReactElement } from 'react';
 import type { ContainerOwnProps, PolymorphicProps } from '../model/types';
-import { CONTAINER_CONSTANTS } from '../model/constants';
 import { useContainer } from '../lib/hooks/useContainer';
-import styles from './Container.module.scss';
+
+/** Public polymorphic signature of Container (generic component + ref). */
+type ContainerComponent = <C extends ElementType = 'div'>(
+  props: PolymorphicProps<C, ContainerOwnProps> & {
+    ref?: ForwardedRef<ComponentRef<C>>;
+  }
+) => ReactElement;
+
+const ContainerForwardRef = forwardRef(function ContainerImpl<C extends ElementType = 'div'>(
+  {
+    component,
+    size,
+    centered,
+    className,
+    fullWidth,
+    padding,
+    style: userStyle,
+    ...restProps
+  }: PolymorphicProps<C, ContainerOwnProps>,
+  ref: ForwardedRef<HTMLElement>
+): ReactElement {
+  const { containerClassName, dataAttrs } = useContainer({
+    size,
+    centered,
+    fullWidth,
+    padding,
+    className,
+  });
+
+  const Tag = (component || 'div') as ElementType;
+
+  return (
+    <Tag ref={ref} className={containerClassName} {...dataAttrs} style={userStyle} {...restProps} />
+  );
+});
+
+/**
+ * React.memo не умеет generic-функции, поэтому оборачиваем через
+ * промежуточный НЕ-generic каст, а generic typing применяется после memo.
+ */
+// React.memo is not generic, so the generic forwardRef component is cast to a
+// concrete non-generic props type here; the public generic signature is restored
+// on the exported `Container` via `ContainerComponent`.
+const ContainerMemo = memo(
+  ContainerForwardRef as unknown as (
+    props: PolymorphicProps<'div', ContainerOwnProps> & { ref?: ForwardedRef<HTMLElement> }
+  ) => ReactElement
+);
+
+ContainerMemo.displayName = 'Container';
 
 /**
  * Container Component — ограничение ширины и центрирование контента
@@ -15,8 +63,12 @@ import styles from './Container.module.scss';
  * @remarks
  * **Important notes:**
  * - Runtime validation runs ONLY in development mode (`process.env.NODE_ENV === 'development'`)
- * - When `fullWidth={true}`, the `size` prop is ignored (max-width: 100%)
- * - Uses CSS custom properties: `--container-max-width` and `--container-padding` (set by useContainer hook)
+ * - Invalid runtime `size`/`padding` values fall back to defaults (`lg` / `md`)
+ * - When `fullWidth={true}`, the `size` prop is ignored (max-width: 100%);
+ *   horizontal padding still follows the `padding` prop
+ * - `centered={false}` removes horizontal auto margins
+ * - Layout uses CSS-module classes backed by `--container-*` tokens from
+ *   `src/app/styles/globals/_theme.scss` (no inline CSS custom properties)
  * - Default element: `<div>`. Use `component` prop for semantic HTML (`<section>`, `<article>`, `<main>`, etc.)
  *
  * @example
@@ -40,7 +92,7 @@ import styles from './Container.module.scss';
  * ```
  *
  * @example
- * // Full width with padding
+ * // Full width with padding (the size prop is ignored)
  * ```tsx
  * <Container fullWidth padding="lg">Full width content</Container>
  * ```
@@ -59,76 +111,4 @@ import styles from './Container.module.scss';
  * </Container>
  * ```
  */
-function ContainerImpl<T extends React.ElementType = 'div'>(
-  {
-    component,
-    size = CONTAINER_CONSTANTS.DEFAULT_SIZE,
-    centered = CONTAINER_CONSTANTS.DEFAULT_CENTERED,
-    className = '',
-    fullWidth = false,
-    padding = CONTAINER_CONSTANTS.DEFAULT_PADDING,
-    style: userStyle,
-    ...restProps
-  }: PolymorphicProps<T, ContainerOwnProps>,
-  ref: React.ForwardedRef<React.ComponentRef<T>>
-) {
-  const {
-    containerClassName: logicalClasses,
-    dataAttrs,
-    style: hookStyle,
-  } = useContainer({
-    size,
-    centered,
-    fullWidth,
-    padding,
-    className,
-  });
-
-  // Map logical class parts to CSS module scoped class names
-  const containerClassName = useMemo(
-    () =>
-      classNames(
-        styles.container,
-        styles[size],
-        styles[`padding-${padding}`],
-        centered && styles.centered,
-        fullWidth && styles.fullWidth,
-        logicalClasses
-      ),
-    [size, centered, fullWidth, padding, logicalClasses]
-  );
-
-  const mergedStyle = { ...hookStyle, ...userStyle } as React.CSSProperties;
-  const Tag = component || ('div' as React.ElementType);
-
-  return (
-    <Tag
-      ref={ref as React.Ref<React.ComponentRef<T>>}
-      className={containerClassName}
-      {...dataAttrs}
-      style={mergedStyle}
-      {...restProps}
-    />
-  ) as React.ReactElement;
-}
-
-ContainerImpl.displayName = 'Container';
-
-type ContainerComponent = <C extends React.ElementType = 'div'>(
-  props: PolymorphicProps<C, ContainerOwnProps> & {
-    ref?: React.ForwardedRef<React.ComponentRef<C>>;
-  }
-) => React.ReactElement;
-
-/**
- * Container — layout component for limiting width and centering content.
- *
- * Defaults to rendering a `<div>` element. Use `component` to render as
- * `<section>`, `<article>`, `<main>`, or any other HTML element / React component.
- */
-const MemoContainer = React.memo(
-  ContainerImpl as React.FC<PolymorphicProps<React.ElementType, ContainerOwnProps>>
-);
-
-export const Container = MemoContainer as ContainerComponent & { displayName: string };
-Container.displayName = 'Container';
+export const Container = ContainerMemo as unknown as ContainerComponent & { displayName: string };
