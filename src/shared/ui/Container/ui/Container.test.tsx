@@ -2,10 +2,12 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { forwardRef } from 'react';
+import type { ComponentPropsWithoutRef } from 'react';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
-import { Container } from './Container';
+import { CONTAINER_CONSTANTS, Container, useContainer, validateContainerProps } from '../index';
 import containerStyles from './Container.module.scss';
-import type { ContainerOwnProps } from '../model/types';
+import type { ContainerOwnProps, ContainerProps } from '../model/types';
 
 /**
  * CSS-module keys are typed `string | undefined`; the repo helper returns `''`
@@ -22,7 +24,35 @@ const cls = (key: string): string => {
 const invalidProps = (props: Record<string, unknown>): ContainerOwnProps =>
   props as unknown as ContainerOwnProps;
 
+type CustomComponentProps = ComponentPropsWithoutRef<'div'> & {
+  customProp?: string;
+};
+
+const CustomRefComponent = forwardRef<HTMLDivElement, CustomComponentProps>(
+  function CustomRefComponent({ customProp, ...rest }, ref) {
+    return <div ref={ref} data-custom={customProp} {...rest} />;
+  }
+);
+
+CustomRefComponent.displayName = 'CustomRefComponent';
+
 describe('Container', () => {
+  // ============================================
+  // Barrel Export Smoke Coverage
+  // ============================================
+
+  describe('Barrel exports', () => {
+    it('должен экспортировать публичные значения из ../index', () => {
+      expect(CONTAINER_CONSTANTS.VALID_SIZES).toContain('lg');
+      expect(CONTAINER_CONSTANTS.VALID_SIZES).toContain('full');
+      expect(CONTAINER_CONSTANTS.VALID_PADDING).toContain('md');
+      expect(typeof useContainer).toBe('function');
+      expect(typeof validateContainerProps).toBe('function');
+      render(<Container data-testid="barrel-container">Barrel content</Container>);
+      expect(screen.getByTestId('barrel-container')).toHaveTextContent('Barrel content');
+    });
+  });
+
   // ============================================
   // Basic Rendering
   // ============================================
@@ -126,7 +156,7 @@ describe('Container', () => {
     it('не должен применять fullWidth по умолчанию', () => {
       render(<Container data-testid="container">Content</Container>);
       const container = screen.getByTestId('container');
-      expect(container).not.toHaveClass(cls('fullWidth'));
+      expect(container).not.toHaveClass(cls('full-width'));
     });
 
     it('должен применять fullWidth={true} и игнорировать класс size', () => {
@@ -136,7 +166,7 @@ describe('Container', () => {
         </Container>
       );
       const container = screen.getByTestId('container');
-      expect(container).toHaveClass(cls('fullWidth'));
+      expect(container).toHaveClass(cls('full-width'));
       expect(container).not.toHaveClass(cls('lg'));
     });
 
@@ -148,7 +178,7 @@ describe('Container', () => {
       );
       const container = screen.getByTestId('container');
       expect(container).toHaveClass(cls('container'));
-      expect(container).toHaveClass(cls('fullWidth'));
+      expect(container).toHaveClass(cls('full-width'));
       expect(container).not.toHaveClass(cls('sm'));
       expect(container).toHaveClass(cls('padding-lg'));
       expect(container).toHaveClass('custom');
@@ -273,16 +303,15 @@ describe('Container', () => {
   // ============================================
 
   describe('Runtime Validation (Development)', () => {
-    const originalEnv = process.env.NODE_ENV;
     let consoleWarnSpy: ReturnType<typeof vi.spyOn>;
 
     beforeEach(() => {
-      process.env.NODE_ENV = 'development';
+      vi.stubEnv('NODE_ENV', 'development');
       consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     });
 
     afterEach(() => {
-      process.env.NODE_ENV = originalEnv;
+      vi.unstubAllEnvs();
       consoleWarnSpy.mockRestore();
     });
 
@@ -343,7 +372,7 @@ describe('Container', () => {
     });
 
     it('не должен предупреждать в production режиме, но fallback сохраняется', () => {
-      process.env.NODE_ENV = 'production';
+      vi.stubEnv('NODE_ENV', 'production');
       render(
         <Container {...invalidProps({ size: 'invalid' })} data-testid="container">
           Content
@@ -375,8 +404,10 @@ describe('Container', () => {
     });
 
     it('должен работать с пустыми детьми', () => {
-      const { container } = render(<Container data-testid="container" />);
+      render(<Container data-testid="container" />);
+      const container = screen.getByTestId('container');
       expect(container).toBeInTheDocument();
+      expect(container).toBeEmptyDOMElement();
     });
 
     it('должен работать с multiple детьми', () => {
@@ -389,6 +420,22 @@ describe('Container', () => {
       expect(screen.getByText('Child 1')).toBeInTheDocument();
       expect(screen.getByText('Child 2')).toBeInTheDocument();
     });
+
+    it('не должен позволять внешним data-size и data-padding переопределять вычисленные значения', () => {
+      type DataAttrOverride = { 'data-size': string; 'data-padding': string };
+      const overrideAttrs: DataAttrOverride = {
+        'data-size': 'xl',
+        'data-padding': 'none',
+      };
+      render(
+        <Container size="sm" padding="lg" data-testid="container" {...overrideAttrs}>
+          Content
+        </Container>
+      );
+      const container = screen.getByTestId('container');
+      expect(container).toHaveAttribute('data-size', 'sm');
+      expect(container).toHaveAttribute('data-padding', 'lg');
+    });
   });
 
   // ============================================
@@ -396,7 +443,7 @@ describe('Container', () => {
   // ============================================
 
   describe('Style Prop and Hook Compatibility', () => {
-    it('does not emit inline CSS custom properties for size or padding', () => {
+    it('не должен добавлять inline CSS custom properties для size и padding', () => {
       render(
         <Container size="xl" padding="lg" data-testid="container">
           Content
@@ -408,7 +455,7 @@ describe('Container', () => {
       expect(container.getAttribute('style')).toBeNull();
     });
 
-    it('preserves the user style prop', () => {
+    it('должен сохранять пользовательский style prop', () => {
       render(
         <Container size="sm" style={{ color: 'red' }} data-testid="container">
           Content
@@ -426,9 +473,48 @@ describe('Container', () => {
 
   describe('React.memo Verification', () => {
     it('должен быть обёрнут в React.memo и иметь displayName "Container"', () => {
+      // Structural check of the documented React.memo export contract.
       const memoType = (Container as unknown as { $$typeof?: symbol }).$$typeof;
       expect(memoType).toBe(Symbol.for('react.memo'));
       expect(Container.displayName).toBe('Container');
+    });
+  });
+
+  // ============================================
+  // Type-Level Public API Guards
+  // ============================================
+
+  describe('Type Safety', () => {
+    it('должен типизировать anchor, default div и кастомный forwardRef-компонент', () => {
+      const anchorProps: ContainerProps<'a'> = {
+        component: 'a',
+        href: '#typed-anchor',
+        children: 'Typed anchor',
+      };
+      const divRef = { current: null as HTMLDivElement | null };
+      const divProps: ContainerProps = {
+        children: 'Typed div',
+        className: 'typed-div',
+        ref: divRef,
+      };
+      const customElement = (
+        <Container
+          component={CustomRefComponent}
+          customProp="typed-custom"
+          data-testid="typed-custom"
+        >
+          Typed custom
+        </Container>
+      );
+
+      render(<Container {...anchorProps} data-testid="typed-anchor" />);
+      render(<Container {...divProps} data-testid="typed-div" />);
+      render(customElement);
+
+      expect(screen.getByTestId('typed-anchor')).toHaveAttribute('href', '#typed-anchor');
+      expect(screen.getByTestId('typed-div')).toHaveClass('typed-div');
+      expect(divRef.current).toBeInstanceOf(HTMLDivElement);
+      expect(screen.getByTestId('typed-custom')).toHaveAttribute('data-custom', 'typed-custom');
     });
   });
 
@@ -516,6 +602,10 @@ describe('Container', () => {
       const container = screen.getByTestId('container');
       expect(container.tagName).toBe('A');
       expect(container).toHaveAttribute('href', '/test');
+      expect(container).toHaveClass(cls('container'));
+      expect(container).toHaveClass(cls('lg'));
+      expect(container).toHaveClass(cls('padding-md'));
+      expect(container).toHaveClass(cls('centered'));
     });
 
     it('должен передавать href и target при component="a"', () => {
@@ -527,6 +617,32 @@ describe('Container', () => {
       const container = screen.getByTestId('container');
       expect(container).toHaveAttribute('href', '/test');
       expect(container).toHaveAttribute('target', '_blank');
+    });
+
+    it('должен рендериться через кастомный forwardRef-компонент с пробросом props, ref, классов и data-атрибутов', () => {
+      const refCallback = vi.fn();
+      render(
+        <Container
+          component={CustomRefComponent}
+          customProp="custom-value"
+          size="xl"
+          padding="sm"
+          ref={refCallback}
+          data-testid="container"
+        >
+          Content
+        </Container>
+      );
+      const container = screen.getByTestId('container');
+      expect(container.tagName).toBe('DIV');
+      expect(container).toHaveAttribute('data-custom', 'custom-value');
+      expect(refCallback).toHaveBeenCalledWith(expect.any(HTMLDivElement));
+      expect(container).toHaveClass(cls('container'));
+      expect(container).toHaveClass(cls('xl'));
+      expect(container).toHaveClass(cls('padding-sm'));
+      expect(container).toHaveClass(cls('centered'));
+      expect(container).toHaveAttribute('data-size', 'xl');
+      expect(container).toHaveAttribute('data-padding', 'sm');
     });
   });
 });

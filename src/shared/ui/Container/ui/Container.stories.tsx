@@ -15,6 +15,15 @@ const cls = (key: string): string => {
   return resolved;
 };
 
+/** Resolve the nearest Container root; throw when absent instead of using a cast. */
+const getContainerRoot = (text: HTMLElement): HTMLElement => {
+  const root = text.closest<HTMLElement>('[data-size]');
+  if (!root) {
+    throw new Error('Container root element with [data-size] was not found');
+  }
+  return root;
+};
+
 const SIZES = ['sm', 'md', 'lg', 'xl', 'full'] as const;
 const PADDINGS = ['none', 'sm', 'md', 'lg', 'xl'] as const;
 
@@ -64,7 +73,7 @@ export const Default: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const text = canvas.getByText('Container content with the default lg width and md padding.');
-    const container = text.closest('[data-size]') as HTMLElement;
+    const container = getContainerRoot(text);
     await expect(container).toBeInTheDocument();
     await expect(container.tagName).toBe('DIV');
     await expect(container).toHaveAttribute('data-size', 'lg');
@@ -130,7 +139,7 @@ export const CenteredFalse: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const text = canvas.getByText('Container content with the default lg width and md padding.');
-    const container = text.closest('[data-size]') as HTMLElement;
+    const container = getContainerRoot(text);
     await expect(container).toHaveClass(cls('container'));
     await expect(container).toHaveAttribute('data-size', 'lg');
     await expect(container).not.toHaveClass(cls('centered'));
@@ -149,10 +158,10 @@ export const FullWidth: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const text = canvas.getByText('Full-width container keeps padding and ignores the size class.');
-    const container = text.closest('[data-size]') as HTMLElement;
+    const container = getContainerRoot(text);
     await expect(container).toHaveAttribute('data-size', 'sm');
     await expect(container).toHaveAttribute('data-padding', 'lg');
-    await expect(container).toHaveClass(cls('fullWidth'));
+    await expect(container).toHaveClass(cls('full-width'));
     await expect(container).not.toHaveClass(cls('sm'));
     await expect(container).toHaveClass(cls('padding-lg'));
     await expect(container).toHaveClass('custom-full-width');
@@ -175,5 +184,28 @@ export const SemanticSection: Story = {
     await expect(section).toHaveClass(cls('container'));
     await expect(section).toHaveClass(cls('lg'));
     await expect(section).toHaveClass(cls('padding-lg'));
+  },
+};
+
+/** Anchor root via component="a"; block-level `.container` keeps width/max-width. */
+export const AnchorRoot: Story = {
+  render: () => (
+    <Container component="a" href="#anchor-root" padding="sm" data-testid="anchor-root">
+      Anchor root container
+    </Container>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const anchor = canvas.getByTestId('anchor-root');
+    await expect(anchor.tagName).toBe('A');
+    await expect(anchor).toHaveAttribute('href', '#anchor-root');
+    await expect(anchor).toHaveAttribute('data-size', 'lg');
+    await expect(anchor).toHaveAttribute('data-padding', 'sm');
+    await expect(anchor).toHaveClass(cls('container'));
+    await expect(anchor).toHaveClass(cls('lg'));
+    await expect(anchor).toHaveClass(cls('padding-sm'));
+    await expect(anchor).toHaveClass(cls('centered'));
+    // `.container` must keep non-div roots block-level so width/max-width apply.
+    await expect(getComputedStyle(anchor).display).toBe('block');
   },
 };

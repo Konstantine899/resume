@@ -1,20 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resolveCssModuleKey } from '@/shared/lib/utils';
 import { useContainer } from './useContainer';
-import containerStyles from '../../ui/Container.module.scss';
-import type { ContainerHookProps } from '../../model/types';
-
-/** Fail loudly on missing CSS-module keys so class assertions can never be vacuous. */
-const cls = (key: string): string => {
-  const resolved = resolveCssModuleKey(containerStyles, key);
-  if (!resolved) {
-    throw new Error(`Missing CSS-module class for key "${key}"`);
-  }
-  return resolved;
-};
-
-const classTokens = (value: string): string[] => value.split(' ').filter(Boolean);
+import type { ContainerHookProps, UseContainerReturn } from '../../model/types';
 
 const createDefaultProps = (overrides: Partial<ContainerHookProps> = {}): ContainerHookProps => ({
   size: 'lg',
@@ -24,6 +11,18 @@ const createDefaultProps = (overrides: Partial<ContainerHookProps> = {}): Contai
   padding: 'md',
   ...overrides,
 });
+
+const expectDefaults = (result: UseContainerReturn): void => {
+  expect(result.resolvedSize).toBe('lg');
+  expect(result.resolvedPadding).toBe('md');
+  expect(result.centered).toBe(true);
+  expect(result.fullWidth).toBe(false);
+  expect(result.className).toBe('');
+  expect(result.dataAttrs).toEqual({
+    'data-size': 'lg',
+    'data-padding': 'md',
+  });
+};
 
 describe('useContainer', () => {
   beforeEach(() => {
@@ -35,110 +34,80 @@ describe('useContainer', () => {
     vi.unstubAllEnvs();
   });
 
-  describe('className computation', () => {
-    it('should return resolved CSS-module classes for the default props', () => {
+  describe('defaults', () => {
+    it('should return resolved defaults for the default props', () => {
       const { result } = renderHook(() => useContainer(createDefaultProps()));
 
-      expect(classTokens(result.current.containerClassName)).toEqual([
-        cls('container'),
-        cls('lg'),
-        cls('padding-md'),
-        cls('centered'),
-      ]);
+      expectDefaults(result.current);
     });
 
-    it.each(['sm', 'md', 'lg', 'xl', 'full'] as const)(
-      'should return resolved size class for size="%s"',
-      (size) => {
-        const { result } = renderHook(() => useContainer(createDefaultProps({ size })));
+    it('should return resolved defaults for an empty props object', () => {
+      const { result } = renderHook(() => useContainer({}));
 
-        expect(classTokens(result.current.containerClassName)).toEqual([
-          cls('container'),
-          cls(size),
-          cls('padding-md'),
-          cls('centered'),
-        ]);
-      }
-    );
+      expectDefaults(result.current);
+    });
 
-    it.each(['none', 'sm', 'md', 'lg', 'xl'] as const)(
-      'should return resolved padding class for padding="%s"',
-      (padding) => {
-        const { result } = renderHook(() => useContainer(createDefaultProps({ padding })));
+    it('should return resolved defaults when called without arguments', () => {
+      const { result } = renderHook(() => useContainer());
 
-        expect(result.current.containerClassName).toContain(cls(`padding-${padding}`));
-      }
-    );
+      expectDefaults(result.current);
+    });
+  });
 
-    it('should include "centered" class when centered=true', () => {
+  describe('logical resolution', () => {
+    it.each(['sm', 'md', 'lg', 'xl', 'full'] as const)('should resolve size="%s"', (size) => {
+      const { result } = renderHook(() => useContainer(createDefaultProps({ size })));
+
+      expect(result.current.resolvedSize).toBe(size);
+      expect(result.current.dataAttrs['data-size']).toBe(size);
+    });
+
+    it.each(['none', 'sm', 'md', 'lg', 'xl'] as const)('should resolve padding="%s"', (padding) => {
+      const { result } = renderHook(() => useContainer(createDefaultProps({ padding })));
+
+      expect(result.current.resolvedPadding).toBe(padding);
+      expect(result.current.dataAttrs['data-padding']).toBe(padding);
+    });
+
+    it('should return centered=true when centered=true', () => {
       const { result } = renderHook(() => useContainer(createDefaultProps({ centered: true })));
 
-      expect(result.current.containerClassName).toContain(cls('centered'));
+      expect(result.current.centered).toBe(true);
     });
 
-    it('should NOT include "centered" class when centered=false', () => {
+    it('should return centered=false when centered=false', () => {
       const { result } = renderHook(() => useContainer(createDefaultProps({ centered: false })));
 
-      expect(result.current.containerClassName).not.toContain(cls('centered'));
-      expect(classTokens(result.current.containerClassName)).toEqual([
-        cls('container'),
-        cls('lg'),
-        cls('padding-md'),
-      ]);
+      expect(result.current.centered).toBe(false);
     });
 
-    it('should include resolved fullWidth class and skip the size class when fullWidth=true', () => {
+    it('should return fullWidth=true and keep the resolved size when fullWidth=true', () => {
       const { result } = renderHook(() =>
         useContainer(createDefaultProps({ size: 'xl', fullWidth: true, padding: 'lg' }))
       );
 
-      const tokens = classTokens(result.current.containerClassName);
-      expect(tokens).toContain(cls('fullWidth'));
-      expect(tokens).not.toContain(cls('xl'));
-      expect(tokens).toContain(cls('padding-lg'));
+      expect(result.current.fullWidth).toBe(true);
+      expect(result.current.resolvedSize).toBe('xl');
+      expect(result.current.resolvedPadding).toBe('lg');
     });
 
-    it('should NOT include fullWidth class when fullWidth=false', () => {
+    it('should return fullWidth=false when fullWidth=false', () => {
       const { result } = renderHook(() => useContainer(createDefaultProps({ fullWidth: false })));
 
-      expect(result.current.containerClassName).not.toContain(cls('fullWidth'));
+      expect(result.current.fullWidth).toBe(false);
     });
 
-    it('should append the raw user className', () => {
+    it('should pass through the raw user className', () => {
       const { result } = renderHook(() =>
         useContainer(createDefaultProps({ className: 'my-custom-class' }))
       );
 
-      expect(classTokens(result.current.containerClassName)).toContain('my-custom-class');
-    });
-
-    it('should keep padding when centered and fullWidth are both true', () => {
-      const { result } = renderHook(() =>
-        useContainer(createDefaultProps({ centered: true, fullWidth: true, size: 'sm' }))
-      );
-
-      const tokens = classTokens(result.current.containerClassName);
-      expect(tokens).toContain(cls('fullWidth'));
-      expect(tokens).toContain(cls('padding-md'));
-      expect(tokens).toContain(cls('centered'));
-      expect(tokens).not.toContain(cls('sm'));
+      expect(result.current.className).toBe('my-custom-class');
     });
   });
 
   describe('data attributes', () => {
-    it('should return data-size attribute', () => {
-      const { result } = renderHook(() => useContainer(createDefaultProps({ size: 'xl' })));
-
-      expect(result.current.dataAttrs['data-size']).toBe('xl');
-    });
-
-    it('should return data-padding attribute', () => {
-      const { result } = renderHook(() => useContainer(createDefaultProps({ padding: 'none' })));
-
-      expect(result.current.dataAttrs['data-padding']).toBe('none');
-    });
-
-    it('should return both data attributes simultaneously', () => {
+    it('should return both typed data attributes simultaneously', () => {
       const { result } = renderHook(() =>
         useContainer(createDefaultProps({ size: 'sm', padding: 'lg' }))
       );
@@ -150,20 +119,8 @@ describe('useContainer', () => {
     });
   });
 
-  describe('style compatibility', () => {
-    it('returns an empty style object and no CSS custom properties', () => {
-      const { result } = renderHook(() =>
-        useContainer(createDefaultProps({ size: 'xl', padding: 'lg' }))
-      );
-
-      expect(result.current.style).toEqual({});
-      expect(result.current.style).not.toHaveProperty('--container-max-width');
-      expect(result.current.style).not.toHaveProperty('--container-padding');
-    });
-  });
-
   describe('invalid runtime values', () => {
-    it('falls back to defaults without leaking undefined classes or attributes', () => {
+    it('falls back to defaults without leaking undefined values', () => {
       vi.spyOn(console, 'warn').mockImplementation(() => {});
       const { result } = renderHook(() =>
         useContainer(
@@ -174,17 +131,12 @@ describe('useContainer', () => {
         )
       );
 
-      expect(result.current.containerClassName).not.toContain('undefined');
+      expect(result.current.resolvedSize).toBe('lg');
+      expect(result.current.resolvedPadding).toBe('md');
       expect(result.current.dataAttrs).toEqual({
         'data-size': 'lg',
         'data-padding': 'md',
       });
-      expect(classTokens(result.current.containerClassName)).toEqual([
-        cls('container'),
-        cls('lg'),
-        cls('padding-md'),
-        cls('centered'),
-      ]);
     });
 
     it('does not warn in production and still falls back to defaults', () => {
@@ -201,6 +153,8 @@ describe('useContainer', () => {
       );
 
       expect(warnSpy).not.toHaveBeenCalled();
+      expect(result.current.resolvedSize).toBe('lg');
+      expect(result.current.resolvedPadding).toBe('md');
       expect(result.current.dataAttrs).toEqual({
         'data-size': 'lg',
         'data-padding': 'md',
