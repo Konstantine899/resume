@@ -53,7 +53,8 @@ const BASE_ARGS: DataTableProps<Person> = {
 
 /**
  * Storybook types a generic component's args as `DataTableProps<unknown>`.
- * The assertion points in the safe direction (same pattern as Table.stories).
+ * The cast is intentional (mirrors Table.stories) and runtime-safe for these
+ * fixtures — it only bridges the generic parameter at the type level.
  */
 function storyArgs<T>(props: DataTableProps<T>): DataTableProps<unknown> {
   return props as DataTableProps<unknown>;
@@ -85,15 +86,21 @@ export const WithSizeGroup: Story = {
     onPageSizeChange: fn(),
   }),
   play: async ({ canvasElement, args }) => {
-    // LanguageDetector reads the browser locale — pin EN before asserting copy.
+    // LanguageDetector reads the browser locale — pin EN before asserting copy,
+    // then restore the previous language so other stories are not affected.
+    const previousLanguage = i18n.language;
     await i18n.changeLanguage('en');
-    const user = userEvent.setup();
-    const canvas = within(canvasElement);
+    try {
+      const user = userEvent.setup();
+      const canvas = within(canvasElement);
 
-    const group = canvas.getByRole('group', { name: 'Items per page' });
-    await user.click(within(group).getByRole('button', { name: '10' }));
+      const group = canvas.getByRole('group', { name: 'Items per page' });
+      await user.click(within(group).getByRole('button', { name: '10' }));
 
-    await expect(args.onPageSizeChange).toHaveBeenCalledWith(10);
+      await expect(args.onPageSizeChange).toHaveBeenCalledWith(10);
+    } finally {
+      await i18n.changeLanguage(previousLanguage);
+    }
   },
 };
 
@@ -155,7 +162,17 @@ export const SortedAsc: Story = {
 
     await expect(nameHeader).toHaveAttribute('aria-sort', 'ascending');
     // localeCompare order: Ada → Alan → Barbara → Donald → Edsger → Grace → Margaret
-    await expect(canvas.getByText('Ada Lovelace')).toBeVisible();
+    const bodyRows = canvas.getAllByRole('row').slice(1);
+    const names = bodyRows.map((row) => within(row).getAllByRole('cell')[0]?.textContent ?? '');
+    await expect(names).toEqual([
+      'Ada Lovelace',
+      'Alan Turing',
+      'Barbara Liskov',
+      'Donald Knuth',
+      'Edsger Dijkstra',
+      'Grace Hopper',
+      'Margaret Hamilton',
+    ]);
   },
 };
 
@@ -169,7 +186,17 @@ export const SortedDesc: Story = {
     const [nameHeader] = canvas.getAllByRole('columnheader');
 
     await expect(nameHeader).toHaveAttribute('aria-sort', 'descending');
-    await expect(canvas.getByText('Margaret Hamilton')).toBeVisible();
+    const bodyRows = canvas.getAllByRole('row').slice(1);
+    const names = bodyRows.map((row) => within(row).getAllByRole('cell')[0]?.textContent ?? '');
+    await expect(names).toEqual([
+      'Margaret Hamilton',
+      'Grace Hopper',
+      'Edsger Dijkstra',
+      'Donald Knuth',
+      'Barbara Liskov',
+      'Alan Turing',
+      'Ada Lovelace',
+    ]);
   },
 };
 

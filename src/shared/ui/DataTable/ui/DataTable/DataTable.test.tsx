@@ -152,6 +152,68 @@ describe('DataTable', () => {
     expect(screen.getByRole('navigation')).toBeInTheDocument();
   });
 
+  it('normalizes zero, negative, NaN and fractional page values to page 1', () => {
+    for (const page of [0, -2, Number.NaN, 1.5]) {
+      const onPageChange = vi.fn();
+      const { unmount } = renderTable({ page, onPageChange });
+
+      expect(screen.getByText('Row 1')).toBeInTheDocument();
+      expect(screen.queryByText('Row 6')).not.toBeInTheDocument();
+      expect(document.querySelector('[aria-current="page"]')?.textContent).toBe('1');
+
+      const nav = screen.getByRole('navigation');
+      fireEvent.click(within(nav).getByText('2'));
+      expect(onPageChange).toHaveBeenCalledWith(2);
+      unmount();
+    }
+  });
+
+  it('normalizes negative, fractional and NaN pageSize values to >= 1 row per page', () => {
+    const { unmount } = renderTable({ pageSize: -5 });
+    expect(screen.getByText('Row 1')).toBeInTheDocument();
+    expect(screen.queryByText('Row 2')).not.toBeInTheDocument();
+    expect(screen.queryByText('Row 7')).not.toBeInTheDocument();
+    unmount();
+
+    const fractional = renderTable({ pageSize: 2.9 });
+    expect(screen.getByText('Row 1')).toBeInTheDocument();
+    expect(screen.getByText('Row 2')).toBeInTheDocument();
+    expect(screen.queryByText('Row 3')).not.toBeInTheDocument();
+    fractional.unmount();
+
+    const nan = renderTable({ pageSize: Number.NaN });
+    expect(screen.getByText('Row 1')).toBeInTheDocument();
+    expect(screen.queryByText('Row 2')).not.toBeInTheDocument();
+    nan.unmount();
+  });
+
+  it('renders a single page with all rows for pageSize Infinity without crashing', () => {
+    renderTable({ pageSize: Number.POSITIVE_INFINITY });
+
+    for (const row of makeRows(7)) {
+      expect(screen.getByText(row.name)).toBeInTheDocument();
+    }
+    const nav = screen.getByRole('navigation');
+    expect(document.querySelector('[aria-current="page"]')?.textContent).toBe('1');
+    expect(within(nav).queryByText('2')).not.toBeInTheDocument();
+  });
+
+  it('renders no size group and no phantom wrapper for an empty pageSizeOptions array', () => {
+    const { container } = renderTable({ pageSizeOptions: [], onPageSizeChange: vi.fn() });
+
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
+    const table = screen.getByRole('table');
+    expect(table.parentElement?.previousElementSibling).toBeNull();
+    expect(container.firstElementChild).toBe(table.parentElement);
+    expect(screen.getByRole('navigation')).toBeInTheDocument();
+  });
+
+  it('forwards className to the Table region', () => {
+    renderTable({ className: 'custom-datatable-class' });
+
+    expect(screen.getByRole('region')).toHaveClass('custom-datatable-class');
+  });
+
   // ---- Sorting (WU-5, plan verdict 2026-10-10: controlled + sortValue) ----
   describe('sorting (WU-5)', () => {
     type Item = { id: string; name: string; score: number };
@@ -299,6 +361,134 @@ describe('DataTable', () => {
       renderItems({ sort: { key: 'name', direction: 'asc' } });
       const [first] = screen.getAllByRole('columnheader');
       expect(first).toHaveAttribute('aria-sort', 'ascending');
+    });
+
+    it('keeps original order and omits aria-sort for an unknown sort key', () => {
+      renderItems({
+        sort: { key: 'missing', direction: 'asc' },
+        onSortChange: vi.fn(),
+      });
+
+      expect(visibleNames()).toEqual(['Charlie', 'alice', 'Bob']);
+      const headers = screen.getAllByRole('columnheader');
+      for (const header of headers) {
+        expect(header).not.toHaveAttribute('aria-sort');
+      }
+      // Sortable headers still render toggle buttons when the handler is present.
+      expect(
+        within(headers[0] as HTMLElement).getByRole('button', { name: 'Name' })
+      ).toBeInTheDocument();
+      expect(
+        within(headers[1] as HTMLElement).getByRole('button', { name: 'Score' })
+      ).toBeInTheDocument();
+      expect(within(headers[2] as HTMLElement).queryByRole('button')).toBeNull();
+    });
+
+    it('orders mixed number|string sortValue transitively: numbers before strings', () => {
+      type Mixed = { id: string; value: number | string };
+      const mixedRows: Mixed[] = [
+        { id: 'm1', value: 9 },
+        { id: 'm2', value: '2' },
+        { id: 'm3', value: 10 },
+      ];
+      const mixedColumns: DataTableColumn<Mixed>[] = [
+        {
+          key: 'value',
+          header: 'Value',
+          sortable: true,
+          sortValue: (row) => row.value,
+          render: (row) => String(row.value),
+        },
+      ];
+      const renderMixed = (sort: SortState) =>
+        render(
+          <DataTable<Mixed>
+            columns={mixedColumns}
+            rows={mixedRows}
+            getKey={(row) => row.id}
+            caption="Mixed"
+            page={1}
+            pageSize={10}
+            onPageChange={vi.fn()}
+            sort={sort}
+          />
+        );
+
+      const asc = renderMixed({ key: 'value', direction: 'asc' });
+      expect(visibleNames()).toEqual(['9', '10', '2']);
+      asc.unmount();
+
+      const desc = renderMixed({ key: 'value', direction: 'desc' });
+      expect(visibleNames()).toEqual(['2', '10', '9']);
+      desc.unmount();
+    });
+
+    it('keeps source order for rows with equal sortValue in both directions', () => {
+      const tied: Item[] = [
+        { id: 't1', name: 'First', score: 5 },
+        { id: 't2', name: 'Second', score: 1 },
+        { id: 't3', name: 'Third', score: 5 },
+        { id: 't4', name: 'Fourth', score: 5 },
+      ];
+
+      const asc = renderItems({ rows: tied, sort: { key: 'score', direction: 'asc' } });
+      expect(visibleNames()).toEqual(['Second', 'First', 'Third', 'Fourth']);
+      asc.unmount();
+
+      renderItems({ rows: tied, sort: { key: 'score', direction: 'desc' } });
+      expect(visibleNames()).toEqual(['First', 'Third', 'Fourth', 'Second']);
+    });
+
+    it('ranks NaN sortValue after numbers and before strings, reversing in desc', () => {
+      type Mixed = { id: string; value: number | string };
+      const mixedRows: Mixed[] = [
+        { id: 'n1', value: Number.NaN },
+        { id: 'n2', value: 5 },
+        { id: 'n3', value: 'beta' },
+        { id: 'n4', value: 1 },
+      ];
+      const mixedColumns: DataTableColumn<Mixed>[] = [
+        {
+          key: 'value',
+          header: 'Value',
+          sortable: true,
+          sortValue: (row) => row.value,
+          render: (row) => String(row.value),
+        },
+      ];
+      const renderMixed = (sort: SortState) =>
+        render(
+          <DataTable<Mixed>
+            columns={mixedColumns}
+            rows={mixedRows}
+            getKey={(row) => row.id}
+            caption="Mixed"
+            page={1}
+            pageSize={10}
+            onPageChange={vi.fn()}
+            sort={sort}
+          />
+        );
+
+      const asc = renderMixed({ key: 'value', direction: 'asc' });
+      expect(visibleNames()).toEqual(['1', '5', 'NaN', 'beta']);
+      asc.unmount();
+
+      const desc = renderMixed({ key: 'value', direction: 'desc' });
+      expect(visibleNames()).toEqual(['beta', 'NaN', '5', '1']);
+      desc.unmount();
+    });
+
+    it('keeps aria-sort on the active column even without onSortChange (no button rendered)', () => {
+      renderItems({ sort: { key: 'score', direction: 'asc' } });
+
+      const headers = screen.getAllByRole('columnheader');
+      expect(headers[1]).toHaveAttribute('aria-sort', 'ascending');
+      expect(headers[0]).not.toHaveAttribute('aria-sort');
+      for (const header of headers) {
+        expect(within(header).queryByRole('button')).toBeNull();
+      }
+      expect(visibleNames()).toEqual(['Charlie', 'Bob', 'alice']);
     });
 
     it('sorting does not touch pagination: no onPageChange/onPageSizeChange from a sort click', () => {
