@@ -3,9 +3,8 @@
 // ============================================
 
 import { forwardRef, memo } from 'react';
-import type { CSSProperties, ComponentRef, ElementType, ForwardedRef, ReactElement } from 'react';
+import type { ComponentRef, ElementType, ForwardedRef, ReactElement } from 'react';
 import type { ContainerOwnProps, PolymorphicProps } from '../model/types';
-import { CONTAINER_CONSTANTS } from '../model/constants';
 import { useContainer } from '../lib/hooks/useContainer';
 
 /** Public polymorphic signature of Container (generic component + ref). */
@@ -18,21 +17,17 @@ type ContainerComponent = <C extends ElementType = 'div'>(
 const ContainerForwardRef = forwardRef(function ContainerImpl<C extends ElementType = 'div'>(
   {
     component,
-    size = CONTAINER_CONSTANTS.DEFAULT_SIZE,
-    centered = CONTAINER_CONSTANTS.DEFAULT_CENTERED,
-    className = '',
-    fullWidth = false,
-    padding = CONTAINER_CONSTANTS.DEFAULT_PADDING,
+    size,
+    centered,
+    className,
+    fullWidth,
+    padding,
     style: userStyle,
     ...restProps
   }: PolymorphicProps<C, ContainerOwnProps>,
   ref: ForwardedRef<HTMLElement>
 ): ReactElement {
-  const {
-    containerClassName,
-    dataAttrs,
-    style: hookStyle,
-  } = useContainer({
+  const { containerClassName, dataAttrs } = useContainer({
     size,
     centered,
     fullWidth,
@@ -40,18 +35,10 @@ const ContainerForwardRef = forwardRef(function ContainerImpl<C extends ElementT
     className,
   });
 
-  // User style wins over the (currently empty) hook style.
-  const mergedStyle = { ...hookStyle, ...userStyle } as CSSProperties;
   const Tag = (component || 'div') as ElementType;
 
   return (
-    <Tag
-      ref={ref}
-      className={containerClassName}
-      {...dataAttrs}
-      style={mergedStyle}
-      {...restProps}
-    />
+    <Tag ref={ref} className={containerClassName} {...dataAttrs} style={userStyle} {...restProps} />
   );
 });
 

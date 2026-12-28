@@ -2,7 +2,6 @@
 // useContainer Hook — FSD compliant (lib/hooks layer)
 // ============================================
 
-import { useMemo } from 'react';
 import { classNames } from '@/shared/lib/utils/classNames';
 import { resolveCssModuleKey } from '@/shared/lib/utils/resolveCssModuleKey';
 import styles from '../../ui/Container.module.scss';
@@ -11,7 +10,11 @@ import {
   isContainerSize,
   validateContainerProps,
 } from '../utils/validateContainerProps';
-import { CONTAINER_CONSTANTS } from '../../model/constants';
+import {
+  CONTAINER_DEFAULT_CENTERED,
+  CONTAINER_DEFAULT_PADDING,
+  CONTAINER_DEFAULT_SIZE,
+} from '../../model/constants';
 import type { ContainerHookProps, UseContainerReturn } from '../../model/types';
 
 /**
@@ -35,34 +38,24 @@ import type { ContainerHookProps, UseContainerReturn } from '../../model/types';
  * @returns Object with containerClassName (string), dataAttrs (Record), and style (CSSProperties)
  */
 export const useContainer = ({
-  size = CONTAINER_CONSTANTS.DEFAULT_SIZE,
-  centered = CONTAINER_CONSTANTS.DEFAULT_CENTERED,
+  size = CONTAINER_DEFAULT_SIZE,
+  centered = CONTAINER_DEFAULT_CENTERED,
   className = '',
   fullWidth = false,
-  padding = CONTAINER_CONSTANTS.DEFAULT_PADDING,
+  padding = CONTAINER_DEFAULT_PADDING,
 }: ContainerHookProps): UseContainerReturn => {
   // Synchronous validation; the single dev-mode guard lives inside the validator.
   validateContainerProps(size, padding);
 
-  const resolvedSize: ContainerHookProps['size'] = isContainerSize(size)
-    ? size
-    : CONTAINER_CONSTANTS.DEFAULT_SIZE;
-  const resolvedPadding: ContainerHookProps['padding'] = isContainerPadding(padding)
-    ? padding
-    : CONTAINER_CONSTANTS.DEFAULT_PADDING;
+  const resolvedSize = isContainerSize(size) ? size : CONTAINER_DEFAULT_SIZE;
+  const resolvedPadding = isContainerPadding(padding) ? padding : CONTAINER_DEFAULT_PADDING;
 
-  const containerClassName = useMemo(
-    () =>
-      classNames(
-        resolveCssModuleKey(styles, 'container'),
-        fullWidth
-          ? resolveCssModuleKey(styles, 'fullWidth')
-          : resolveCssModuleKey(styles, resolvedSize),
-        resolveCssModuleKey(styles, `padding-${resolvedPadding}`),
-        centered && resolveCssModuleKey(styles, 'centered'),
-        className
-      ),
-    [resolvedSize, centered, fullWidth, resolvedPadding, className]
+  const containerClassName = classNames(
+    styles.container,
+    fullWidth ? styles.fullWidth : styles[resolvedSize],
+    resolveCssModuleKey(styles, `padding-${resolvedPadding}`),
+    centered && styles.centered,
+    className
   );
 
   // Data attributes for styling and testing
