@@ -157,6 +157,18 @@
   --space-70: 280px;
   --space-80: 320px;
 
+  // Container layout tokens (src/shared/ui/Container)
+  --container-max-width-sm: 640px;
+  --container-max-width-md: 768px;
+  --container-max-width-lg: 1024px;
+  --container-max-width-xl: 1280px;
+  --container-max-width-full: 100%;
+  --container-padding-none: 0;
+  --container-padding-sm: var(--space-4);
+  --container-padding-md: var(--space-6);
+  --container-padding-lg: var(--space-8);
+  --container-padding-xl: var(--space-12);
+
   // Typography scale (font-size tokens)
   --text-xs: 0.75rem; // 12px
   --text-sm: 0.875rem; // 14px

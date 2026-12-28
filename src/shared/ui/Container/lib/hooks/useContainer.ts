@@ -1,23 +1,35 @@
 // ============================================
-// useContainer Hook — FSD compliant (model layer)
+// useContainer Hook — FSD compliant (lib/hooks layer)
 // ============================================
 
 import { useMemo } from 'react';
-import { validateContainerProps } from '../utils/validateContainerProps';
+import { classNames } from '@/shared/lib/utils/classNames';
+import { resolveCssModuleKey } from '@/shared/lib/utils/resolveCssModuleKey';
+import styles from '../../ui/Container.module.scss';
+import {
+  isContainerPadding,
+  isContainerSize,
+  validateContainerProps,
+} from '../utils/validateContainerProps';
 import { CONTAINER_CONSTANTS } from '../../model/constants';
 import type { ContainerHookProps, UseContainerReturn } from '../../model/types';
 
 /**
- * Shared hook that consolidates Container logic: className computation,
- * data attribute generation, synchronous validation, and CSS custom
- * property style computation.
+ * Shared hook that consolidates Container logic: CSS-module className
+ * computation, data attribute generation and development-only validation.
  *
  * @remarks
  * - Called during render (no useEffect wrapper)
- * - Validation runs synchronously ONLY in development mode (`process.env.NODE_ENV === 'development'`)
- * - Returns logical class parts that the UI component maps to CSS module class names
- * - CSS custom properties (`--container-max-width`, `--container-padding`) are computed here and passed via style object
- * - Zero production overhead: validation is completely skipped when NODE_ENV !== 'development'
+ * - Validation is delegated to `validateContainerProps`, which owns the single
+ *   development guard (`process.env.NODE_ENV === 'development'`)
+ * - Returns CSS-module scoped class names resolved through
+ *   `resolveCssModuleKey` (build uses `localsConvention: 'camelCaseOnly'`)
+ * - Invalid runtime `size`/`padding` values fall back to `DEFAULT_SIZE` /
+ *   `DEFAULT_PADDING`, so no `undefined` classes or attributes reach the DOM
+ * - `fullWidth` skips the size class (max-width comes from `.fullWidth`);
+ *   `padding` still applies
+ * - `style` is returned as `{}` for backward compatibility; layout is driven by
+ *   CSS-module classes and `--container-*` theme tokens
  *
  * @param props - Container configuration matching ContainerOwnProps
  * @returns Object with containerClassName (string), dataAttrs (Record), and style (CSSProperties)
@@ -29,37 +41,38 @@ export const useContainer = ({
   fullWidth = false,
   padding = CONTAINER_CONSTANTS.DEFAULT_PADDING,
 }: ContainerHookProps): UseContainerReturn => {
-  // Synchronous validation (development only, no useEffect needed)
-  if (process.env.NODE_ENV === 'development') {
-    validateContainerProps(size, padding);
-  }
+  // Synchronous validation; the single dev-mode guard lives inside the validator.
+  validateContainerProps(size, padding);
 
-  // Memoize logical class parts (component will map to CSS module classes)
-  const containerClassName = useMemo(() => {
-    // Return space-separated logical class names
-    // Component will map these to CSS module scoped classes
-    const classes = [
-      size,
-      `padding-${padding}`,
-      centered && 'centered',
-      fullWidth && 'fullWidth',
-      className,
-    ].filter(Boolean);
+  const resolvedSize: ContainerHookProps['size'] = isContainerSize(size)
+    ? size
+    : CONTAINER_CONSTANTS.DEFAULT_SIZE;
+  const resolvedPadding: ContainerHookProps['padding'] = isContainerPadding(padding)
+    ? padding
+    : CONTAINER_CONSTANTS.DEFAULT_PADDING;
 
-    return classes.join(' ');
-  }, [size, centered, fullWidth, padding, className]);
+  const containerClassName = useMemo(
+    () =>
+      classNames(
+        resolveCssModuleKey(styles, 'container'),
+        fullWidth
+          ? resolveCssModuleKey(styles, 'fullWidth')
+          : resolveCssModuleKey(styles, resolvedSize),
+        resolveCssModuleKey(styles, `padding-${resolvedPadding}`),
+        centered && resolveCssModuleKey(styles, 'centered'),
+        className
+      ),
+    [resolvedSize, centered, fullWidth, resolvedPadding, className]
+  );
 
   // Data attributes for styling and testing
   const dataAttrs: Record<string, string> = {
-    'data-size': size,
-    'data-padding': padding,
+    'data-size': resolvedSize,
+    'data-padding': resolvedPadding,
   };
 
-  // CSS custom properties for SCSS deduplication
-  const style: React.CSSProperties & Record<string, string> = {
-    '--container-max-width': CONTAINER_CONSTANTS.MAX_WIDTH[size] as string,
-    '--container-padding': CONTAINER_CONSTANTS.PADDING[padding] as string,
-  };
+  // Layout is class/token driven; empty object kept for return-shape compatibility.
+  const style: UseContainerReturn['style'] = {};
 
   return {
     containerClassName,

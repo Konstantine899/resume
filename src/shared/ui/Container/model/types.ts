@@ -18,61 +18,48 @@ export type ContainerSize = 'sm' | 'md' | 'lg' | 'xl' | 'full';
 export type ContainerPadding = 'none' | 'sm' | 'md' | 'lg' | 'xl';
 
 /**
- * Props для компонента Container (legacy — сохранено для обратной совместимости)
- */
-export interface ContainerProps extends HTMLAttributes<HTMLDivElement> {
-  /** Размер контейнера (max-width) */
-  size?: ContainerSize;
-
-  /** Центрировать контент */
-  centered?: boolean;
-
-  /** Кастомный класс */
-  className?: string;
-
-  /** Полная ширина (игнорирует size) */
-  fullWidth?: boolean;
-
-  /** Padding */
-  padding?: ContainerPadding;
-}
-
-// ============================================
-// Polymorphic + Hook Types
-// ============================================
-
-/**
  * Props owned by Container (not inherited from HTML element).
- * Used with PolymorphicProps to enable type-safe polymorphism.
+ * Single source of truth for Container, useContainer and ContainerProps.
  */
 export interface ContainerOwnProps {
+  /** Размер контейнера (max-width); игнорируется при `fullWidth` */
   size?: ContainerSize;
+
+  /** Центрировать контент (margin-left/right: auto) */
   centered?: boolean;
+
+  /** Кастомный класс (передаётся в DOM как есть) */
   className?: string;
+
+  /** Полная ширина: max-width 100%, size игнорируется; padding сохраняется */
   fullWidth?: boolean;
+
+  /** Горизонтальный padding (не зависит от `fullWidth`) */
   padding?: ContainerPadding;
 }
 
 /**
- * Props for the useContainer hook.
+ * Props для компонента Container (div-совместимый публичный тип).
  */
-export interface ContainerHookProps {
-  size?: ContainerSize;
-  centered?: boolean;
-  className?: string;
-  fullWidth?: boolean;
-  padding?: ContainerPadding;
-}
+export interface ContainerProps extends HTMLAttributes<HTMLDivElement>, ContainerOwnProps {}
+
+/**
+ * Props for the useContainer hook (same shape as ContainerOwnProps).
+ */
+export type ContainerHookProps = ContainerOwnProps;
 
 /**
  * Return type for the useContainer hook.
  */
 export interface UseContainerReturn {
-  /** Computed className string from CSS modules */
+  /** Resolved CSS-module className string (includes user className) */
   containerClassName: string;
   /** Data attributes to spread on the element */
   dataAttrs: Record<string, string>;
-  /** CSS custom properties style object */
+  /**
+   * Kept for backward compatibility. Layout is driven by CSS-module classes
+   * and `--container-*` theme tokens, so the hook returns an empty object.
+   */
   style: React.CSSProperties & Record<string, string>;
 }
 

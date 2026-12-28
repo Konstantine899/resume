@@ -1,37 +1,64 @@
 // src/shared/ui/Container/ui/Container.module.scss
 
-// CSS custom properties provided by useContainer hook eliminate duplicated constants
+// Layout values live in the global theme as `--container-*` tokens.
 
 .container {
   width: 100%;
-  max-width: var(--container-max-width);
+}
+
+// Max-width scale (size prop). `fullWidth` skips the size class in useContainer.
+.sm {
+  max-width: var(--container-max-width-sm);
+}
+
+.md {
+  max-width: var(--container-max-width-md);
+}
+
+.lg {
+  max-width: var(--container-max-width-lg);
+}
+
+.xl {
+  max-width: var(--container-max-width-xl);
+}
+
+.full {
+  max-width: var(--container-max-width-full);
+}
+
+// Horizontal centering only when `centered` is true.
+.centered {
   margin-right: auto;
   margin-left: auto;
+}
 
-  // Центрирование (default: true)
-  &.centered {
-    margin-right: auto;
-    margin-left: auto;
-  }
+// fullWidth forces max-width: 100% and ignores size; padding still applies.
+.fullWidth {
+  max-width: var(--container-max-width-full);
+}
 
-  // Полная ширина
-  &.fullWidth {
-    max-width: 100%;
-    padding-right: 0;
-    padding-left: 0;
-  }
+.padding-none {
+  padding-right: var(--container-padding-none);
+  padding-left: var(--container-padding-none);
+}
 
-  // Padding — value set via --container-padding from useContainer hook
-  &.padding-none {
-    padding-right: 0;
-    padding-left: 0;
-  }
+.padding-sm {
+  padding-right: var(--container-padding-sm);
+  padding-left: var(--container-padding-sm);
+}
 
-  &.padding-sm,
-  &.padding-md,
-  &.padding-lg,
-  &.padding-xl {
-    padding-right: var(--container-padding);
-    padding-left: var(--container-padding);
-  }
+.padding-md {
+  padding-right: var(--container-padding-md);
+  padding-left: var(--container-padding-md);
+}
+
+.padding-lg {
+  padding-right: var(--container-padding-lg);
+  padding-left: var(--container-padding-lg);
+}
+
+.padding-xl {
+  padding-right: var(--container-padding-xl);
+  padding-left: var(--container-padding-xl);
 }

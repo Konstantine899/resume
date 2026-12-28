@@ -1,9 +1,26 @@
 // src/shared/ui/Container/ui/Container.test.tsx
 
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import { resolveCssModuleKey } from '@/shared/lib/utils';
 import { Container } from './Container';
 import containerStyles from './Container.module.scss';
+import type { ContainerOwnProps } from '../model/types';
+
+/**
+ * CSS-module keys are typed `string | undefined`; the repo helper returns `''`
+ * for missing keys. Fail loudly so class assertions can never be vacuous.
+ */
+const cls = (key: string): string => {
+  const resolved = resolveCssModuleKey(containerStyles, key);
+  if (!resolved) {
+    throw new Error(`Missing CSS-module class for key "${key}"`);
+  }
+  return resolved;
+};
+
+const invalidProps = (props: Record<string, unknown>): ContainerOwnProps =>
+  props as unknown as ContainerOwnProps;
 
 describe('Container', () => {
   // ============================================
@@ -28,7 +45,7 @@ describe('Container', () => {
         </Container>
       );
       const container = screen.getByTestId('container');
-      expect(container.className).toContain('custom-class');
+      expect(container).toHaveClass('custom-class');
     });
 
     it('должен передавать HTML атрибуты', () => {
@@ -50,57 +67,22 @@ describe('Container', () => {
     it('должен иметь size="lg" по умолчанию', () => {
       render(<Container data-testid="container">Content</Container>);
       const container = screen.getByTestId('container');
-      expect(container.className).toMatch(/lg/);
+      expect(container).toHaveAttribute('data-size', 'lg');
+      expect(container).toHaveClass(cls('container'));
+      expect(container).toHaveClass(cls('lg'));
+      expect(container).not.toHaveClass(cls('sm'));
     });
 
-    it('должен применять size="sm"', () => {
+    it.each(['sm', 'md', 'lg', 'xl', 'full'] as const)('должен применять size="%s"', (size) => {
       render(
-        <Container size="sm" data-testid="container">
+        <Container size={size} data-testid="container">
           Content
         </Container>
       );
       const container = screen.getByTestId('container');
-      expect(container.className).toMatch(/sm/);
-    });
-
-    it('должен применять size="md"', () => {
-      render(
-        <Container size="md" data-testid="container">
-          Content
-        </Container>
-      );
-      const container = screen.getByTestId('container');
-      expect(container.className).toMatch(/md/);
-    });
-
-    it('должен применять size="lg"', () => {
-      render(
-        <Container size="lg" data-testid="container">
-          Content
-        </Container>
-      );
-      const container = screen.getByTestId('container');
-      expect(container.className).toMatch(/lg/);
-    });
-
-    it('должен применять size="xl"', () => {
-      render(
-        <Container size="xl" data-testid="container">
-          Content
-        </Container>
-      );
-      const container = screen.getByTestId('container');
-      expect(container.className).toMatch(/xl/);
-    });
-
-    it('должен применять size="full"', () => {
-      render(
-        <Container size="full" data-testid="container">
-          Content
-        </Container>
-      );
-      const container = screen.getByTestId('container');
-      expect(container.className).toMatch(/full/);
+      expect(container).toHaveAttribute('data-size', size);
+      expect(container).toHaveClass(cls('container'));
+      expect(container).toHaveClass(cls(size));
     });
   });
 
@@ -112,7 +94,7 @@ describe('Container', () => {
     it('должен быть centered по умолчанию', () => {
       render(<Container data-testid="container">Content</Container>);
       const container = screen.getByTestId('container');
-      expect(container.className).toMatch(/centered/);
+      expect(container).toHaveClass(cls('centered'));
     });
 
     it('должен применять centered={true}', () => {
@@ -122,17 +104,17 @@ describe('Container', () => {
         </Container>
       );
       const container = screen.getByTestId('container');
-      expect(container.className).toMatch(/centered/);
+      expect(container).toHaveClass(cls('centered'));
     });
 
-    it('не должен применять centered={false}', () => {
+    it('не должен применять centered при centered={false}', () => {
       render(
         <Container centered={false} data-testid="container">
           Content
         </Container>
       );
       const container = screen.getByTestId('container');
-      expect(container.className).not.toMatch(/centered/);
+      expect(container).not.toHaveClass(cls('centered'));
     });
   });
 
@@ -144,27 +126,35 @@ describe('Container', () => {
     it('не должен применять fullWidth по умолчанию', () => {
       render(<Container data-testid="container">Content</Container>);
       const container = screen.getByTestId('container');
-      expect(container.className).not.toMatch(/fullWidth/);
+      expect(container).not.toHaveClass(cls('fullWidth'));
     });
 
-    it('должен применять fullWidth={true}', () => {
+    it('должен применять fullWidth={true} и игнорировать класс size', () => {
       render(
         <Container fullWidth data-testid="container">
           Content
         </Container>
       );
       const container = screen.getByTestId('container');
-      expect(container.className).toMatch(/fullWidth/);
+      expect(container).toHaveClass(cls('fullWidth'));
+      expect(container).not.toHaveClass(cls('lg'));
     });
 
-    it('должен игнорировать size при fullWidth={true}', () => {
+    it('должен игнорировать size при fullWidth={true}, сохраняя padding и className', () => {
       render(
-        <Container size="sm" fullWidth data-testid="container">
+        <Container size="sm" fullWidth padding="lg" className="custom" data-testid="container">
           Content
         </Container>
       );
       const container = screen.getByTestId('container');
-      expect(container.className).toMatch(/fullWidth/);
+      expect(container).toHaveClass(cls('container'));
+      expect(container).toHaveClass(cls('fullWidth'));
+      expect(container).not.toHaveClass(cls('sm'));
+      expect(container).toHaveClass(cls('padding-lg'));
+      expect(container).toHaveClass('custom');
+      // data-size still reports the resolved size prop.
+      expect(container).toHaveAttribute('data-size', 'sm');
+      expect(container).toHaveAttribute('data-padding', 'lg');
     });
   });
 
@@ -176,48 +166,23 @@ describe('Container', () => {
     it('должен иметь padding="md" по умолчанию', () => {
       render(<Container data-testid="container">Content</Container>);
       const container = screen.getByTestId('container');
-      expect(container.className).toMatch(/padding-md/);
+      expect(container).toHaveAttribute('data-padding', 'md');
+      expect(container).toHaveClass(cls('padding-md'));
     });
 
-    it('должен применять padding="none"', () => {
-      render(
-        <Container padding="none" data-testid="container">
-          Content
-        </Container>
-      );
-      const container = screen.getByTestId('container');
-      expect(container.className).toMatch(/padding-none/);
-    });
-
-    it('должен применять padding="sm"', () => {
-      render(
-        <Container padding="sm" data-testid="container">
-          Content
-        </Container>
-      );
-      const container = screen.getByTestId('container');
-      expect(container.className).toMatch(/padding-sm/);
-    });
-
-    it('должен применять padding="lg"', () => {
-      render(
-        <Container padding="lg" data-testid="container">
-          Content
-        </Container>
-      );
-      const container = screen.getByTestId('container');
-      expect(container.className).toMatch(/padding-lg/);
-    });
-
-    it('должен применять padding="xl"', () => {
-      render(
-        <Container padding="xl" data-testid="container">
-          Content
-        </Container>
-      );
-      const container = screen.getByTestId('container');
-      expect(container.className).toMatch(/padding-xl/);
-    });
+    it.each(['none', 'sm', 'md', 'lg', 'xl'] as const)(
+      'должен применять padding="%s"',
+      (padding) => {
+        render(
+          <Container padding={padding} data-testid="container">
+            Content
+          </Container>
+        );
+        const container = screen.getByTestId('container');
+        expect(container).toHaveAttribute('data-padding', padding);
+        expect(container).toHaveClass(cls(`padding-${padding}`));
+      }
+    );
   });
 
   // ============================================
@@ -321,30 +286,51 @@ describe('Container', () => {
       consoleWarnSpy.mockRestore();
     });
 
-    it('должен предупреждать о невалидном size', () => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const invalidProps: any = { size: 'invalid' };
+    it('должен предупреждать о невалидном size и откатываться к дефолту', () => {
       render(
-        <Container {...invalidProps} data-testid="container">
+        <Container {...invalidProps({ size: 'invalid' })} data-testid="container">
           Content
         </Container>
       );
       expect(consoleWarnSpy).toHaveBeenCalledWith(
         expect.stringContaining('Container: invalid size "invalid"')
       );
+      const container = screen.getByTestId('container');
+      expect(container).toHaveAttribute('data-size', 'lg');
+      expect(container).toHaveClass(cls('lg'));
+      expect(container.className).not.toContain('undefined');
+      expect(container.className).not.toContain('invalid');
     });
 
-    it('должен предупреждать о невалидном padding', () => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const invalidProps: any = { padding: 'invalid' };
+    it('должен предупреждать о невалидном padding и откатываться к дефолту', () => {
       render(
-        <Container {...invalidProps} data-testid="container">
+        <Container {...invalidProps({ padding: 'invalid' })} data-testid="container">
           Content
         </Container>
       );
       expect(consoleWarnSpy).toHaveBeenCalledWith(
         expect.stringContaining('Container: invalid padding "invalid"')
       );
+      const container = screen.getByTestId('container');
+      expect(container).toHaveAttribute('data-padding', 'md');
+      expect(container).toHaveClass(cls('padding-md'));
+      expect(container.className).not.toContain('undefined');
+      expect(container.className).not.toContain('invalid');
+    });
+
+    it('должен безопасно откатываться к дефолтам при обоих невалидных props', () => {
+      render(
+        <Container {...invalidProps({ size: 'huge', padding: 'huge' })} data-testid="container">
+          Content
+        </Container>
+      );
+      expect(consoleWarnSpy).toHaveBeenCalledTimes(2);
+      const container = screen.getByTestId('container');
+      expect(container).toHaveAttribute('data-size', 'lg');
+      expect(container).toHaveAttribute('data-padding', 'md');
+      expect(container).toHaveClass(cls('container'));
+      expect(container).toHaveClass(cls('lg'));
+      expect(container).toHaveClass(cls('padding-md'));
     });
 
     it('не должен предупреждать при валидных props', () => {
@@ -356,16 +342,17 @@ describe('Container', () => {
       expect(consoleWarnSpy).not.toHaveBeenCalled();
     });
 
-    it('не должен предупреждать в production режиме', () => {
+    it('не должен предупреждать в production режиме, но fallback сохраняется', () => {
       process.env.NODE_ENV = 'production';
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const invalidProps: any = { size: 'invalid' };
       render(
-        <Container {...invalidProps} data-testid="container">
+        <Container {...invalidProps({ size: 'invalid' })} data-testid="container">
           Content
         </Container>
       );
       expect(consoleWarnSpy).not.toHaveBeenCalled();
+      const container = screen.getByTestId('container');
+      expect(container).toHaveAttribute('data-size', 'lg');
+      expect(container).toHaveClass(cls('lg'));
     });
   });
 
@@ -381,9 +368,10 @@ describe('Container', () => {
         </Container>
       );
       const container = screen.getByTestId('container');
-      expect(container.className).toMatch(/container/);
-      expect(container.className).toMatch(/md/);
-      expect(container.className).toMatch(/custom/);
+      expect(container).toHaveClass(cls('container'));
+      expect(container).toHaveClass(cls('md'));
+      expect(container).toHaveClass(cls('padding-md'));
+      expect(container).toHaveClass('custom');
     });
 
     it('должен работать с пустыми детьми', () => {
@@ -404,39 +392,31 @@ describe('Container', () => {
   });
 
   // ============================================
-  // CSS Custom Properties
+  // Style Prop / Hook Compatibility
   // ============================================
 
-  describe('CSS Custom Properties', () => {
-    it('should set --container-max-width CSS custom property for size="xl"', () => {
+  describe('Style Prop and Hook Compatibility', () => {
+    it('does not emit inline CSS custom properties for size or padding', () => {
       render(
-        <Container size="xl" data-testid="container">
+        <Container size="xl" padding="lg" data-testid="container">
           Content
         </Container>
       );
       const container = screen.getByTestId('container');
-      expect(container.style.getPropertyValue('--container-max-width')).toBe('1280px');
+      expect(container.style.getPropertyValue('--container-max-width')).toBe('');
+      expect(container.style.getPropertyValue('--container-padding')).toBe('');
+      expect(container.getAttribute('style')).toBeNull();
     });
 
-    it('should set --container-padding CSS custom property for padding="lg"', () => {
-      render(
-        <Container padding="lg" data-testid="container">
-          Content
-        </Container>
-      );
-      const container = screen.getByTestId('container');
-      expect(container.style.getPropertyValue('--container-padding')).toBe('2rem');
-    });
-
-    it('should allow user style override alongside CSS custom properties', () => {
+    it('preserves the user style prop', () => {
       render(
         <Container size="sm" style={{ color: 'red' }} data-testid="container">
           Content
         </Container>
       );
       const container = screen.getByTestId('container');
-      expect(container.style.getPropertyValue('--container-max-width')).toBe('640px');
       expect(container.style.color).toBe('red');
+      expect(container.style.getPropertyValue('--container-max-width')).toBe('');
     });
   });
 
@@ -445,7 +425,9 @@ describe('Container', () => {
   // ============================================
 
   describe('React.memo Verification', () => {
-    it('должен быть мемоизирован с React.memo', () => {
+    it('должен быть обёрнут в React.memo и иметь displayName "Container"', () => {
+      const memoType = (Container as unknown as { $$typeof?: symbol }).$$typeof;
+      expect(memoType).toBe(Symbol.for('react.memo'));
       expect(Container.displayName).toBe('Container');
     });
   });
@@ -508,9 +490,10 @@ describe('Container', () => {
         </Container>
       );
       const container = screen.getByTestId('container');
-      expect(container.className).toContain(containerStyles.container ?? '');
-      expect(container.className).toContain(containerStyles.lg ?? '');
-      expect(container.className).toContain(containerStyles['padding-md'] ?? '');
+      expect(container).toHaveClass(cls('container'));
+      expect(container).toHaveClass(cls('lg'));
+      expect(container).toHaveClass(cls('padding-md'));
+      expect(container).toHaveClass(cls('centered'));
     });
 
     it('должен передавать data-size и data-padding при component="article"', () => {

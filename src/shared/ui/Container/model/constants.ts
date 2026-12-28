@@ -1,7 +1,11 @@
 // src/shared/ui/Container/model/constants.ts
 
 /**
- * Константы для компонента Container
+ * Константы для компонента Container.
+ *
+ * MAX_WIDTH/PADDING содержат ссылки на CSS-токены темы
+ * (`--container-max-width-*`, `--container-padding-*`), а не сырые
+ * px/rem-значения: фактический layout задают классы Container.module.scss.
  */
 export const CONTAINER_CONSTANTS = {
   /** Допустимые размеры */
@@ -10,22 +14,22 @@ export const CONTAINER_CONSTANTS = {
   /** Допустимые padding значения */
   VALID_PADDING: ['none', 'sm', 'md', 'lg', 'xl'] as const,
 
-  /** Max-width для каждого размера */
+  /** Max-width для каждого размера (ссылки на токены темы) */
   MAX_WIDTH: {
-    sm: '640px',
-    md: '768px',
-    lg: '1024px',
-    xl: '1280px',
-    full: '100%',
+    sm: 'var(--container-max-width-sm)',
+    md: 'var(--container-max-width-md)',
+    lg: 'var(--container-max-width-lg)',
+    xl: 'var(--container-max-width-xl)',
+    full: 'var(--container-max-width-full)',
   } as const,
 
-  /** Padding значения */
+  /** Padding значения (ссылки на токены темы) */
   PADDING: {
-    none: '0',
-    sm: '1rem',
-    md: '1.5rem',
-    lg: '2rem',
-    xl: '3rem',
+    none: 'var(--container-padding-none)',
+    sm: 'var(--container-padding-sm)',
+    md: 'var(--container-padding-md)',
+    lg: 'var(--container-padding-lg)',
+    xl: 'var(--container-padding-xl)',
   } as const,
 
   /** Default values */
