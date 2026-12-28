@@ -23,14 +23,16 @@ export interface SortState {
  * Table column plus sorting metadata (plan_kit_datatable WU-5).
  *
  * @remarks
- * `sortable` opts the column into the header toggle; `sortValue` supplies a
- * comparator for non-string values (dates/numbers — plan A3). Without it the
- * comparator falls back to `String(row[key])` + `localeCompare`.
+ * `sortable` opts the column into the header toggle; `sortValue` supplies the
+ * sort key (plan A3): numbers compare numerically, any non-number runtime
+ * value is stringified (`String(value)`), so dates must be passed as
+ * timestamps. Without it the comparator falls back to `String(row[key])` +
+ * `localeCompare`.
  */
 export interface DataTableColumn<T> extends Column<T> {
   /** Renders the header as a sort toggle button (requires `onSortChange`). */
   sortable?: boolean;
-  /** Comparator source for non-string values. */
+  /** Sort key source: numbers compare numerically, non-numbers via `String(value)`. */
   sortValue?: (row: T) => string | number;
 }
 
@@ -48,15 +50,21 @@ export interface DataTableProps<T> extends Omit<TableProps<T>, 'emptyState' | 'c
   columns: DataTableColumn<T>[];
   /** Pass-through: rendered instead of the body when `rows` is empty. */
   emptyState?: ReactNode;
-  /** Controlled 1-based page index. */
+  /**
+   * Controlled 1-based page index. Normalized at render time: `NaN` → 1,
+   * fractions truncated, and non-finite/out-of-range values clamped to
+   * `1..totalPages` (`+Infinity` → last page, `-Infinity` → 1).
+   */
   page: number;
   /** Controlled window size; clamped to `>= 1` at render time. */
   pageSize: number;
   /** Called with the requested next page (already bounded by Pagination). */
   onPageChange: (page: number) => void;
   /**
-   * Sizes for the kit `PageSizeGroup` (e.g. `[5, 10, 20]`). The group
-   * renders only when BOTH this and `onPageSizeChange` are provided.
+   * Sizes for the kit `PageSizeGroup` (e.g. `[5, 10, 20]`). Sanitized at
+   * render time: finite values truncated, only positive integers kept,
+   * duplicates removed preserving order. The group renders only when BOTH
+   * the sanitized list is non-empty and `onPageSizeChange` is provided.
    */
   pageSizeOptions?: readonly number[];
   /** Called with the clicked size — required in practice alongside `pageSizeOptions`. */
