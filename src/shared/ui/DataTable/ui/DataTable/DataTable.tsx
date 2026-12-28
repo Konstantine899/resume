@@ -20,13 +20,28 @@ function nextSort(current: SortState | null | undefined, key: string): SortState
 /**
  * Comparator for one column (plan A3): `sortValue` when present (numbers and
  * dates compare as their value), otherwise `String(row[key])` + `localeCompare`.
+ *
+ * `sortValue` may return `string | number` per row: to keep the comparator
+ * transitive (a valid total order, required by Array#sort), equal values
+ * compare as `0`, both numbers compare numerically with `NaN` ranking after
+ * finite/±Infinity numbers, both strings compare via `localeCompare`, and a
+ * mixed pair orders numbers (including `NaN`) before strings.
  */
 function compareRows<T>(column: DataTableColumn<T>, a: T, b: T): number {
   if (column.sortValue) {
     const left = column.sortValue(a);
     const right = column.sortValue(b);
-    if (typeof left === 'number' && typeof right === 'number') return left - right;
-    return String(left).localeCompare(String(right));
+    if (left === right) return 0;
+    if (typeof left === 'number' && typeof right === 'number') {
+      if (Number.isNaN(left)) return Number.isNaN(right) ? 0 : 1;
+      if (Number.isNaN(right)) return -1;
+      return left - right;
+    }
+    if (typeof left === 'string' && typeof right === 'string') {
+      return String(left).localeCompare(String(right));
+    }
+    if (typeof left === 'number') return -1;
+    return 1;
   }
   const rawA = String((a as Record<string, unknown>)[column.key]);
   const rawB = String((b as Record<string, unknown>)[column.key]);
@@ -72,7 +87,8 @@ function decorateColumns<T>(
  *
  * @remarks
  * - Controlled composition (plan A2): the container owns `page`/`pageSize`
- *   AND `sort`; clamp (`safePage`), windowing and sorting are render-time
+ *   AND `sort`; clamp (`safePage` normalizes non-finite/fractional `page`
+ *   to a 1-based integer), windowing and sorting are render-time
  *   derivations — no `setState`-in-effect, ready for page⇄URL / sort⇄URL.
  * - Sorting (WU-5, verdict 2026-10-10): single controlled axis, client-side
  *   (A3). Sort is applied BEFORE the pagination window. The kit never
@@ -83,8 +99,8 @@ function decorateColumns<T>(
  *   An empty list renders the `emptyState` pass-through with no controls.
  * - Layout mirrors the approved MyWork arrangement: size group above the
  *   table, right-aligned; navigation below, centered (plan rev.5 OPEN-6).
- * - The size group renders only when BOTH `pageSizeOptions` and
- *   `onPageSizeChange` are provided.
+ * - The size group renders only when BOTH `pageSizeOptions` (non-empty)
+ *   and `onPageSizeChange` are provided (an empty list renders no wrapper).
  *
  * Note: `check:axe:stories` currently reports the advisory `region`
  * (best-practice) rule against div-root kit components repo-wide
@@ -128,7 +144,8 @@ export function DataTable<T>({
 }: DataTableProps<T>) {
   const effectivePageSize = Math.max(1, Math.trunc(pageSize) || 1);
   const totalPages = Math.max(1, Math.ceil(rows.length / effectivePageSize));
-  const safePage = Math.min(Math.max(page, 1), totalPages);
+  const normalizedPage = Number.isFinite(page) ? Math.trunc(page) : 1;
+  const safePage = Math.min(Math.max(normalizedPage, 1), totalPages);
 
   // Sorting happens BEFORE windowing: page 2 must show rows 6–7 of the
   // sorted order, not of the source array.
@@ -141,14 +158,15 @@ export function DataTable<T>({
         })
       : rows;
 
-  const windowRows = sortedRows.slice(
-    (safePage - 1) * effectivePageSize,
-    safePage * effectivePageSize
-  );
+  const start = safePage === 1 ? 0 : (safePage - 1) * effectivePageSize;
+  const windowRows = sortedRows.slice(start, safePage * effectivePageSize);
 
   const showControls = rows.length > 0;
   const showSizeGroup =
-    showControls && pageSizeOptions !== undefined && onPageSizeChange !== undefined;
+    showControls &&
+    pageSizeOptions !== undefined &&
+    pageSizeOptions.length > 0 &&
+    onPageSizeChange !== undefined;
 
   return (
     <>
@@ -161,6 +179,7 @@ export function DataTable<T>({
           />
         </div>
       )}
+      {/* DataTableProps inherits all current TableProps fields; each must stay forwarded here. */}
       <Table
         columns={decorateColumns(columns, sort, onSortChange)}
         rows={windowRows}
