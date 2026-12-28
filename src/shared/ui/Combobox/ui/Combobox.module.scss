@@ -26,6 +26,11 @@
   cursor: pointer;
   background: transparent;
   border: 0;
+
+  &:focus-visible {
+    outline: var(--space-0-5) solid var(--color-focus-ring);
+    outline-offset: var(--space-0-5);
+  }
 }
 
 .panel {
@@ -38,13 +43,21 @@
   border-radius: var(--radius-sm);
 }
 
-.active {
+.panel [role='option'] {
+  cursor: pointer;
+}
+
+.panel [role='option'][aria-selected='true'] {
+  background: var(--color-surface-hover);
+}
+
+.panel [role='option'].active {
   background: var(--color-surface-alt);
 }
 
 .emptyOption {
   padding: var(--space-2);
-  color: var(--color-text-muted, var(--color-text));
+  color: var(--color-text-muted);
 }
 
 .optionIcon {
