@@ -3,10 +3,11 @@
 // Layout values live in the global theme as `--container-*` tokens.
 
 .container {
+  display: block;
   width: 100%;
 }
 
-// Max-width scale (size prop). `fullWidth` skips the size class in useContainer.
+// Max-width scale (size prop). `fullWidth` skips the size class in the UI layer.
 .sm {
   max-width: var(--container-max-width-sm);
 }
@@ -34,7 +35,7 @@
 }
 
 // fullWidth forces max-width: 100% and ignores size; padding still applies.
-.fullWidth {
+.full-width {
   max-width: var(--container-max-width-full);
 }
 

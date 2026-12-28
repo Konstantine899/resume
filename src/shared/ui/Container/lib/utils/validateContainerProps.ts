@@ -1,4 +1,3 @@
-/* eslint-disable no-console */
 import { CONTAINER_VALID_PADDING, CONTAINER_VALID_SIZES } from '../../model/constants';
 import type { ContainerPadding, ContainerSize } from '../../model/types';
 
@@ -51,15 +50,16 @@ export const validateContainerProps = (size: unknown, padding: unknown): void =>
   }
 
   if (!isContainerSize(size)) {
+    // eslint-disable-next-line no-console
     console.warn(
       `Container: invalid size "${String(size)}". Valid sizes: ${CONTAINER_VALID_SIZES.join(', ')}`
     );
   }
 
   if (!isContainerPadding(padding)) {
+    // eslint-disable-next-line no-console
     console.warn(
       `Container: invalid padding "${String(padding)}". Valid values: ${CONTAINER_VALID_PADDING.join(', ')}`
     );
   }
 };
-/* eslint-enable no-console */

@@ -1,6 +1,7 @@
 // src/shared/ui/Container/model/types.ts
 
-import type { HTMLAttributes } from 'react';
+import type { ComponentPropsWithoutRef, ComponentRef, ElementType, ForwardedRef } from 'react';
+import type { CONTAINER_VALID_PADDING, CONTAINER_VALID_SIZES } from './constants';
 
 /**
  * Размер контейнера
@@ -10,12 +11,20 @@ import type { HTMLAttributes } from 'react';
  * @xl - Extra large (1280px)
  * @full - Full width (100%)
  */
-export type ContainerSize = 'sm' | 'md' | 'lg' | 'xl' | 'full';
+export type ContainerSize = (typeof CONTAINER_VALID_SIZES)[number];
 
 /**
  * Padding контейнера
  */
-export type ContainerPadding = 'none' | 'sm' | 'md' | 'lg' | 'xl';
+export type ContainerPadding = (typeof CONTAINER_VALID_PADDING)[number];
+
+/**
+ * Data attributes emitted by Container and useContainer (`data-size`, `data-padding`).
+ */
+export interface ContainerDataAttributes {
+  'data-size': ContainerSize;
+  'data-padding': ContainerPadding;
+}
 
 /**
  * Props owned by Container (not inherited from HTML element).
@@ -39,28 +48,29 @@ export interface ContainerOwnProps {
 }
 
 /**
- * Props для компонента Container (div-совместимый публичный тип).
- */
-export interface ContainerProps extends HTMLAttributes<HTMLDivElement>, ContainerOwnProps {}
-
-/**
  * Props for the useContainer hook (same shape as ContainerOwnProps).
  */
 export type ContainerHookProps = ContainerOwnProps;
 
 /**
  * Return type for the useContainer hook.
+ *
+ * The hook resolves logical values only (FSD: `lib` must not import `ui`).
+ * CSS-module class resolution stays in the `ui` layer.
  */
 export interface UseContainerReturn {
-  /** Resolved CSS-module className string (includes user className) */
-  containerClassName: string;
+  /** Resolved size after validation/fallback */
+  resolvedSize: ContainerSize;
+  /** Resolved padding after validation/fallback */
+  resolvedPadding: ContainerPadding;
+  /** Whether horizontal centering should be applied */
+  centered: boolean;
+  /** Whether full-width mode is enabled (size class is skipped) */
+  fullWidth: boolean;
+  /** Raw user className pass-through */
+  className: string;
   /** Data attributes to spread on the element */
-  dataAttrs: Record<string, string>;
-  /**
-   * Kept for backward compatibility. Layout is driven by CSS-module classes
-   * and `--container-*` theme tokens, so the hook returns an empty object.
-   */
-  style: React.CSSProperties & Record<string, string>;
+  dataAttrs: ContainerDataAttributes;
 }
 
 /**
@@ -71,7 +81,18 @@ export interface UseContainerReturn {
  * @template C - The element type to render as (defaults to 'div')
  * @template P - Props owned by the component (take priority over element props)
  */
-export type PolymorphicProps<C extends React.ElementType, P = Record<string, never>> = {
+export type PolymorphicProps<C extends ElementType, P = Record<string, never>> = {
   component?: C;
-} & Omit<React.ComponentPropsWithoutRef<C>, keyof P> &
+} & Omit<ComponentPropsWithoutRef<C>, keyof P> &
   P;
+
+/**
+ * Public props for the polymorphic Container component, including the
+ * element-specific ref type.
+ *
+ * @template C - The element type to render as (defaults to 'div')
+ */
+export type ContainerProps<C extends ElementType = 'div'> = PolymorphicProps<
+  C,
+  ContainerOwnProps
+> & { ref?: ForwardedRef<ComponentRef<C>> };

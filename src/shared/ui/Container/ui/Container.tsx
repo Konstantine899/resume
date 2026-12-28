@@ -3,16 +3,15 @@
 // ============================================
 
 import { forwardRef, memo } from 'react';
-import type { ComponentRef, ElementType, ForwardedRef, ReactElement } from 'react';
-import type { ContainerOwnProps, PolymorphicProps } from '../model/types';
+import type { ElementType, ForwardedRef, ReactElement } from 'react';
+import { classNames } from '@/shared/lib/utils/classNames';
+import { resolveCssModuleKey } from '@/shared/lib/utils/resolveCssModuleKey';
+import type { ContainerProps } from '../model/types';
 import { useContainer } from '../lib/hooks/useContainer';
+import styles from './Container.module.scss';
 
 /** Public polymorphic signature of Container (generic component + ref). */
-type ContainerComponent = <C extends ElementType = 'div'>(
-  props: PolymorphicProps<C, ContainerOwnProps> & {
-    ref?: ForwardedRef<ComponentRef<C>>;
-  }
-) => ReactElement;
+type ContainerComponent = <C extends ElementType = 'div'>(props: ContainerProps<C>) => ReactElement;
 
 const ContainerForwardRef = forwardRef(function ContainerImpl<C extends ElementType = 'div'>(
   {
@@ -24,10 +23,17 @@ const ContainerForwardRef = forwardRef(function ContainerImpl<C extends ElementT
     padding,
     style: userStyle,
     ...restProps
-  }: PolymorphicProps<C, ContainerOwnProps>,
+  }: Omit<ContainerProps<C>, 'ref'>,
   ref: ForwardedRef<HTMLElement>
 ): ReactElement {
-  const { containerClassName, dataAttrs } = useContainer({
+  const {
+    resolvedSize,
+    resolvedPadding,
+    centered: isCentered,
+    fullWidth: isFullWidth,
+    className: userClassName,
+    dataAttrs,
+  } = useContainer({
     size,
     centered,
     fullWidth,
@@ -35,25 +41,30 @@ const ContainerForwardRef = forwardRef(function ContainerImpl<C extends ElementT
     className,
   });
 
+  const containerClassName = classNames(
+    resolveCssModuleKey(styles, 'container'),
+    isFullWidth
+      ? resolveCssModuleKey(styles, 'full-width')
+      : resolveCssModuleKey(styles, resolvedSize),
+    resolveCssModuleKey(styles, `padding-${resolvedPadding}`),
+    isCentered && resolveCssModuleKey(styles, 'centered'),
+    userClassName
+  );
+
   const Tag = (component || 'div') as ElementType;
 
   return (
-    <Tag ref={ref} className={containerClassName} {...dataAttrs} style={userStyle} {...restProps} />
+    <Tag {...restProps} ref={ref} className={containerClassName} {...dataAttrs} style={userStyle} />
   );
 });
 
 /**
- * React.memo не умеет generic-функции, поэтому оборачиваем через
- * промежуточный НЕ-generic каст, а generic typing применяется после memo.
+ * React.memo не умеет generic-функции, поэтому публичная generic-сигнатура
+ * восстанавливается одним кастом на экспортируемой константе.
  */
-// React.memo is not generic, so the generic forwardRef component is cast to a
-// concrete non-generic props type here; the public generic signature is restored
-// on the exported `Container` via `ContainerComponent`.
-const ContainerMemo = memo(
-  ContainerForwardRef as unknown as (
-    props: PolymorphicProps<'div', ContainerOwnProps> & { ref?: ForwardedRef<HTMLElement> }
-  ) => ReactElement
-);
+// React.memo is not generic, so the memoized value is cast back to the public
+// generic `ContainerComponent` signature (with its documented displayName).
+const ContainerMemo = memo(ContainerForwardRef);
 
 ContainerMemo.displayName = 'Container';
 
@@ -69,6 +80,11 @@ ContainerMemo.displayName = 'Container';
  * - `centered={false}` removes horizontal auto margins
  * - Layout uses CSS-module classes backed by `--container-*` tokens from
  *   `src/app/styles/globals/_theme.scss` (no inline CSS custom properties)
+ * - The root `.container` class is `display: block; width: 100%`, so block-level
+ *   width/max-width constraints also apply to non-div roots such as `<a>`
+ * - Owned attributes (`className`, `data-size`, `data-padding`, `style`) are
+ *   spread after consumer rest props, so consumer-provided duplicates cannot
+ *   override the computed values
  * - Default element: `<div>`. Use `component` prop for semantic HTML (`<section>`, `<article>`, `<main>`, etc.)
  *
  * @example

@@ -2,9 +2,6 @@
 // useContainer Hook — FSD compliant (lib/hooks layer)
 // ============================================
 
-import { classNames } from '@/shared/lib/utils/classNames';
-import { resolveCssModuleKey } from '@/shared/lib/utils/resolveCssModuleKey';
-import styles from '../../ui/Container.module.scss';
 import {
   isContainerPadding,
   isContainerSize,
@@ -15,27 +12,28 @@ import {
   CONTAINER_DEFAULT_PADDING,
   CONTAINER_DEFAULT_SIZE,
 } from '../../model/constants';
-import type { ContainerHookProps, UseContainerReturn } from '../../model/types';
+import type {
+  ContainerDataAttributes,
+  ContainerHookProps,
+  UseContainerReturn,
+} from '../../model/types';
 
 /**
- * Shared hook that consolidates Container logic: CSS-module className
- * computation, data attribute generation and development-only validation.
+ * Shared hook that consolidates Container logic: default resolution,
+ * data attribute generation and development-only validation.
  *
  * @remarks
  * - Called during render (no useEffect wrapper)
+ * - FSD: this hook lives in `lib` and does not import `ui`; CSS-module class
+ *   resolution lives in `ui/Container.tsx`
  * - Validation is delegated to `validateContainerProps`, which owns the single
  *   development guard (`process.env.NODE_ENV === 'development'`)
- * - Returns CSS-module scoped class names resolved through
- *   `resolveCssModuleKey` (build uses `localsConvention: 'camelCaseOnly'`)
  * - Invalid runtime `size`/`padding` values fall back to `DEFAULT_SIZE` /
  *   `DEFAULT_PADDING`, so no `undefined` classes or attributes reach the DOM
- * - `fullWidth` skips the size class (max-width comes from `.fullWidth`);
- *   `padding` still applies
- * - `style` is returned as `{}` for backward compatibility; layout is driven by
- *   CSS-module classes and `--container-*` theme tokens
+ * - `fullWidth` skips the size class in the UI layer; `padding` still applies
  *
  * @param props - Container configuration matching ContainerOwnProps
- * @returns Object with containerClassName (string), dataAttrs (Record), and style (CSSProperties)
+ * @returns Resolved logical size/padding, flags, user className and typed data attributes
  */
 export const useContainer = ({
   size = CONTAINER_DEFAULT_SIZE,
@@ -43,33 +41,25 @@ export const useContainer = ({
   className = '',
   fullWidth = false,
   padding = CONTAINER_DEFAULT_PADDING,
-}: ContainerHookProps): UseContainerReturn => {
+}: ContainerHookProps = {}): UseContainerReturn => {
   // Synchronous validation; the single dev-mode guard lives inside the validator.
   validateContainerProps(size, padding);
 
   const resolvedSize = isContainerSize(size) ? size : CONTAINER_DEFAULT_SIZE;
   const resolvedPadding = isContainerPadding(padding) ? padding : CONTAINER_DEFAULT_PADDING;
 
-  const containerClassName = classNames(
-    styles.container,
-    fullWidth ? styles.fullWidth : styles[resolvedSize],
-    resolveCssModuleKey(styles, `padding-${resolvedPadding}`),
-    centered && styles.centered,
-    className
-  );
-
   // Data attributes for styling and testing
-  const dataAttrs: Record<string, string> = {
+  const dataAttrs: ContainerDataAttributes = {
     'data-size': resolvedSize,
     'data-padding': resolvedPadding,
   };
 
-  // Layout is class/token driven; empty object kept for return-shape compatibility.
-  const style: UseContainerReturn['style'] = {};
-
   return {
-    containerClassName,
+    resolvedSize,
+    resolvedPadding,
+    centered,
+    fullWidth,
+    className,
     dataAttrs,
-    style,
   };
 };
