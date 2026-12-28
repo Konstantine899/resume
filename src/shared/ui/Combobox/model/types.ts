@@ -10,6 +10,7 @@ export type ComboboxProps = {
   options: ComboboxOption[];
   onChange: (values: string[]) => void;
   label?: string;
+  ariaLabel?: string;
   placeholder?: string;
   emptyText?: string;
   className?: string;
