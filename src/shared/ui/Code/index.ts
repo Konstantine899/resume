@@ -3,6 +3,10 @@ export { Code } from './ui/Code';
 
 // Hooks
 export { useCopyCode } from './lib/hooks/useCopyCode';
+export type { UseCopyCodeOptions, UseCopyCodeReturn } from './lib/hooks/useCopyCode';
+
+// Constants
+export { CODE_LANGUAGES } from './model/constants';
 
 // Types
 export type {
@@ -12,5 +16,6 @@ export type {
   CodeSize,
   CodeVariant,
   CodeLanguage,
+  KnownCodeLanguage,
   CodeIcons,
 } from './model/types';

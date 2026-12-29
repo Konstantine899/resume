@@ -1,10 +1,11 @@
 import { classNames } from '@/shared/lib/utils/classNames';
-import { mergeRefs } from '@/shared/lib/utils/mergeRefs';
+import { useMergeRefs } from '@/shared/lib/utils/mergeRefs';
 import {
   Fragment,
   forwardRef,
   isValidElement,
   memo,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -37,6 +38,8 @@ const containsComponentElement = (node: React.ReactNode): boolean => {
   return true;
 };
 
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
 export interface CodeBlockUiProps extends CodeBlockProps {
   isCopied?: boolean;
   onCopy?: () => void;
@@ -68,28 +71,32 @@ export const CodeBlockUi = memo(
         className,
         disabled = CODE_DEFAULTS.disabled,
         icons,
-        copyButtonSize = 'sm',
-        skeleton = false,
+        copyButtonSize = CODE_DEFAULTS.copyButtonSize,
+        skeleton = CODE_DEFAULTS.skeleton,
         size = CODE_DEFAULTS.size,
         contentRef,
+        onKeyDown,
       },
       ref
     ) => {
       const { t } = useLanguage();
       const codeRef = useRef<HTMLElement | null>(null);
-      const mergedCodeRef = useMemo(() => mergeRefs(contentRef ?? null, codeRef), [contentRef]);
+      const mergedCodeRef = useMergeRefs<HTMLElement>(contentRef ?? null, codeRef);
       const hasComponentChildren = useMemo(() => containsComponentElement(children), [children]);
       const [linesCount, setLinesCount] = useState(() =>
         showLineNumbers && !skeleton && !hasComponentChildren ? countLines(children) : 0
       );
+      const copyEnabled = copyable && !disabled;
 
-      // Меряем строки по отрендеренному DOM в useLayoutEffect: компонентные children
-      // не извлекаются вызовом функций, поэтому их текст доступен только после рендера.
-      // Это клиентское измерение: при SSR отдаётся начальное значение (0 для
-      // компонентных children) до гидрации/измерения. Пересчёт идёт при изменении
-      // children/showLineNumbers/skeleton; динамические перерисовки внутри компонентных
-      // children не отслеживаются (принятое ограничение).
-      useLayoutEffect(() => {
+      // Меряем строки по отрендеренному DOM в isomorphic layout effect:
+      // компонентные children не извлекаются вызовом функций, поэтому их текст
+      // доступен только после рендера. На клиенте эффект выполняется синхронно
+      // после commit (до paint); при SSR используется fallback useEffect, серверная
+      // отрисовка остаётся с начальным значением, а гидрация/измерение досчитывает
+      // строки. Пересчёт идёт при изменении children/showLineNumbers/skeleton;
+      // динамические перерисовки внутри компонентных children не отслеживаются
+      // (принятое ограничение).
+      useIsomorphicLayoutEffect(() => {
         if (!showLineNumbers || skeleton) {
           setLinesCount((prev) => (prev === 0 ? prev : 0));
           return;
@@ -113,6 +120,7 @@ export const CodeBlockUi = memo(
           data-size={size}
           data-skeleton={skeleton || undefined}
           aria-busy={skeleton || undefined}
+          onKeyDown={onKeyDown}
         >
           {skeleton ? (
             <CodeSkeleton variant="block" language={language} title={title} copyable={copyable} />
@@ -147,6 +155,11 @@ export const CodeBlockUi = memo(
                 </pre>
               </div>
             </>
+          )}
+          {!skeleton && copyEnabled && (
+            <span role="status" aria-live="polite" className={styles.srOnly}>
+              {isCopied ? t('codeCopied') : ''}
+            </span>
           )}
         </div>
       );

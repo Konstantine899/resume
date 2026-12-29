@@ -2,10 +2,10 @@ import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
 import { ButtonWithIcon, type ButtonSize } from '@/shared/ui/Button';
 import { Icon } from '@/shared/ui/Icon';
-import type { LucideIcon } from 'lucide-react';
 import { Check, Copy } from 'lucide-react';
 import { memo } from 'react';
-import type { CodeLanguage } from '../../model/types';
+import type { CodeIcons, CodeLanguage } from '../../model/types';
+import { CODE_DEFAULTS } from '../../model/constants';
 import styles from './CodeBlockHeader.module.scss';
 
 export interface CodeBlockHeaderProps {
@@ -22,10 +22,7 @@ export interface CodeBlockHeaderProps {
   /** Отключить */
   disabled?: boolean;
   /** Кастомные иконки */
-  icons?: {
-    copy?: LucideIcon;
-    copied?: LucideIcon;
-  };
+  icons?: CodeIcons;
   /** Размер кнопки */
   copyButtonSize?: ButtonSize;
   /** Дополнительный класс */
@@ -49,12 +46,12 @@ export interface CodeBlockHeaderProps {
 const CodeBlockHeaderInner: React.FC<CodeBlockHeaderProps> = ({
   language,
   title,
-  copyable = false,
+  copyable = CODE_DEFAULTS.copyable,
   isCopied = false,
   onCopy,
-  disabled = false,
+  disabled = CODE_DEFAULTS.disabled,
   icons,
-  copyButtonSize = 'sm',
+  copyButtonSize = CODE_DEFAULTS.copyButtonSize,
   className,
 }) => {
   const { t } = useLanguage();
@@ -74,6 +71,11 @@ const CodeBlockHeaderInner: React.FC<CodeBlockHeaderProps> = ({
         {(language || title) && (
           <div className={styles.blockTitle}>
             {language && <span className={styles.language}>{language}</span>}
+            {language && title && (
+              <span className={styles.separator} aria-hidden="true">
+                ·
+              </span>
+            )}
             {title}
           </div>
         )}
@@ -83,6 +85,7 @@ const CodeBlockHeaderInner: React.FC<CodeBlockHeaderProps> = ({
       {copyable && !disabled && (
         <ButtonWithIcon
           variant="primary"
+          colorScheme={isCopied ? 'success' : 'brand'}
           size={copyButtonSize}
           leftIcon={
             <Icon
@@ -95,7 +98,7 @@ const CodeBlockHeaderInner: React.FC<CodeBlockHeaderProps> = ({
           onClick={onCopy}
           aria-label={copiedLabel ?? t('copyCode')}
           data-testid="code-copy-button"
-          className={classNames(styles.copyButton, isCopied && styles.copied)}
+          className={styles.copyButton}
         >
           {copiedLabel ?? t('copy')}
         </ButtonWithIcon>

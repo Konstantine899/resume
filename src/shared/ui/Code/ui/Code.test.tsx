@@ -1,9 +1,32 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { createRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Code } from './Code';
+import { Code, CODE_LANGUAGES } from '@/shared/ui/Code';
+
+vi.mock('@/shared/lib/i18n/hooks', () => ({
+  useLanguage: () => ({
+    t: (key: string, opts?: Record<string, unknown>) => {
+      const map: Record<string, string> = {
+        copy: 'Copy',
+        copied: 'Copied!',
+        copyCode: 'Copy code',
+        clickToCopy: 'Click to copy code',
+        codeCopied: 'Code copied to clipboard',
+        codeBlock: 'Code block',
+        codeBlockWithTitle: 'Code block: {{title}}',
+      };
+      let value = map[key] ?? key;
+      if (opts) {
+        for (const [k, val] of Object.entries(opts)) {
+          value = value.replace(new RegExp(`{{${k}}}`, 'g'), String(val));
+        }
+      }
+      return value;
+    },
+  }),
+}));
 
 // Mock navigator.clipboard
 const mockWriteText = vi.fn();
@@ -23,6 +46,35 @@ describe('Code (Integration)', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  describe('Public API', () => {
+    it('экспортирует runtime-список известных языков', () => {
+      expect(CODE_LANGUAGES).toEqual([
+        'typescript',
+        'javascript',
+        'css',
+        'html',
+        'json',
+        'bash',
+        'python',
+      ]);
+    });
+
+    it('поддерживает публичный <Code asChild> с ref и описанием копирования', () => {
+      const ref = createRef<HTMLElement>();
+      render(
+        <Code variant="inline" copyable asChild ref={ref}>
+          <span>run me</span>
+        </Code>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      expect(el.tagName).toBe('SPAN');
+      expect(el).toHaveAttribute('role', 'button');
+      expect(el).toHaveAttribute('aria-describedby');
+      expect(ref.current).toBe(el);
+    });
   });
 
   describe('Inline variant', () => {
@@ -45,6 +97,8 @@ describe('Code (Integration)', () => {
       const codeEl = screen.getByTestId('code-inline');
       expect(codeEl).toHaveAttribute('tabIndex', '0');
       expect(codeEl).toHaveAttribute('role', 'button');
+      expect(codeEl).not.toHaveAttribute('aria-label');
+      expect(codeEl).toHaveAttribute('aria-describedby');
     });
   });
 
@@ -141,6 +195,70 @@ describe('Code (Integration)', () => {
 
       expect(mockWriteText).not.toHaveBeenCalled();
     });
+
+    it('пробрасывает публичный onKeyDown в inline и активирует копирование после него', async () => {
+      const onKeyDown = vi.fn();
+      render(
+        <Code variant="inline" copyable onKeyDown={onKeyDown}>
+          npm install test
+        </Code>
+      );
+
+      fireEvent.keyDown(screen.getByTestId('code-inline'), { key: 'Enter' });
+
+      expect(onKeyDown).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => {
+        expect(mockWriteText).toHaveBeenCalledWith('npm install test');
+      });
+    });
+
+    it('не активирует inline-копирование, если публичный onKeyDown вызвал preventDefault', () => {
+      const onKeyDown = vi.fn((event: ReactKeyboardEvent<HTMLElement>) => {
+        event.preventDefault();
+      });
+      render(
+        <Code variant="inline" copyable onKeyDown={onKeyDown}>
+          npm install test
+        </Code>
+      );
+
+      const codeEl = screen.getByTestId('code-inline');
+      fireEvent.keyDown(codeEl, { key: 'Enter' });
+      fireEvent.keyDown(codeEl, { key: ' ' });
+
+      expect(onKeyDown).toHaveBeenCalledTimes(2);
+      expect(mockWriteText).not.toHaveBeenCalled();
+    });
+
+    it('пробрасывает onKeyDown в block на root region; кнопка копирования сохраняет нативные Enter/Space и не дублирует копирование', async () => {
+      const user = userEvent.setup();
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: mockWriteText },
+        writable: true,
+        configurable: true,
+      });
+      const onKeyDown = vi.fn();
+      render(
+        <Code variant="block" copyable onKeyDown={onKeyDown}>
+          const x = 10;
+        </Code>
+      );
+
+      const block = screen.getByTestId('code-block');
+      fireEvent.keyDown(block, { key: 'Enter' });
+      expect(onKeyDown).toHaveBeenCalledTimes(1);
+      expect(mockWriteText).not.toHaveBeenCalled();
+
+      const button = screen.getByTestId('code-copy-button');
+      button.focus();
+      await user.keyboard('{Enter}');
+
+      await vi.waitFor(() => {
+        expect(mockWriteText).toHaveBeenCalledTimes(1);
+      });
+      expect(onKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: 'Enter' }));
+      expect(onKeyDown).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('Copy flow', () => {
@@ -208,6 +326,24 @@ describe('Code (Integration)', () => {
       await vi.waitFor(() => {
         expect(mockWriteText).toHaveBeenCalledWith('line 1\nline 2');
       });
+    });
+
+    it('объявляет block-копирование status-регионом вне pre/code и не добавляет его в копируемый текст', async () => {
+      render(
+        <Code variant="block" copyable>
+          const x = 10;
+        </Code>
+      );
+
+      fireEvent.click(screen.getByTestId('code-copy-button'));
+
+      await vi.waitFor(() => {
+        expect(screen.getByRole('status')).toHaveTextContent('Code copied to clipboard');
+      });
+      const codeEl = screen.getByTestId('code-block').querySelector('code');
+      expect(codeEl).toBeInTheDocument();
+      expect(codeEl?.contains(screen.getByRole('status'))).toBe(false);
+      expect(mockWriteText).toHaveBeenCalledWith('const x = 10;');
     });
 
     it('не копирует, если дочерний onKeyDown вызвал preventDefault (asChild)', () => {

@@ -1,17 +1,13 @@
 @use '@/shared/styles/mixins' as *;
 
 .blockContainer {
-  width: 80%;
+  width: 100%;
   max-width: 100%;
   overflow: hidden;
   background: var(--color-surface);
   border: var(--divider-line-thickness) solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
   backdrop-filter: blur(var(--code-backdrop-blur));
-
-  @include sm {
-    width: 100%;
-  }
 
   /*
    * Cross-feature attribute contract: consumers (e.g. features/Skills) mark
@@ -28,7 +24,7 @@
   }
 
   [data-code-token='number'] {
-    color: var(--color-accent-muted);
+    color: var(--color-code-number);
   }
 
   [data-code-token='punctuation'] {
@@ -42,8 +38,6 @@
 
 .blockContent {
   width: 100%;
-
-  // 310px подобрано эмпирически для SkillsCode (~355px контента)
 
   // Обеспечивает скролл для типичного контента резюме
   max-height: var(--code-max-height);
@@ -144,6 +138,10 @@
 .lineNumber {
   min-width: var(--space-10);
   padding: 0 var(--space-2);
+}
+
+.srOnly {
+  @include visually-hidden;
 }
 
 @media (prefers-reduced-motion: reduce) {

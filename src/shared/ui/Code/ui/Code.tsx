@@ -29,9 +29,10 @@ export const Code = forwardRef<HTMLElement, CodeProps>(
       ariaLabel,
       icons,
       copyButtonSize,
-      skeleton = false,
+      skeleton = CODE_DEFAULTS.skeleton,
       asChild,
       copyTimeout,
+      onKeyDown,
     },
     ref
   ) => {
@@ -55,6 +56,7 @@ export const Code = forwardRef<HTMLElement, CodeProps>(
       skeleton,
       isCopied,
       onCopy: handleCopy,
+      onKeyDown,
       contentRef,
     };
 

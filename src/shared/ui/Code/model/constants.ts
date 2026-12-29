@@ -39,13 +39,7 @@ export const CODE_DEFAULTS = {
   showLineNumbers: false,
   copyable: false,
   disabled: false,
-} as const;
-
-/**
- * Константы для компонента Code
- */
-export const CODE_CONSTANTS = {
-  variants: CODE_VARIANTS,
-  sizes: CODE_SIZES,
-  defaults: CODE_DEFAULTS,
+  skeleton: false,
+  copyButtonSize: 'sm' as const,
+  copyTimeout: 2000,
 } as const;

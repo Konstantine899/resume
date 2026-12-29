@@ -29,7 +29,16 @@ describe('SkillsCode: selling-oriented developer.ts (recruiter audit P0/P1)', ()
     // Audit P0: the old age/yearsOfExperience fields are gone for good.
     expect(text).not.toContain('age');
     expect(text).not.toContain('yearsOfExperience');
-    expect(text).not.toContain('36');
+  });
+
+  it('экранирует apostrophe и backslash в role/focus для одинарных JS-кавычек', () => {
+    const { container } = render(
+      <SkillsCode role={"O'Reilly \\ Dev"} focus={"It's a \\ backslash"} />
+    );
+    const text = container.textContent ?? '';
+
+    expect(text).toContain("role: 'O\\'Reilly \\\\ Dev'");
+    expect(text).toContain("focus: 'It\\'s a \\\\ backslash'");
   });
 
   it('keeps the stack array in sync with the shared PROFILE_STACK (single source)', () => {

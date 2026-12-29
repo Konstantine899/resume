@@ -337,6 +337,7 @@
 
   // Derived from --color-success; re-declared in theme scopes that set it
   --code-copied-ring-color: color-mix(in srgb, var(--color-success) 20%, transparent);
+  --color-code-number: var(--color-success);
   --code-skeleton-inline-width-sm: 60px;
   --code-skeleton-inline-width-md: 80px;
   --code-skeleton-inline-width-lg: 120px;
@@ -344,6 +345,8 @@
   --code-skeleton-inline-height-lg: 1.5em;
   --code-skeleton-language-width: 36px;
   --code-skeleton-title-width: 120px;
+  --code-skeleton-language-height: 12px;
+  --code-skeleton-title-height: 14px;
 
   // Combobox tokens
   --combobox-list-max-height: 240px;
@@ -419,6 +422,7 @@
 
   // lightened to red-300 (6.2:1). success/warning already pass (5.0/5.2).
   --color-success: #22c55e;
+  --color-code-number: var(--color-success);
   --color-warning: #f59e0b;
   --color-error: #fca5a5;
   --color-success-muted: rgb(34 197 94 / 0.5);
@@ -602,6 +606,7 @@
 
   // Code tokens for light theme
   --code-copied-ring-color: color-mix(in srgb, var(--color-success) 20%, transparent);
+  --color-code-number: var(--color-success);
 
   // Text on status fills (light theme) — dark fills need white ink (see :root)
   --color-text-on-success: #fff;
