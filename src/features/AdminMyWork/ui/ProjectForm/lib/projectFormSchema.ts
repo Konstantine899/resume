@@ -64,8 +64,8 @@ export const ProjectFormSchema = ProjectFormDataSchema.extend({
 /**
  * Membership-checked techIcons field (technologies-crud D2): the ONLY rule
  * that needs the live catalog. The check rides the ARRAY schema, so inside
- * any object wrapper the issue path stays ['techIcons'] and the forms'
- * existing `errors.techIcons` alert keeps rendering.
+ * any object wrapper the issue path stays ['techIcons'] and both forms
+ * forward `errors.techIcons` to the Combobox `error` prop.
  */
 export const makeTechIconsFieldSchema = (validKeys: readonly string[]) =>
   ProjectFormSchema.shape.techIcons.refine((keys) => keys.every((key) => validKeys.includes(key)), {

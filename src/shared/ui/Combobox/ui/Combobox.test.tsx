@@ -597,27 +597,40 @@ describe('Combobox', () => {
     expect(input).toHaveValue('');
   });
 
-  it('moves the active option to the first or last option with Home and End', () => {
-    render(<Combobox values={[]} options={OPTIONS} onChange={vi.fn()} label="Tech" />);
+  it('moves the active option to the edge only while the listbox is displayed', () => {
+    const onChange = vi.fn();
+    render(<Combobox values={[]} options={OPTIONS} onChange={onChange} label="Tech" />);
     const input = screen.getByRole('combobox', { name: 'Tech' });
 
+    // Closed panel: Home/End keep native caret behavior and do not open it.
+    expect(fireEvent.keyDown(input, { key: 'Home' })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: 'End' })).toBe(true);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+    expect(input).not.toHaveAttribute('aria-activedescendant');
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Open panel with options: End activates last, Home activates first.
+    fireEvent.click(input);
+    expect(input).toHaveAttribute('aria-expanded', 'true');
     expect(fireEvent.keyDown(input, { key: 'End' })).toBe(false);
-    expect(screen.getByRole('listbox')).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Vue' })).toHaveClass(cls('active'));
 
     expect(fireEvent.keyDown(input, { key: 'Home' })).toBe(false);
     expect(screen.getByRole('option', { name: 'React' })).toHaveClass(cls('active'));
+    expect(onChange).not.toHaveBeenCalled();
 
+    // Closed via Escape: Home/End neither reopen nor activate.
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(fireEvent.keyDown(input, { key: 'Home' })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: 'End' })).toBe(true);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+    expect(input).not.toHaveAttribute('aria-activedescendant');
+    expect(onChange).not.toHaveBeenCalled();
 
-    expect(fireEvent.keyDown(input, { key: 'Home' })).toBe(false);
-    expect(screen.getByRole('listbox')).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'React' })).toHaveClass(cls('active'));
-
-    expect(fireEvent.keyDown(input, { key: 'End' })).toBe(false);
-    expect(screen.getByRole('option', { name: 'Vue' })).toHaveClass(cls('active'));
-
+    // Open panel with zero matches: keys are not prevented, status stays.
     fireEvent.change(input, { target: { value: 'zzz' } });
     expect(screen.queryByRole('option')).not.toBeInTheDocument();
     expect(fireEvent.keyDown(input, { key: 'Home' })).toBe(true);
@@ -712,6 +725,46 @@ describe('Combobox', () => {
     expect(status).toHaveClass(cls('empty'));
     expect(status).not.toHaveClass(cls('srOnly'));
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('keeps the empty status panel open across interaction and closes on blur', () => {
+    try {
+      vi.useFakeTimers();
+      const onChange = vi.fn();
+      render(<Combobox values={[]} options={[]} onChange={onChange} label="Tech" />);
+      const input = screen.getByRole('combobox', { name: 'Tech' });
+      fireEvent.click(input);
+
+      expect(input).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(input).not.toHaveAttribute('aria-controls');
+      let status = screen.getByRole('status');
+      expect(status).toHaveClass(cls('panel'));
+      expect(status).toHaveClass(cls('empty'));
+      expect(status).not.toHaveClass(cls('srOnly'));
+      expect(status).toHaveTextContent('No options');
+
+      expect(fireEvent.mouseDown(status)).toBe(false);
+      expect(fireEvent.click(status)).toBe(true);
+      expect(screen.getByRole('status')).toHaveTextContent('No options');
+      expect(input).toHaveAttribute('aria-expanded', 'true');
+      expect(onChange).not.toHaveBeenCalled();
+
+      fireEvent.pointerDown(status);
+      fireEvent.blur(input);
+      expect(input).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByRole('status')).toHaveTextContent('No options');
+
+      fireEvent.pointerUp(document);
+      vi.advanceTimersByTime(0);
+      fireEvent.blur(input);
+      expect(input).toHaveAttribute('aria-expanded', 'false');
+      status = screen.getByRole('status');
+      expect(status).toHaveClass(cls('srOnly'));
+      expect(status).toBeEmptyDOMElement();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('focuses the input without reopening the panel when a chip is removed', () => {
@@ -1032,12 +1085,46 @@ describe('Combobox', () => {
 
   it('marks the field required and renders Input wiring', () => {
     render(
-      <Combobox values={[]} options={OPTIONS} onChange={vi.fn()} label="Technology" required />
+      <>
+        <Combobox
+          id="plain-tech"
+          values={[]}
+          options={OPTIONS}
+          onChange={vi.fn()}
+          label="Plain technology"
+        />
+        <Combobox
+          id="required-tech"
+          values={[]}
+          options={OPTIONS}
+          onChange={vi.fn()}
+          label="Required technology"
+          required
+        />
+      </>
     );
-    const input = screen.getByRole('combobox', { name: 'Technology' });
-    expect(input).toBeRequired();
-    expect(input).toHaveAttribute('aria-required', 'true');
-    expect(screen.getByText('Technology').className).toContain('required');
+    const plainInput = screen.getByRole('combobox', { name: 'Plain technology' });
+    const requiredInput = screen.getByRole('combobox', { name: 'Required technology' });
+    expect(plainInput).not.toBeRequired();
+    expect(plainInput).not.toHaveAttribute('aria-required');
+    expect(requiredInput).toBeRequired();
+    expect(requiredInput).toHaveAttribute('aria-required', 'true');
+
+    const plainLabel = document.querySelector('label[for="plain-tech"]');
+    const requiredLabel = document.querySelector('label[for="required-tech"]');
+    if (!(plainLabel instanceof HTMLLabelElement) || !(requiredLabel instanceof HTMLLabelElement)) {
+      throw new Error('Combobox labels were not found');
+    }
+    const labelTokens = (label: HTMLLabelElement): Set<string> =>
+      new Set(label.className.split(/\s+/).filter(Boolean));
+    const plainTokens = labelTokens(plainLabel);
+    const requiredTokens = labelTokens(requiredLabel);
+    for (const token of plainTokens) {
+      expect(requiredTokens.has(token)).toBe(true);
+    }
+    const extraTokens = [...requiredTokens].filter((token) => !plainTokens.has(token));
+    expect(extraTokens).toHaveLength(1);
+    expect(requiredTokens.size).toBe(plainTokens.size + 1);
   });
 
   it('does not mark the field required by default', () => {

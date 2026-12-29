@@ -306,7 +306,14 @@ export const AccessibleNameFallback: Story = {
 
 /**
  * Native input props are forwarded to the input and custom ids drive ARIA ids.
- * `list`, `type` and `required` are intentionally omitted; use the own
+ * Controlled/component-owned props (`value`, `defaultValue`, `checked`,
+ * `defaultChecked`, `onChange`, `onBlur`, `onFocus`, `onClick`, `onKeyDown`),
+ * own-prop duplicates (`id`, `className`, `disabled`, `placeholder`,
+ * `required`), managed role/ARIA attributes (`role`, `aria-label`,
+ * `aria-labelledby`, `aria-describedby`, `aria-controls`, `aria-expanded`,
+ * `aria-activedescendant`, `aria-autocomplete`, `aria-invalid`, `aria-busy`,
+ * `aria-required`) and unsupported native attrs (`list`, `type`, `size`,
+ * `readOnly`, `children`) are intentionally omitted. Use the own
  * `required`/`error`/`helperText` props wired through Input instead.
  */
 export const NativeInputProps: Story = {
@@ -428,6 +435,6 @@ export const Required: Story = {
 
     await expect(input).toBeRequired();
     await expect(input).toHaveAttribute('aria-required', 'true');
-    await expect(canvas.getByText('Required technology').className).toContain('required');
+    await expect(canvas.getByText('Required technology')).toHaveAttribute('for', input.id);
   },
 };

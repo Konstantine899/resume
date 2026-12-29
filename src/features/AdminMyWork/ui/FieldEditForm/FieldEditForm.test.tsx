@@ -10,7 +10,7 @@
 // x-request-id log + error toast, year '' → undefined, metric-N splices
 // the indexed entry.
 
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '@/entities/Project';
 import { TECHNOLOGIES_SEED } from '@/entities/Technology';
@@ -297,6 +297,45 @@ describe('FieldEditForm (mywork)', () => {
 
     await waitFor(() => expect(updateArgs()).toHaveLength(1));
     expect(updateArgs()[0]?.body).toEqual({ metrics: ['1M+ users', 'p95 90ms'] });
+  });
+
+  it('forwards stale techIcons membership errors to the Combobox error prop', async () => {
+    renderForm('techIcons', { project: { ...PROJECT, techIcons: ['cobol'] } });
+    const techCombobox = screen.getByRole('combobox', { name: 'projectFieldTech' });
+    fireEvent.click(techCombobox);
+    fireEvent.click(
+      screen.getByRole('option', {
+        name: TECHNOLOGIES_SEED[0]?.name ?? 'React',
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'projectSave' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('projectTechRequired');
+    expect(updateArgs()).toHaveLength(0);
+    expect(techCombobox).toHaveAttribute('aria-invalid', 'true');
+    expect(techCombobox).toHaveAttribute('aria-describedby', alert.id);
+  });
+
+  it('clears the stale techIcons alert immediately when the stale chip is removed', async () => {
+    renderForm('techIcons', { project: { ...PROJECT, techIcons: ['cobol'] } });
+    const techCombobox = screen.getByRole('combobox', { name: 'projectFieldTech' });
+    fireEvent.click(techCombobox);
+    fireEvent.click(
+      screen.getByRole('option', {
+        name: TECHNOLOGIES_SEED[0]?.name ?? 'React',
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'projectSave' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('projectTechRequired');
+    expect(updateArgs()).toHaveLength(0);
+
+    const cobolChip = screen.getByText('cobol');
+    fireEvent.click(within(cobolChip).getByRole('button', { name: 'comboboxRemove' }));
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(updateArgs()).toHaveLength(0);
   });
 
   it('category Select sends the picked enum value', async () => {

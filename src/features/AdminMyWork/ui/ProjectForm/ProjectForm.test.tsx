@@ -350,6 +350,46 @@ describe('ProjectForm: validation (§7, i18n-first)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('projectMetricInvalid');
     expect(createBodies()).toHaveLength(0);
   });
+
+  it('forwards stale techIcons membership errors to the Combobox error prop', async () => {
+    const [seedProject] = seedProjects;
+    if (!seedProject) {
+      throw new Error('seed project is missing');
+    }
+    const project: Project = { ...seedProject, techIcons: ['cobol'] };
+    renderEdit(project);
+
+    fireEvent.change(titleInput(), { target: { value: 'Dirty project title' } });
+    fireEvent.click(saveButton());
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('projectTechRequired');
+    expect(updateArgs()).toHaveLength(0);
+    const techCombobox = screen.getByRole('combobox', { name: 'projectFieldTech' });
+    expect(techCombobox).toHaveAttribute('aria-invalid', 'true');
+    expect(techCombobox).toHaveAttribute('aria-describedby', alert.id);
+  });
+
+  it('clears the stale techIcons alert immediately when the stale chip is removed', async () => {
+    const [seedProject] = seedProjects;
+    if (!seedProject) {
+      throw new Error('seed project is missing');
+    }
+    const project: Project = { ...seedProject, techIcons: ['cobol'] };
+    renderEdit(project);
+
+    fireEvent.change(titleInput(), { target: { value: 'Dirty project title' } });
+    fireEvent.click(saveButton());
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('projectTechRequired');
+    expect(updateArgs()).toHaveLength(0);
+
+    const cobolChip = screen.getByText('cobol');
+    fireEvent.click(within(cobolChip).getByRole('button', { name: 'comboboxRemove' }));
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(updateArgs()).toHaveLength(0);
+  });
 });
 
 describe('ProjectForm: create payload (E2 §4.2)', () => {
