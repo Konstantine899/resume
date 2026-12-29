@@ -466,7 +466,7 @@
   "codeBlockWithTitle": "Блок кода: {{title}}",
   "comboboxLabel": "Выпадающий список",
   "comboboxNoOptions": "Нет вариантов",
-  "comboboxRemove": "Удалить",
+  "comboboxRemove": "Удалить {{label}}",
   "paginationNav": "Пагинация",
   "paginationPrevious": "Предыдущая страница",
   "paginationNext": "Следующая страница",

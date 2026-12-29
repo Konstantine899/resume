@@ -9,9 +9,11 @@ import styles from './Combobox.module.scss';
 
 vi.mock('@/shared/lib/i18n', () => ({
   useLanguage: () => ({
-    t: (key: string) => {
+    t: (key: string, options?: { label?: string }) => {
       if (key === 'comboboxLabel') return 'Combobox';
-      if (key === 'comboboxRemove') return 'Remove';
+      if (key === 'comboboxRemove') {
+        return options?.label ? `Remove ${options.label}` : 'Remove';
+      }
       if (key === 'comboboxNoOptions') return 'No options';
       return key;
     },
@@ -40,6 +42,11 @@ const REACT_OPTION: ComboboxOption = {
 };
 
 const OPTIONS: ComboboxOption[] = [REACT_OPTION, { value: 'vue', label: 'Vue' }];
+
+const READONLY_OPTIONS = [
+  { value: 'react', label: 'React', description: 'UI library' },
+  { value: 'vue', label: 'Vue' },
+] as const;
 
 type ControlledProps = Partial<Omit<ComboboxProps, 'values' | 'options' | 'onChange'>> & {
   initialValues?: string[];
@@ -957,5 +964,127 @@ describe('Combobox', () => {
 
   it('exposes displayName "Combobox"', () => {
     expect(Combobox.displayName).toBe('Combobox');
+  });
+
+  it('renders error text with role alert, aria-invalid and aria-describedby', () => {
+    render(
+      <Combobox
+        id="tech"
+        values={[]}
+        options={OPTIONS}
+        onChange={vi.fn()}
+        label="Technology"
+        error="Technology is required"
+      />
+    );
+    const input = screen.getByRole('combobox', { name: 'Technology' });
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Technology is required');
+    expect(alert).toHaveAttribute('id', 'tech-error');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveAttribute('aria-describedby', 'tech-error');
+  });
+
+  it('keeps aria-invalid false and no describedby without error or helperText', () => {
+    render(<Combobox values={[]} options={OPTIONS} onChange={vi.fn()} label="Technology" />);
+    const input = screen.getByRole('combobox', { name: 'Technology' });
+    expect(input).toHaveAttribute('aria-invalid', 'false');
+    expect(input).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('renders helperText and references it from aria-describedby', () => {
+    render(
+      <Combobox
+        id="tech"
+        values={[]}
+        options={OPTIONS}
+        onChange={vi.fn()}
+        label="Technology"
+        helperText="Pick at least one technology"
+      />
+    );
+    const input = screen.getByRole('combobox', { name: 'Technology' });
+    const helper = screen.getByText('Pick at least one technology');
+    expect(helper).toHaveAttribute('id', 'tech-helper');
+    expect(input).toHaveAttribute('aria-describedby', 'tech-helper');
+    expect(input).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it('gives error precedence over helperText, matching Input semantics', () => {
+    render(
+      <Combobox
+        id="tech"
+        values={[]}
+        options={OPTIONS}
+        onChange={vi.fn()}
+        label="Technology"
+        error="Technology is required"
+        helperText="Pick at least one technology"
+      />
+    );
+    const input = screen.getByRole('combobox', { name: 'Technology' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Technology is required');
+    expect(screen.queryByText('Pick at least one technology')).not.toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveAttribute('aria-describedby', 'tech-error');
+  });
+
+  it('marks the field required and renders Input wiring', () => {
+    render(
+      <Combobox values={[]} options={OPTIONS} onChange={vi.fn()} label="Technology" required />
+    );
+    const input = screen.getByRole('combobox', { name: 'Technology' });
+    expect(input).toBeRequired();
+    expect(input).toHaveAttribute('aria-required', 'true');
+    expect(screen.getByText('Technology').className).toContain('required');
+  });
+
+  it('does not mark the field required by default', () => {
+    render(<Combobox values={[]} options={OPTIONS} onChange={vi.fn()} label="Technology" />);
+    const input = screen.getByRole('combobox', { name: 'Technology' });
+    expect(input).not.toBeRequired();
+    expect(input).not.toHaveAttribute('aria-required');
+  });
+
+  it('accepts readonly values and options without mutating them', () => {
+    const onChange = vi.fn();
+    const readonlyValues: readonly string[] = ['react'];
+    render(
+      <Combobox
+        values={readonlyValues}
+        options={READONLY_OPTIONS}
+        onChange={onChange}
+        label="Technology"
+      />
+    );
+    const input = screen.getByRole('combobox', { name: 'Technology' });
+    expect(screen.getByRole('button', { name: 'Remove React' })).toBeInTheDocument();
+    expect(readonlyValues).toEqual(['react']);
+
+    fireEvent.change(input, { target: { value: 'vu' } });
+    expect(screen.getByRole('option', { name: 'Vue' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'React' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('option', { name: 'Vue' }));
+    expect(onChange).toHaveBeenCalledWith(['react', 'vue']);
+    expect(READONLY_OPTIONS).toHaveLength(2);
+  });
+
+  it('uses interpolated remove labels for selected chips', () => {
+    render(<Combobox values={['react', 'vue']} options={OPTIONS} onChange={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Remove React' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove Vue' })).toBeInTheDocument();
+  });
+
+  it('exposes only the documented constants in COMBOBOX_CONSTANTS', () => {
+    expect(Object.keys(COMBOBOX_CONSTANTS).sort()).toEqual([
+      'INPUT_ID_PREFIX',
+      'LISTBOX_ID_SUFFIX',
+      'OPTION_ID_SUFFIX',
+    ]);
+    expect(COMBOBOX_CONSTANTS.INPUT_ID_PREFIX).toBe('combobox-input-');
+    expect(COMBOBOX_CONSTANTS.LISTBOX_ID_SUFFIX).toBe('-listbox');
+    expect(COMBOBOX_CONSTANTS.OPTION_ID_SUFFIX).toBe('-o-');
   });
 });

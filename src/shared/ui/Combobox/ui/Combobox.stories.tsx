@@ -99,6 +99,20 @@ const meta = {
       control: 'boolean',
       description: 'Blocks interaction and closes the open panel',
     },
+    error: {
+      control: 'text',
+      description:
+        'Forwarded to Input: role="alert", aria-invalid and aria-describedby (takes precedence over helperText)',
+    },
+    helperText: {
+      control: 'text',
+      description:
+        'Forwarded to Input helper text wired via aria-describedby; hidden when error is set',
+    },
+    required: {
+      control: 'boolean',
+      description: 'Forwarded to Input: native required, aria-required="true" and label indicator',
+    },
   },
   args: {
     values: [],
@@ -290,7 +304,11 @@ export const AccessibleNameFallback: Story = {
   },
 };
 
-/** Native input props are forwarded to the input and custom ids drive ARIA ids. */
+/**
+ * Native input props are forwarded to the input and custom ids drive ARIA ids.
+ * `list`, `type` and `required` are intentionally omitted; use the own
+ * `required`/`error`/`helperText` props wired through Input instead.
+ */
 export const NativeInputProps: Story = {
   args: {
     id: 'storybook-tech-picker',
@@ -373,5 +391,43 @@ export const EscapeClearsQuery: Story = {
     await expect(input).toHaveValue('');
     await expect(input).toHaveAttribute('aria-expanded', 'false');
     await expect(canvas.queryByRole('listbox')).not.toBeInTheDocument();
+  },
+};
+
+/** Error is announced via role="alert" and takes precedence over helperText. */
+export const ErrorAndHelper: Story = {
+  args: {
+    label: 'Error technology',
+    values: ['react'],
+    error: 'Technology is required',
+    helperText: 'Pick at least one technology',
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole('combobox', { name: 'Error technology' });
+    const alert = canvas.getByRole('alert');
+
+    await expect(canvas.getByText('Error technology')).toHaveAttribute('for', input.id);
+    await expect(alert).toHaveTextContent('Technology is required');
+    await expect(alert).toHaveAttribute('id', `${input.id}-error`);
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await expect(input).toHaveAttribute('aria-describedby', `${input.id}-error`);
+    await expect(canvas.queryByText('Pick at least one technology')).not.toBeInTheDocument();
+  },
+};
+
+/** Required forwards native required, aria-required and the label indicator via Input. */
+export const Required: Story = {
+  args: {
+    label: 'Required technology',
+    required: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole('combobox', { name: 'Required technology' });
+
+    await expect(input).toBeRequired();
+    await expect(input).toHaveAttribute('aria-required', 'true');
+    await expect(canvas.getByText('Required technology').className).toContain('required');
   },
 };

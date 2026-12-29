@@ -466,7 +466,7 @@
   "codeBlockWithTitle": "Code block: {{title}}",
   "comboboxLabel": "Combobox",
   "comboboxNoOptions": "No options",
-  "comboboxRemove": "Remove",
+  "comboboxRemove": "Remove {{label}}",
   "paginationNav": "Pagination",
   "paginationPrevious": "Previous page",
   "paginationNext": "Next page",
