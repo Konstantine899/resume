@@ -20,9 +20,9 @@
       }
     },
     "total": {
-      "maxSize": 966656,
+      "maxSize": 974848,
       "maxSizeGzip": 284672,
-      "description": "Raised 958464 -> 966656 (936 -> 944 KiB) with human approval for E12 admin import UI (fresh build total 965,469 bytes / 942.84 KiB, measured 2026-12-24). Previous: Raised 954368 -> 958464 (932 -> 936 KiB) for PR #404 (E6 site settings resume URL form + public resume link; measured CI total 934.9 KiB, 2026-12-22, branch feature/e6-site-settings)."
+      "description": "Raised 966656 -> 974848 (944 -> 952 KiB) with human approval for Combobox review fixes (active option by value, click activation, ref/native input props, comboboxLabel i18n key; measured ~967,0xx bytes / 944.4 KiB, 2026-12-29). Previous: Raised 958464 -> 966656 (936 -> 944 KiB) with human approval for E12 admin import UI (fresh build total 965,469 bytes / 942.84 KiB, measured 2026-12-24). Previous: Raised 954368 -> 958464 (932 -> 936 KiB) for PR #404 (E6 site settings resume URL form + public resume link; measured CI total 934.9 KiB, 2026-12-22, branch feature/e6-site-settings)."
     },
     "assets": {
       "maxSize": 445000,
