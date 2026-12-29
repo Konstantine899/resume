@@ -28,7 +28,7 @@
 }
 
 .removeButton {
-  // WCAG 2.2 SC 2.5.8 target-size floor (--space-6 = 24px).
+  // WCAG 2.2 SC 2.5.8 target-size floor (--space-6 supplies the minimum target size).
   display: inline-flex;
   align-items: center;
   justify-content: center;
