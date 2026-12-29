@@ -111,7 +111,8 @@ const meta = {
     },
     required: {
       control: 'boolean',
-      description: 'Forwarded to Input: native required, aria-required="true" and label indicator',
+      description:
+        'Marks required selection: forwarded to Input with nativeRequired=false, so aria-required="true" and label indicator only (no native required)',
     },
   },
   args: {
@@ -314,7 +315,9 @@ export const AccessibleNameFallback: Story = {
  * `aria-activedescendant`, `aria-autocomplete`, `aria-invalid`, `aria-busy`,
  * `aria-required`) and unsupported native attrs (`list`, `type`, `size`,
  * `readOnly`, `children`) are intentionally omitted. Use the own
- * `required`/`error`/`helperText` props wired through Input instead.
+ * `required`/`error`/`helperText` props wired through Input instead
+ * (`required` means required selection: aria-required and label indicator,
+ * no native required on the search input).
  */
 export const NativeInputProps: Story = {
   args: {
@@ -423,7 +426,7 @@ export const ErrorAndHelper: Story = {
   },
 };
 
-/** Required forwards native required, aria-required and the label indicator via Input. */
+/** Required marks required selection: aria-required and label indicator via Input, no native required. */
 export const Required: Story = {
   args: {
     label: 'Required technology',
@@ -433,7 +436,8 @@ export const Required: Story = {
     const canvas = within(canvasElement);
     const input = canvas.getByRole('combobox', { name: 'Required technology' });
 
-    await expect(input).toBeRequired();
+    await expect(input).not.toHaveAttribute('required');
+    await expect(input).toHaveProperty('required', false);
     await expect(input).toHaveAttribute('aria-required', 'true');
     await expect(canvas.getByText('Required technology')).toHaveAttribute('for', input.id);
   },

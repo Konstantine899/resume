@@ -560,6 +560,14 @@ describe('Input', () => {
       expect(input).toHaveAttribute('required');
     });
 
+    it('omits native required but keeps aria-required and label indicator when nativeRequired is false', () => {
+      render(<Input label="Search" required nativeRequired={false} />);
+      const input = screen.getByRole('textbox', { name: 'Search' });
+      expect(input).not.toHaveAttribute('required');
+      expect(input).toHaveAttribute('aria-required', 'true');
+      expect(screen.getByText('Search')).toHaveClass(/required/);
+    });
+
     it('forwards minLength attribute', () => {
       render(<Input minLength={5} />);
       expect(screen.getByRole('textbox')).toHaveAttribute('minlength', '5');
@@ -801,6 +809,17 @@ describe('Input', () => {
       );
       const input = screen.getByLabelText('Email');
       expect(input).toHaveAttribute('aria-invalid', 'true');
+      expect(input).toHaveAttribute('aria-required', 'true');
+    });
+
+    it('omits native required on asChild child when nativeRequired is false', () => {
+      render(
+        <Input asChild label="Search" required nativeRequired={false}>
+          <input />
+        </Input>
+      );
+      const input = screen.getByLabelText('Search');
+      expect(input).not.toHaveAttribute('required');
       expect(input).toHaveAttribute('aria-required', 'true');
     });
 

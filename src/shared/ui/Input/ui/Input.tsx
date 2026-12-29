@@ -73,6 +73,7 @@ function InputImpl<C extends React.ElementType = 'input'>({
   disabled,
   readOnly,
   required,
+  nativeRequired = true,
   showCounter = false,
   clearable = false,
   onClear,
@@ -94,6 +95,9 @@ function InputImpl<C extends React.ElementType = 'input'>({
   // placeholder and readOnly (select has neither attribute).
   const isFormControl = isInputElement || Tag === 'textarea' || Tag === 'select';
   const isTextFormControl = isInputElement || Tag === 'textarea';
+  // Native constraint validation is opt-out for composite widgets whose
+  // native control is a filter input rather than the value owner.
+  const nativeRequiredValue = required && nativeRequired;
 
   // Генерация уникальных ID для accessibility
   const generatedId = useId();
@@ -305,7 +309,7 @@ function InputImpl<C extends React.ElementType = 'input'>({
             className: classNames(inputClasses, asChildChildProps.className as string | undefined),
             disabled: disabled || undefined,
             readOnly: readOnly || undefined,
-            required: required || undefined,
+            required: nativeRequiredValue || undefined,
             'aria-required': required || undefined,
             'aria-invalid': ariaInvalid,
             'aria-busy': loading ? true : undefined,
@@ -331,7 +335,7 @@ function InputImpl<C extends React.ElementType = 'input'>({
             className={inputClasses}
             disabled={isFormControl ? disabled : undefined}
             readOnly={isTextFormControl ? readOnly : undefined}
-            required={isFormControl ? required : undefined}
+            required={isFormControl ? nativeRequiredValue : undefined}
             aria-required={required || undefined}
             aria-invalid={ariaInvalid}
             aria-busy={loading ? true : undefined}

@@ -18,6 +18,14 @@ export type InputOwnProps = {
   fullWidth?: boolean;
   helperText?: string;
   required?: boolean;
+  /**
+   * Управляет нативным атрибутом `required` (по умолчанию `true`).
+   * При `false` `required` всё ещё выставляет `aria-required="true"` и
+   * индикатор обязательности в `label`, но не добавляет нативный `required`
+   * на элемент управления (для составных виджетов, чей нативный контрол —
+   * фильтр, а не владелец значения).
+   */
+  nativeRequired?: boolean;
   showPasswordToggle?: boolean;
   onClear?: () => void;
   asChild?: boolean;

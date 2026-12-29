@@ -50,7 +50,7 @@ import { Textarea } from '@/shared/ui/Textarea';
 import { Tooltip } from '@/shared/ui/Tooltip';
 import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
 import { zodResolver } from '@hookform/resolvers/zod';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useDispatch, useSelector } from 'react-redux';
 import { uploadImage } from '@/shared/lib/imageUpload';
@@ -70,6 +70,9 @@ import styles from './ProjectForm.module.scss';
 
 /** The two editable locales — the field order is en then ru everywhere. */
 const LOCALES = ['en', 'ru'] as const;
+
+/** Stable fallback so an unset multiselect value does not defeat memoization. */
+const EMPTY_TECH_ICONS: readonly string[] = [];
 
 export interface ProjectFormProps {
   className?: string;
@@ -118,6 +121,23 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
   // every keystroke/validation/reset flows through RHF state into the DOM
   // (useWatch, NOT watch(): React Compiler incompatible-library rule).
   const values = useWatch({ control });
+
+  const techOptions = useMemo(
+    () =>
+      technologies.map((technology) => ({
+        value: technology.key,
+        label: technology.name ?? technology.key,
+        iconUrl: technology.url,
+      })),
+    [technologies]
+  );
+
+  const handleTechChange = useCallback(
+    (next: string[]) => {
+      setValue('techIcons', next, { shouldDirty: true, shouldValidate: true });
+    },
+    [setValue]
+  );
 
   const toggleFeatured = () => {
     setValue('featured', !values.featured, { shouldDirty: true });
@@ -231,16 +251,10 @@ export const ProjectForm: React.FC<ProjectFormProps> = ({
         <Heading level={3}>{t('projectFieldTech')}</Heading>
         <Combobox
           label={t('projectFieldTech')}
-          values={values.techIcons ?? []}
-          options={technologies.map((technology) => ({
-            value: technology.key,
-            label: technology.name ?? technology.key,
-            iconUrl: technology.url,
-          }))}
+          values={values.techIcons ?? EMPTY_TECH_ICONS}
+          options={techOptions}
           error={errors.techIcons ? t('projectTechRequired') : undefined}
-          onChange={(next) =>
-            setValue('techIcons', next, { shouldDirty: true, shouldValidate: true })
-          }
+          onChange={handleTechChange}
           placeholder={t('projectFieldTech')}
         />
       </div>

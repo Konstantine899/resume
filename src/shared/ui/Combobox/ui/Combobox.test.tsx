@@ -245,7 +245,7 @@ describe('Combobox', () => {
     expect(screen.queryByRole('button', { name: 'Remove React' })).not.toBeInTheDocument();
   });
 
-  it('prevents mousedown default inside the panel and selects once on click', async () => {
+  it('prevents mousedown default on options only and selects once on click', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Combobox values={[]} options={OPTIONS} onChange={onChange} label="Tech" />);
@@ -254,12 +254,14 @@ describe('Combobox', () => {
     await user.click(input);
     const listbox = screen.getByRole('listbox');
     const option = screen.getByRole('option', { name: 'React' });
+    const optionLabel = within(option).getByText('React');
 
-    expect(fireEvent.mouseDown(listbox)).toBe(false);
+    expect(fireEvent.mouseDown(listbox)).toBe(true);
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole('listbox')).toBeInTheDocument();
 
     expect(fireEvent.mouseDown(option)).toBe(false);
+    expect(fireEvent.mouseDown(optionLabel)).toBe(false);
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole('listbox')).toBeInTheDocument();
 
@@ -524,10 +526,37 @@ describe('Combobox', () => {
 
     fireEvent.pointerDown(option);
     fireEvent.pointerCancel(option);
+    expect(input).toHaveFocus();
     fireEvent.blur(input);
 
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     expect(input).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('keeps the listbox open during a scrollbar/padding drag and restores input focus on pointerup', async () => {
+    const onChange = vi.fn();
+    render(<Combobox values={[]} options={OPTIONS} onChange={onChange} label="Tech" />);
+    const input = screen.getByRole('combobox', { name: 'Tech' });
+    fireEvent.change(input, { target: { value: 're' } });
+    const listbox = screen.getByRole('listbox');
+    expect(input).toHaveValue('re');
+
+    fireEvent.pointerDown(listbox);
+    fireEvent.blur(input);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-expanded', 'true');
+    expect(input).toHaveValue('re');
+
+    fireEvent.pointerUp(document);
+    expect(input).toHaveFocus();
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.blur(input);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+    expect(input).toHaveValue('');
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it('removes document pointer listeners after closing and unmounting', () => {
@@ -744,7 +773,7 @@ describe('Combobox', () => {
       expect(status).not.toHaveClass(cls('srOnly'));
       expect(status).toHaveTextContent('No options');
 
-      expect(fireEvent.mouseDown(status)).toBe(false);
+      expect(fireEvent.mouseDown(status)).toBe(true);
       expect(fireEvent.click(status)).toBe(true);
       expect(screen.getByRole('status')).toHaveTextContent('No options');
       expect(input).toHaveAttribute('aria-expanded', 'true');
@@ -756,6 +785,7 @@ describe('Combobox', () => {
       expect(screen.getByRole('status')).toHaveTextContent('No options');
 
       fireEvent.pointerUp(document);
+      expect(input).toHaveFocus();
       vi.advanceTimersByTime(0);
       fireEvent.blur(input);
       expect(input).toHaveAttribute('aria-expanded', 'false');
@@ -1083,7 +1113,7 @@ describe('Combobox', () => {
     expect(input).toHaveAttribute('aria-describedby', 'tech-error');
   });
 
-  it('marks the field required and renders Input wiring', () => {
+  it('marks required selection with aria-required and label indicator but no native required', () => {
     render(
       <>
         <Combobox
@@ -1106,8 +1136,10 @@ describe('Combobox', () => {
     const plainInput = screen.getByRole('combobox', { name: 'Plain technology' });
     const requiredInput = screen.getByRole('combobox', { name: 'Required technology' });
     expect(plainInput).not.toBeRequired();
+    expect(plainInput).not.toHaveAttribute('required');
     expect(plainInput).not.toHaveAttribute('aria-required');
-    expect(requiredInput).toBeRequired();
+    expect(requiredInput).not.toHaveAttribute('required');
+    expect(requiredInput).toHaveProperty('required', false);
     expect(requiredInput).toHaveAttribute('aria-required', 'true');
 
     const plainLabel = document.querySelector('label[for="plain-tech"]');
