@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { createElement } from 'react';
+import { describe, it, expect, vi } from 'vitest';
+import { Fragment, createElement, forwardRef, memo, useState } from 'react';
 import { extractTextFromNode } from './extractTextFromNode';
 
 describe('extractTextFromNode', () => {
@@ -51,6 +51,17 @@ describe('extractTextFromNode', () => {
     expect(extractTextFromNode(element)).toBe('const x = 10;');
   });
 
+  it('извлекает текст из React.Fragment', () => {
+    const element = createElement(
+      Fragment,
+      null,
+      createElement('span', null, 'a'),
+      'b',
+      createElement(Fragment, null, 'c')
+    );
+    expect(extractTextFromNode(element)).toBe('abc');
+  });
+
   it('извлекает текст из вложенных массивов', () => {
     expect(extractTextFromNode([['a', 'b'], ['c']])).toBe('abc');
   });
@@ -69,18 +80,29 @@ describe('extractTextFromNode', () => {
     expect(extractTextFromNode(nonReactNode)).toBe('');
   });
 
-  it('извлекает текст из функционального компонента без hooks', () => {
-    // Простые функциональные компоненты без hooks работают
-    const MyComponent = () => createElement('span', null, 'Hello');
-    const element = createElement(MyComponent);
-    expect(extractTextFromNode(element)).toBe('Hello');
+  it('не вызывает функциональный компонент и возвращает пустую строку', () => {
+    const Component = vi.fn(() => createElement('span', null, 'Hello'));
+    const element = createElement(Component);
+    expect(extractTextFromNode(element)).toBe('');
+    expect(Component).not.toHaveBeenCalled();
   });
 
-  it('извлекает текст из children компонента с props', () => {
-    // Компоненты-обёртки извлекают текст из children
-    const Wrapper = ({ children }: { children: React.ReactNode }) =>
-      createElement('div', null, children);
-    const element = createElement(Wrapper, null, createElement('span', null, 'Content'));
-    expect(extractTextFromNode(element)).toBe('Content');
+  it('не падает на компоненте с hooks и возвращает пустую строку', () => {
+    const Hookful = () => {
+      const [value] = useState(0);
+      return createElement('span', null, `value ${value}`);
+    };
+    const element = createElement(Hookful);
+    expect(() => extractTextFromNode(element)).not.toThrow();
+    expect(extractTextFromNode(element)).toBe('');
+  });
+
+  it('возвращает пустую строку для forwardRef и memo компонентов', () => {
+    const Forward = forwardRef<HTMLSpanElement>((_, ref) =>
+      createElement('span', { ref }, 'forward')
+    );
+    const Memo = memo(() => createElement('span', null, 'memo'));
+    expect(extractTextFromNode(createElement(Forward))).toBe('');
+    expect(extractTextFromNode(createElement(Memo))).toBe('');
   });
 });

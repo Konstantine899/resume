@@ -1,4 +1,4 @@
-import { forwardRef, useCallback } from 'react';
+import { forwardRef, useCallback, useRef } from 'react';
 import type { CodeProps } from '../model/types';
 import { CODE_DEFAULTS } from '../model/constants';
 import { useCopyCode } from '../lib/hooks/useCopyCode';
@@ -16,47 +16,67 @@ export const Code = forwardRef<HTMLElement, CodeProps>(
     {
       children,
       variant = CODE_DEFAULTS.variant,
+      size,
+      language,
+      showLineNumbers,
+      copyable,
+      maxHeight,
+      className,
+      title,
       onCopy,
       onCopyResult,
+      disabled,
+      ariaLabel,
+      icons,
+      copyButtonSize,
       skeleton = false,
       asChild,
       copyTimeout,
-      ...props
     },
     ref
   ) => {
-    const copyEnabled = Boolean(props.copyable) && !props.disabled;
+    const contentRef = useRef<HTMLElement | null>(null);
+    const getText = useCallback(() => contentRef.current?.textContent ?? '', []);
+    const copyEnabled = Boolean(copyable) && !disabled;
     const { isCopied, handleCopy } = useCopyCode(children, {
       onCopyResult,
       onCopy,
       copyTimeout,
       enabled: !skeleton && copyEnabled,
+      getText,
     });
 
-    const handleKeyDown = useCallback(
-      (event: React.KeyboardEvent) => {
-        if (copyEnabled && (event.key === 'Enter' || event.key === ' ')) {
-          event.preventDefault();
-          handleCopy();
-        }
-      },
-      [copyEnabled, handleCopy]
-    );
-
     const commonProps = {
-      ...props,
+      size,
+      copyable,
+      disabled,
+      className,
+      ariaLabel,
       skeleton,
       isCopied,
       onCopy: handleCopy,
-      onKeyDown: handleKeyDown,
+      contentRef,
     };
 
-    return variant === 'inline' ? (
-      <CodeInlineUi {...commonProps} ref={ref} asChild={asChild}>
-        {children}
-      </CodeInlineUi>
-    ) : (
-      <CodeBlockUi {...commonProps} ref={ref as React.Ref<HTMLDivElement>}>
+    if (variant === 'inline') {
+      return (
+        <CodeInlineUi {...commonProps} ref={ref} asChild={asChild}>
+          {children}
+        </CodeInlineUi>
+      );
+    }
+
+    return (
+      <CodeBlockUi
+        {...commonProps}
+        language={language}
+        showLineNumbers={showLineNumbers}
+        maxHeight={maxHeight}
+        title={title}
+        icons={icons}
+        copyButtonSize={copyButtonSize}
+        ref={ref as React.Ref<HTMLDivElement>}
+      >
         {children}
       </CodeBlockUi>
     );

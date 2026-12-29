@@ -62,18 +62,12 @@ describe('SkillsCode: selling-oriented developer.ts (recruiter audit P0/P1)', ()
 /**
  * Regression guard for the `Code` ↔ `SkillsCode` seam.
  *
- * `Code` derives the clipboard text with `useCopyCode`, which runs
- * `extractTextFromNode(children)` inside a `useMemo`. That helper calls a
- * function component as a plain function — so if `SkillsCode` uses a hook, the
- * hook is invoked from inside another hook's callback. React throws "Do not
- * call Hooks inside useMemo", the half-registered hook corrupts the hook list,
- * and the ENTIRE app unmounts (blank page). Production builds skip the dev-only
- * guard, so this is invisible until you open dev mode.
- *
- * After the P9 move out of Hero, this block is still the only place that
- * exercises the pair deliberately: `Skills.test.tsx` renders the real `Code` +
- * `SkillsCode` through `SkillsCodeWrapper`, but only to assert placement, while
- * the assertions below pin the seam itself.
+ * `Code` copies the rendered DOM text (`contentRef.current.textContent`) at
+ * click time, so `SkillsCode` no longer needs to be safe against being invoked
+ * as a plain function during render. These tests still exercise the pair
+ * deliberately: `Skills.test.tsx` renders the real `Code` + `SkillsCode`
+ * through `SkillsCodeWrapper`, but only to assert placement, while the
+ * assertions below pin the copying seam itself.
  */
 describe('SkillsCode: the Code seam', () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
@@ -115,8 +109,8 @@ describe('SkillsCode: the Code seam', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     const copied = writeText.mock.calls[0]?.[0] as string;
 
-    // The clipboard must get the CODE, not an empty string: extractTextFromNode
-    // walks the rendered component, so every highlighted token has to survive.
+    // The clipboard must get the CODE, not an empty string: Code copies the
+    // rendered DOM text, so every highlighted token has to survive.
     expect(copied).toContain('const developer');
     expect(copied).toContain(ROLE);
     expect(copied).toContain(FOCUS);
@@ -127,22 +121,13 @@ describe('SkillsCode: the Code seam', () => {
 });
 
 /**
- * Source-level guard: `SkillsCode` must stay hook-free.
+ * Source-level guard: `SkillsCode` stays hook-free by convention.
  *
- * A runtime test cannot see this. `Code` builds its clipboard text with
- * `useCopyCode`, which calls `extractTextFromNode(children)` inside a
- * `useMemo`; that helper executes a function component as a plain function.
- * A hook in `SkillsCode` is therefore invoked from inside another hook's
- * callback, React throws "Do not call Hooks inside useMemo", the
- * half-registered hook corrupts the hook list, and the ENTIRE app unmounts —
- * a blank page. Production builds skip the dev-only guard, so it looks fine
- * in `vite preview` and Storybook and only breaks in dev.
- *
- * The seam test above mocks `@/shared/lib/i18n/hooks` (as `Code` needs
- * labels), and a mocked `useLanguage` is a plain function call, not a hook —
- * so an injected `useLanguage()` would NOT fail it. Verified: the seam test
- * stays green with the hook back in place. Reading the source is the only
- * faithful guard, matching the theme-tokens/keyframes precedent.
+ * `Code` now copies the rendered DOM text rather than invoking component
+ * functions, so a hook in `SkillsCode` is no longer a hooks-order crash.
+ * This guard remains as a convention check: localized strings still arrive as
+ * props from `SkillsCodeWrapper`, keeping the snippet a pure presentational
+ * render function.
  */
 describe('SkillsCode: hook-free source guard', () => {
   const SRC = readFileSync(join(__dirname, 'SkillsCode.tsx'), 'utf-8');

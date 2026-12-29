@@ -238,16 +238,100 @@ describe('CodeInlineUi', () => {
       expect(handleKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: ' ' }));
     });
 
-    it('НЕ должен вызывать onKeyDown при copyable=false', () => {
+    it('должен пробрасывать onKeyDown при copyable=false', () => {
       const handleKeyDown = vi.fn();
+      const handleCopy = vi.fn();
       render(
-        <CodeInlineUi copyable={false} onKeyDown={handleKeyDown}>
+        <CodeInlineUi copyable={false} onCopy={handleCopy} onKeyDown={handleKeyDown}>
           const x = 10;
         </CodeInlineUi>
       );
 
       fireEvent.keyDown(screen.getByTestId('code-inline'), { key: 'Enter' });
-      expect(handleKeyDown).not.toHaveBeenCalled();
+      expect(handleKeyDown).toHaveBeenCalledTimes(1);
+      expect(handleKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: 'Enter' }));
+      expect(handleCopy).not.toHaveBeenCalled();
+    });
+
+    it('должен пробрасывать onKeyDown при disabled=true', () => {
+      const handleKeyDown = vi.fn();
+      const handleCopy = vi.fn();
+      render(
+        <CodeInlineUi copyable disabled onCopy={handleCopy} onKeyDown={handleKeyDown}>
+          const x = 10;
+        </CodeInlineUi>
+      );
+
+      fireEvent.keyDown(screen.getByTestId('code-inline'), { key: 'Enter' });
+      expect(handleKeyDown).toHaveBeenCalledTimes(1);
+      expect(handleKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: 'Enter' }));
+      expect(handleCopy).not.toHaveBeenCalled();
+    });
+
+    it('должен пробрасывать onKeyDown для не-активирующих клавиш', () => {
+      const handleKeyDown = vi.fn();
+      const handleCopy = vi.fn();
+      render(
+        <CodeInlineUi copyable onCopy={handleCopy} onKeyDown={handleKeyDown}>
+          const x = 10;
+        </CodeInlineUi>
+      );
+
+      fireEvent.keyDown(screen.getByTestId('code-inline'), { key: 'Escape' });
+      expect(handleKeyDown).toHaveBeenCalledTimes(1);
+      expect(handleKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: 'Escape' }));
+      expect(handleCopy).not.toHaveBeenCalled();
+    });
+
+    it('должен вызывать onCopy при Enter и Space, когда copyable=true', () => {
+      const handleCopy = vi.fn();
+      render(
+        <CodeInlineUi copyable onCopy={handleCopy}>
+          const x = 10;
+        </CodeInlineUi>
+      );
+
+      const codeEl = screen.getByTestId('code-inline');
+      fireEvent.keyDown(codeEl, { key: 'Enter' });
+      fireEvent.keyDown(codeEl, { key: ' ' });
+
+      expect(handleCopy).toHaveBeenCalledTimes(2);
+    });
+
+    it('НЕ должен вызывать onCopy при Enter, когда copyable=false или disabled', () => {
+      const handleCopy = vi.fn();
+      const { rerender } = render(
+        <CodeInlineUi copyable={false} onCopy={handleCopy}>
+          const x = 10;
+        </CodeInlineUi>
+      );
+      fireEvent.keyDown(screen.getByTestId('code-inline'), { key: 'Enter' });
+
+      rerender(
+        <CodeInlineUi copyable disabled onCopy={handleCopy}>
+          const x = 10;
+        </CodeInlineUi>
+      );
+      fireEvent.keyDown(screen.getByTestId('code-inline'), { key: 'Enter' });
+
+      expect(handleCopy).not.toHaveBeenCalled();
+    });
+
+    it('НЕ должен вызывать onCopy при Enter и Space, если внешний onKeyDown вызвал preventDefault', () => {
+      const handleCopy = vi.fn();
+      const handleKeyDown = vi.fn((event: ReactKeyboardEvent) => event.preventDefault());
+      render(
+        <CodeInlineUi copyable onCopy={handleCopy} onKeyDown={handleKeyDown}>
+          const x = 10;
+        </CodeInlineUi>
+      );
+
+      const codeEl = screen.getByTestId('code-inline');
+      fireEvent.keyDown(codeEl, { key: 'Enter' });
+      fireEvent.keyDown(codeEl, { key: ' ' });
+
+      expect(handleKeyDown).toHaveBeenCalledTimes(2);
+      expect(handleCopy).not.toHaveBeenCalled();
     });
 
     it('должен применять кастомный className', () => {
@@ -325,7 +409,30 @@ describe('CodeInlineUi', () => {
       expect(el).toHaveAttribute('tabIndex', '0');
     });
 
-    it('не навязывает role, tabIndex и keyboard-активацию дочернему <a>', () => {
+    it('добавляет fallback aria-label копирования копируемому неинтерактивному дочернему элементу', () => {
+      render(
+        <CodeInlineUi asChild copyable>
+          <span>code</span>
+        </CodeInlineUi>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      expect(el).toHaveAttribute('aria-label', 'Click to copy code');
+    });
+
+    it('не навязывает fallback aria-label копирования интерактивному дочернему <a>', () => {
+      render(
+        <CodeInlineUi asChild copyable>
+          <a href="#docs">docs</a>
+        </CodeInlineUi>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      expect(el).toHaveAttribute('href', '#docs');
+      expect(el).not.toHaveAttribute('aria-label');
+    });
+
+    it('не навязывает role, tabIndex и keyboard-активацию дочернему <a>, но пробрасывает onKeyDown', () => {
       const handleCopy = vi.fn();
       const handleKeyDown = vi.fn();
       render(
@@ -342,7 +449,10 @@ describe('CodeInlineUi', () => {
       fireEvent.click(el);
       expect(handleCopy).toHaveBeenCalledTimes(1);
       fireEvent.keyDown(el, { key: 'Enter' });
-      expect(handleKeyDown).not.toHaveBeenCalled();
+      fireEvent.keyDown(el, { key: ' ' });
+      expect(handleKeyDown).toHaveBeenCalledTimes(2);
+      // Keyboard activation must not copy on an interactive child
+      expect(handleCopy).toHaveBeenCalledTimes(1);
     });
 
     const interactiveChildren: Array<[string, ReactElement]> = [
@@ -389,8 +499,11 @@ describe('CodeInlineUi', () => {
         expect(handleCopy).toHaveBeenCalledTimes(1);
 
         fireEvent.keyDown(el, { key: 'Enter' });
-        expect(childKeyDown).toHaveBeenCalledTimes(1);
-        expect(handleKeyDown).not.toHaveBeenCalled();
+        fireEvent.keyDown(el, { key: ' ' });
+        expect(childKeyDown).toHaveBeenCalledTimes(2);
+        expect(handleKeyDown).toHaveBeenCalledTimes(2);
+        // Keyboard activation must not copy on an interactive child
+        expect(handleCopy).toHaveBeenCalledTimes(1);
       }
     );
 
@@ -421,11 +534,12 @@ describe('CodeInlineUi', () => {
       expect(handleKeyDown).toHaveBeenCalledTimes(1);
     });
 
-    it('не вызывает onKeyDown родителя, если дочерний onKeyDown вызвал preventDefault', () => {
+    it('не вызывает onKeyDown и onCopy родителя, если дочерний onKeyDown вызвал preventDefault', () => {
       const handleKeyDown = vi.fn();
+      const handleCopy = vi.fn();
       const childKeyDown = vi.fn((event: ReactKeyboardEvent) => event.preventDefault());
       render(
-        <CodeInlineUi asChild copyable onKeyDown={handleKeyDown}>
+        <CodeInlineUi asChild copyable onCopy={handleCopy} onKeyDown={handleKeyDown}>
           <span onKeyDown={childKeyDown}>code</span>
         </CodeInlineUi>
       );
@@ -434,6 +548,53 @@ describe('CodeInlineUi', () => {
 
       expect(childKeyDown).toHaveBeenCalledTimes(1);
       expect(handleKeyDown).not.toHaveBeenCalled();
+      expect(handleCopy).not.toHaveBeenCalled();
+    });
+
+    it('не вызывает onCopy, если внешний onKeyDown вызвал preventDefault на Enter и Space (asChild)', () => {
+      const handleCopy = vi.fn();
+      const handleKeyDown = vi.fn((event: ReactKeyboardEvent) => event.preventDefault());
+      render(
+        <CodeInlineUi asChild copyable onCopy={handleCopy} onKeyDown={handleKeyDown}>
+          <span>code</span>
+        </CodeInlineUi>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      fireEvent.keyDown(el, { key: 'Enter' });
+      fireEvent.keyDown(el, { key: ' ' });
+
+      expect(handleKeyDown).toHaveBeenCalledTimes(2);
+      expect(handleCopy).not.toHaveBeenCalled();
+    });
+
+    it('вызывает onCopy при Enter на неинтерактивном дочернем элементе', () => {
+      const handleCopy = vi.fn();
+      render(
+        <CodeInlineUi asChild copyable onCopy={handleCopy}>
+          <span>code</span>
+        </CodeInlineUi>
+      );
+
+      fireEvent.keyDown(screen.getByTestId('code-inline'), { key: 'Enter' });
+
+      expect(handleCopy).toHaveBeenCalledTimes(1);
+    });
+
+    it('вызывает child onKeyDown → внешний onKeyDown → активацию копирования', () => {
+      const order: string[] = [];
+      const handleCopy = vi.fn(() => order.push('copy'));
+      const handleKeyDown = vi.fn(() => order.push('external'));
+      const childKeyDown = vi.fn(() => order.push('child'));
+      render(
+        <CodeInlineUi asChild copyable onCopy={handleCopy} onKeyDown={handleKeyDown}>
+          <span onKeyDown={childKeyDown}>code</span>
+        </CodeInlineUi>
+      );
+
+      fireEvent.keyDown(screen.getByTestId('code-inline'), { key: 'Enter' });
+
+      expect(order).toEqual(['child', 'external', 'copy']);
     });
 
     it('сохраняет role, tabIndex и обработчики дочернего элемента', () => {
@@ -559,7 +720,8 @@ describe('CodeInlineUi', () => {
       expect(childClick).toHaveBeenCalledTimes(1);
       expect(childKeyDown).toHaveBeenCalledTimes(1);
       expect(handleCopy).not.toHaveBeenCalled();
-      expect(handleKeyDown).not.toHaveBeenCalled();
+      expect(handleKeyDown).toHaveBeenCalledTimes(1);
+      expect(handleKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: 'Enter' }));
       expect(el).not.toHaveAttribute('role');
       expect(el).not.toHaveAttribute('tabIndex');
       expect(el).not.toHaveAttribute('aria-label');

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { createElement } from 'react';
+import { createElement, useState } from 'react';
 import { useCopyCode } from './useCopyCode';
 
 describe('useCopyCode', () => {
@@ -243,8 +243,8 @@ describe('useCopyCode', () => {
     });
   });
 
-  describe('codeText — useMemo', () => {
-    it('извлекает текст из ReactElement children', () => {
+  describe('codeText — lazy extraction', () => {
+    it('извлекает текст из ReactElement children при копировании', () => {
       const writeText = vi.fn().mockResolvedValue(undefined);
       Object.assign(navigator, { clipboard: { writeText } });
 
@@ -255,6 +255,63 @@ describe('useCopyCode', () => {
       });
 
       expect(writeText).toHaveBeenCalledWith('const');
+    });
+  });
+
+  describe('options — getText', () => {
+    it('читает getText в момент копирования, а не при рендере', () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.assign(navigator, { clipboard: { writeText } });
+      let text = 'first';
+      const getText = vi.fn(() => text);
+
+      const { result } = renderHook(() => useCopyCode('ignored fallback', { getText }));
+      expect(getText).not.toHaveBeenCalled();
+
+      text = 'second';
+      act(() => {
+        result.current.handleCopy();
+      });
+
+      expect(getText).toHaveBeenCalledTimes(1);
+      expect(writeText).toHaveBeenCalledWith('second');
+    });
+
+    it('обрабатывает синхронное исключение getText как ошибку копирования', () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.assign(navigator, { clipboard: { writeText } });
+      const getText = vi.fn(() => {
+        throw new Error('text fail');
+      });
+      const onCopyResult = vi.fn();
+
+      const { result } = renderHook(() =>
+        useCopyCode('ignored fallback', { getText, onCopyResult })
+      );
+      act(() => {
+        result.current.handleCopy();
+      });
+
+      expect(writeText).not.toHaveBeenCalled();
+      expect(result.current.isError).toBe(true);
+      expect(result.current.isCopied).toBe(false);
+      expect(onCopyResult).toHaveBeenCalledWith(false);
+    });
+
+    it('безопасно обрабатывает компонент с hooks при fallback-извлечении', () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.assign(navigator, { clipboard: { writeText } });
+      const Hookful = () => {
+        const [value] = useState(0);
+        return createElement('span', null, `value ${value}`);
+      };
+
+      const { result } = renderHook(() => useCopyCode(createElement(Hookful)));
+      act(() => {
+        result.current.handleCopy();
+      });
+
+      expect(writeText).toHaveBeenCalledWith('');
     });
   });
 
@@ -636,6 +693,25 @@ describe('useCopyCode', () => {
 
       expect(result.current.isCopied).toBe(false);
       expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('сбрасывает isError при enabled true→false после ошибки', () => {
+      Object.assign(navigator, { clipboard: undefined });
+
+      const { result, rerender } = renderHook(
+        ({ enabled }: { enabled: boolean }) => useCopyCode('test', { enabled }),
+        { initialProps: { enabled: true } }
+      );
+
+      act(() => {
+        result.current.handleCopy();
+      });
+      expect(result.current.isError).toBe(true);
+
+      rerender({ enabled: false });
+
+      expect(result.current.isError).toBe(false);
+      expect(result.current.isCopied).toBe(false);
     });
   });
 });

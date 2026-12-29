@@ -1,10 +1,17 @@
-import type { ButtonSize } from '@/shared/ui/Button/model/types';
+import type { ButtonSize } from '@/shared/ui/Button';
 import type { LucideIcon } from 'lucide-react';
 
 export type CodeSize = 'sm' | 'md' | 'lg';
 export type CodeVariant = 'inline' | 'block';
-export type CodeLanguage =
-  'typescript' | 'javascript' | 'css' | 'html' | 'json' | 'bash' | 'python' | string;
+export type KnownCodeLanguage =
+  'typescript' | 'javascript' | 'css' | 'html' | 'json' | 'bash' | 'python';
+/**
+ * Язык программирования.
+ * Известные значения (`KnownCodeLanguage`, runtime-список `CODE_LANGUAGES`
+ * в `model/constants.ts`) дают автодополнение; произвольная строка сохраняется
+ * для обратной совместимости.
+ */
+export type CodeLanguage = KnownCodeLanguage | (string & {});
 
 export interface CodeIcons {
   /** Иконка копирования */

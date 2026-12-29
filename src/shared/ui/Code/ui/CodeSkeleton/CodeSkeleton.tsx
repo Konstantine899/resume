@@ -1,6 +1,6 @@
 import { classNames } from '@/shared/lib/utils/classNames';
 import { Skeleton } from '@/shared/ui/Skeleton';
-import type { CodeSize } from '../../model/types';
+import type { CodeLanguage, CodeSize } from '../../model/types';
 import { CODE_DEFAULTS } from '../../model/constants';
 import styles from './CodeSkeleton.module.scss';
 
@@ -10,7 +10,7 @@ export interface CodeSkeletonProps {
   /** Размер (влияет на размеры inline-скелетона) */
   size?: CodeSize;
   /** Язык для skeleton-бейджа (только block) */
-  language?: string;
+  language?: CodeLanguage;
   /** Заголовок для skeleton (только block) */
   title?: string;
   /** Показывать skeleton кнопки копирования (только block) */
@@ -18,21 +18,10 @@ export interface CodeSkeletonProps {
   className?: string;
 }
 
-const INLINE_WIDTH: Record<CodeSize, string> = {
-  sm: '60px',
-  md: '80px',
-  lg: '120px',
-};
-
-const INLINE_HEIGHT: Record<CodeSize, string> = {
-  sm: '1em',
-  md: '1em',
-  lg: '1.5em',
-};
-
 /**
  * CodeSkeleton — единая точка рендера skeleton-состояний компонента Code.
  * Заменяет дублирование Skeleton в CodeInlineUi, CodeBlock и CodeBlockHeader (DRY, SR6).
+ * Размеры задаются CSS-классами через Code-токены, а не inline width/height.
  */
 export const CodeSkeleton = ({
   variant = 'inline',
@@ -46,9 +35,7 @@ export const CodeSkeleton = ({
     return (
       <Skeleton
         variant="text"
-        width={INLINE_WIDTH[size]}
-        height={INLINE_HEIGHT[size]}
-        className={className}
+        className={classNames(styles.inlineSkeleton, styles[size], className)}
         aria-busy={true}
         data-skeleton={true}
       />
@@ -68,24 +55,14 @@ export const CodeSkeleton = ({
           ))}
         </div>
         <div className={styles.title}>
-          {language && (
-            <Skeleton variant="text" width="36px" height="0.75rem" className={styles.language} />
-          )}
-          {title && <Skeleton variant="text" width="120px" height="0.875rem" />}
+          {language && <Skeleton variant="text" className={styles.language} />}
+          {title && <Skeleton variant="text" className={styles.titleSkeleton} />}
         </div>
-        {copyable && (
-          <Skeleton
-            variant="rectangular"
-            width="64px"
-            height="28px"
-            className={styles.copyButton}
-          />
-        )}
+        {copyable && <Skeleton variant="rectangular" className={styles.copyButton} />}
       </div>
       <Skeleton
         variant="rectangular"
-        width="100%"
-        height="310px"
+        className={styles.contentSkeleton}
         aria-busy={true}
         data-skeleton={true}
       />
