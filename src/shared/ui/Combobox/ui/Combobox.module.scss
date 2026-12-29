@@ -1,27 +1,27 @@
-.r {
+.root {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
 
-.s {
+.selectedList {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
   align-items: center;
 }
 
-.c {
+.chip {
   display: inline-flex;
   gap: var(--space-1);
   align-items: center;
-  padding: 2px var(--space-2);
+  padding: var(--space-0-5) var(--space-2);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-full);
 }
 
-.x {
+.removeButton {
   appearance: none;
   cursor: pointer;
   background: transparent;
@@ -33,8 +33,8 @@
   }
 }
 
-.p {
-  max-height: 240px;
+.panel {
+  max-height: var(--combobox-list-max-height);
   padding: 0;
   margin: 0;
   overflow-y: auto;
@@ -43,25 +43,25 @@
   border-radius: var(--radius-sm);
 }
 
-.p [role='option'] {
+.panel [role='option'] {
   cursor: pointer;
 }
 
-.p [role='option'][aria-selected='true'] {
+.panel [role='option'][aria-selected='true'] {
   background: var(--color-surface-hover);
 }
 
-.p [role='option'].active {
+.panel [role='option'].active {
   background: var(--color-surface-alt);
 }
 
-.e {
+.empty {
   padding: var(--space-2);
   color: var(--color-text-muted);
 }
 
-.o {
-  width: 1rem;
-  height: 1rem;
+.optionIcon {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
   object-fit: contain;
 }

@@ -464,6 +464,7 @@
   "clickToCopy": "Click to copy code",
   "codeBlock": "Code block",
   "codeBlockWithTitle": "Code block: {{title}}",
+  "comboboxLabel": "Combobox",
   "comboboxNoOptions": "No options",
   "comboboxRemove": "Remove",
   "paginationNav": "Pagination",
