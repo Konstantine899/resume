@@ -72,6 +72,12 @@ const ComboboxImpl = (props: ComboboxProps) => {
     setQuery('');
   }, []);
 
+  const focusInputWithoutOpening = useCallback((): void => {
+    suppressFocusOpenRef.current = true;
+    inputRef.current?.focus();
+    suppressFocusOpenRef.current = false;
+  }, []);
+
   useEffect(() => {
     if (activeIndex < 0) return;
     const child = listRef.current?.children[activeIndex];
@@ -112,19 +118,28 @@ const ComboboxImpl = (props: ComboboxProps) => {
         pointerDownInPanelRef.current = false;
       }, 0);
     };
+    const handlePointerUp = (): void => {
+      if (pointerDownInPanelRef.current) {
+        focusInputWithoutOpening();
+      }
+      schedulePointerDownReset();
+    };
     const handlePointerCancel = (): void => {
       clearResetTimer();
+      if (pointerDownInPanelRef.current) {
+        focusInputWithoutOpening();
+      }
       pointerDownInPanelRef.current = false;
     };
-    document.addEventListener('pointerup', schedulePointerDownReset, true);
+    document.addEventListener('pointerup', handlePointerUp, true);
     document.addEventListener('pointercancel', handlePointerCancel, true);
     return () => {
       clearResetTimer();
       pointerDownInPanelRef.current = false;
-      document.removeEventListener('pointerup', schedulePointerDownReset, true);
+      document.removeEventListener('pointerup', handlePointerUp, true);
       document.removeEventListener('pointercancel', handlePointerCancel, true);
     };
-  }, [isOpen]);
+  }, [isOpen, focusInputWithoutOpening]);
 
   // Render-time state adjustments (avoids setState inside effects, as required
   // by react-hooks/set-state-in-effect).
@@ -143,12 +158,6 @@ const ComboboxImpl = (props: ComboboxProps) => {
 
   const isInsidePanel = (node: Node): boolean =>
     Boolean(listRef.current?.contains(node)) || Boolean(statusRef.current?.contains(node));
-
-  const focusInputWithoutOpening = (): void => {
-    suppressFocusOpenRef.current = true;
-    inputRef.current?.focus();
-    suppressFocusOpenRef.current = false;
-  };
 
   const moveActive = (delta: number): void => {
     if (disabled || !count) return;
@@ -253,6 +262,7 @@ const ComboboxImpl = (props: ComboboxProps) => {
           placeholder={placeholder}
           disabled={disabled}
           required={required}
+          nativeRequired={false}
           error={error}
           helperText={helperText}
           fullWidth
@@ -282,10 +292,6 @@ const ComboboxImpl = (props: ComboboxProps) => {
             onPointerDown={() => {
               pointerDownInPanelRef.current = true;
             }}
-            onMouseDown={(event) => {
-              if (disabled) return;
-              event.preventDefault();
-            }}
           >
             {emptyText ?? t('comboboxNoOptions')}
           </div>
@@ -306,7 +312,11 @@ const ComboboxImpl = (props: ComboboxProps) => {
             }}
             onMouseDown={(event) => {
               if (disabled) return;
-              event.preventDefault();
+              // Only option targets suppress focus loss; listbox scrollbar and
+              // padding must keep native mousedown behavior.
+              if (event.target instanceof Element && event.target.closest('[role="option"]')) {
+                event.preventDefault();
+              }
             }}
           >
             {filteredOptions.map((option, index) => {
@@ -323,10 +333,6 @@ const ComboboxImpl = (props: ComboboxProps) => {
                   aria-selected={values.includes(value)}
                   aria-describedby={description ? descriptionId : undefined}
                   className={classNames(index === activeIndex && styles.active)}
-                  onMouseDown={(event) => {
-                    if (disabled) return;
-                    event.preventDefault();
-                  }}
                   onClick={() => {
                     if (disabled) return;
                     selectOption(option);

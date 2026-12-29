@@ -47,8 +47,13 @@ export type ComboboxOption = {
  *
  * Собственные `required`, `error` и `helperText` передаются в `Input`,
  * который сам владеет `aria-invalid`, `aria-required` и `aria-describedby`.
- * Пользовательский `aria-describedby` не поддерживается (`Input` перезаписывает
- * его) — используйте `error`/`helperText`.
+ * `required` означает обязательность выбора значения: в `Input` он передаётся
+ * с `nativeRequired={false}`, поэтому выставляются `aria-required="true"` и
+ * индикатор в `label`, но нативного `required` на `<input>` поиска нет
+ * (выбранные значения живут в `values`, а `query` — временный фильтр);
+ * нативная валидация constraint validation не используется. Пользовательский
+ * `aria-describedby` не поддерживается (`Input` перезаписывает его) —
+ * используйте `error`/`helperText`.
  *
  * `query` — временное состояние фильтра: очищается при каждом закрытии панели
  * (Escape, Tab, blur, клик снаружи, disable, выбор опции, удаление чипа).
@@ -88,8 +93,10 @@ export type ComboboxOwnProps = {
    */
   helperText?: string;
   /**
-   * Помечает поле обязательным. Передаётся в `Input`: нативный `required`,
-   * `aria-required="true"` и индикатор обязательности в `label`.
+   * Обязательность выбора значения. Передаётся в `Input` с
+   * `nativeRequired={false}`: выставляются `aria-required="true"` и индикатор
+   * обязательности в `label`, без нативного `required` на поле поиска
+   * (нативная валидация constraint validation не используется).
    */
   required?: boolean;
 };

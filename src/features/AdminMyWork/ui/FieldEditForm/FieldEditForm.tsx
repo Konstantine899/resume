@@ -30,7 +30,7 @@ import { Select } from '@/shared/ui/Select';
 import { Textarea } from '@/shared/ui/Textarea';
 import type { ThunkDispatch, UnknownAction } from '@reduxjs/toolkit';
 import { zodResolver } from '@hookform/resolvers/zod';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import type { Resolver } from 'react-hook-form';
 import { useDispatch, useSelector } from 'react-redux';
@@ -62,6 +62,9 @@ import styles from './FieldEditForm.module.scss';
 
 /** The two editable locales — the field order is en then ru everywhere. */
 const LOCALES = ['en', 'ru'] as const;
+
+/** Stable fallback so an unset multiselect value does not defeat memoization. */
+const EMPTY_TECH_ICONS: readonly string[] = [];
 
 export interface FieldEditFormProps {
   project: Project;
@@ -107,6 +110,23 @@ export const FieldEditForm: React.FC<FieldEditFormProps> = ({
   });
 
   const values = useWatch({ control });
+
+  const techOptions = useMemo(
+    () =>
+      technologies.map((technology) => ({
+        value: technology.key,
+        label: technology.name ?? technology.key,
+        iconUrl: technology.url,
+      })),
+    [technologies]
+  );
+
+  const handleTechChange = useCallback(
+    (next: string[]) => {
+      setValue('techIcons', next, { shouldDirty: true, shouldValidate: true });
+    },
+    [setValue]
+  );
 
   /** E2 §4.2: ONE-field partial through the update mutation (id in URL). */
   const handleSave = handleSubmit(async (data) => {
@@ -276,16 +296,10 @@ export const FieldEditForm: React.FC<FieldEditFormProps> = ({
           <div className={styles.field}>
             <Combobox
               label={t('projectFieldTech')}
-              values={values.techIcons ?? []}
-              options={technologies.map((technology) => ({
-                value: technology.key,
-                label: technology.name ?? technology.key,
-                iconUrl: technology.url,
-              }))}
+              values={values.techIcons ?? EMPTY_TECH_ICONS}
+              options={techOptions}
               error={errors.techIcons ? t('projectTechRequired') : undefined}
-              onChange={(next) =>
-                setValue('techIcons', next, { shouldDirty: true, shouldValidate: true })
-              }
+              onChange={handleTechChange}
               placeholder={t('projectFieldTech')}
             />
           </div>
