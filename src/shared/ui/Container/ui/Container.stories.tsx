@@ -3,6 +3,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, within } from 'storybook/test';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
+import { CONTAINER_CONSTANTS } from '../model/constants';
 import { Container } from './Container';
 import containerStyles from './Container.module.scss';
 
@@ -24,8 +25,8 @@ const getContainerRoot = (text: HTMLElement): HTMLElement => {
   return root;
 };
 
-const SIZES = ['sm', 'md', 'lg', 'xl', 'full'] as const;
-const PADDINGS = ['none', 'sm', 'md', 'lg', 'xl'] as const;
+const SIZES = CONTAINER_CONSTANTS.VALID_SIZES;
+const PADDINGS = CONTAINER_CONSTANTS.VALID_PADDING;
 
 const meta = {
   title: 'Shared/Container',
@@ -55,7 +56,7 @@ const meta = {
     },
     component: {
       control: 'select',
-      options: ['div', 'section', 'article', 'main'],
+      options: ['div', 'section', 'article', 'main', 'a'],
       description: 'Semantic root element (default div)',
     },
   },

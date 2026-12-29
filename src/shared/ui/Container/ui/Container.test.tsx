@@ -516,6 +516,24 @@ describe('Container', () => {
       expect(divRef.current).toBeInstanceOf(HTMLDivElement);
       expect(screen.getByTestId('typed-custom')).toHaveAttribute('data-custom', 'typed-custom');
     });
+
+    it('должен отклонять невалидные props и ref на уровне типов', () => {
+      const divRef = { current: null as HTMLDivElement | null };
+
+      // @ts-expect-error — href is not valid on the default div root
+      const invalidDivHref = <Container href="#not-a-div-prop" />;
+      // @ts-expect-error — component="a" expects an anchor ref, not a div ref
+      const invalidAnchor: ContainerProps<'a'> = { component: 'a', ref: divRef };
+      // @ts-expect-error — size only accepts ContainerSize literals
+      const invalidSize = <Container size="huge" />;
+      // @ts-expect-error — padding only accepts ContainerPadding literals
+      const invalidPadding = <Container padding="huge" />;
+
+      expect(invalidDivHref).toBeDefined();
+      expect(invalidAnchor).toBeDefined();
+      expect(invalidSize).toBeDefined();
+      expect(invalidPadding).toBeDefined();
+    });
   });
 
   // ============================================
