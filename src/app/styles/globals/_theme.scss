@@ -332,6 +332,18 @@
   // Code tokens
   --code-bg: var(--color-surface-primary);
   --code-max-height: 310px;
+  --code-backdrop-blur: 8px;
+  --code-focus-ring-width: 3px;
+
+  // Derived from --color-success; re-declared in theme scopes that set it
+  --code-copied-ring-color: color-mix(in srgb, var(--color-success) 20%, transparent);
+  --code-skeleton-inline-width-sm: 60px;
+  --code-skeleton-inline-width-md: 80px;
+  --code-skeleton-inline-width-lg: 120px;
+  --code-skeleton-inline-height: 1em;
+  --code-skeleton-inline-height-lg: 1.5em;
+  --code-skeleton-language-width: 36px;
+  --code-skeleton-title-width: 120px;
 
   // Combobox tokens
   --combobox-list-max-height: 240px;
@@ -508,6 +520,7 @@
 
   // Code tokens for dark theme
   --code-bg: rgb(41 39 38 / 0.95);
+  --code-copied-ring-color: color-mix(in srgb, var(--color-success) 20%, transparent);
 }
 
 [data-theme='light'] {
@@ -586,6 +599,9 @@
   // Accent variants for light theme
   --color-accent-muted: rgb(37 99 235 / 0.5);
   --color-focus-ring: var(--color-accent);
+
+  // Code tokens for light theme
+  --code-copied-ring-color: color-mix(in srgb, var(--color-success) 20%, transparent);
 
   // Text on status fills (light theme) — dark fills need white ink (see :root)
   --color-text-on-success: #fff;

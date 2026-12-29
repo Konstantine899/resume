@@ -1,7 +1,6 @@
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
-import { ButtonWithIcon } from '@/shared/ui/Button';
-import type { ButtonSize } from '@/shared/ui/Button/model/types';
+import { ButtonWithIcon, type ButtonSize } from '@/shared/ui/Button';
 import { Icon } from '@/shared/ui/Icon';
 import type { LucideIcon } from 'lucide-react';
 import { Check, Copy } from 'lucide-react';
@@ -20,8 +19,6 @@ export interface CodeBlockHeaderProps {
   isCopied?: boolean;
   /** Callback копирования */
   onCopy?: () => void;
-  /** Callback клавиатуры */
-  onKeyDown?: (event: React.KeyboardEvent) => void;
   /** Отключить */
   disabled?: boolean;
   /** Кастомные иконки */
@@ -44,7 +41,6 @@ export interface CodeBlockHeaderProps {
  * @param copyable - Показывать кнопку копирования
  * @param isCopied - Состояние "скопировано"
  * @param onCopy - Callback копирования
- * @param onKeyDown - Callback клавиатуры (Enter/Space)
  * @param disabled - Отключить копирование
  * @param icons - Кастомные иконки copy/copied
  * @param copyButtonSize - Размер кнопки копирования
@@ -56,7 +52,6 @@ const CodeBlockHeaderInner: React.FC<CodeBlockHeaderProps> = ({
   copyable = false,
   isCopied = false,
   onCopy,
-  onKeyDown,
   disabled = false,
   icons,
   copyButtonSize = 'sm',
@@ -98,7 +93,6 @@ const CodeBlockHeaderInner: React.FC<CodeBlockHeaderProps> = ({
             />
           }
           onClick={onCopy}
-          onKeyDown={onKeyDown}
           aria-label={copiedLabel ?? t('copyCode')}
           data-testid="code-copy-button"
           className={classNames(styles.copyButton, isCopied && styles.copied)}

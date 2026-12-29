@@ -24,6 +24,8 @@ export interface CodeInlineUiProps extends CodeInlineProps {
   className?: string;
   /** Показывать скелетон загрузки */
   skeleton?: boolean;
+  /** Внутренний ref на корневой элемент для чтения DOM-текста при копировании */
+  contentRef?: React.Ref<HTMLElement>;
 }
 
 /**
@@ -31,6 +33,12 @@ export interface CodeInlineUiProps extends CodeInlineProps {
  * Inline variant for displaying code.
  * Поддерживает размеры sm/md/lg, copyable-режим с визуальным индикатором,
  * skeleton-режим для состояния загрузки и доступностью (tabIndex, role, aria-label, Enter/Space).
+ *
+ * Контракт `onKeyDown`: внешний обработчик получает каждый keydown на корне
+ * (включая не-активационные клавиши и состояния `copyable=false`/`disabled`,
+ * а в asChild-режиме — после обработчика дочернего элемента), если событие не было
+ * отменено ранее через `preventDefault()`. Enter/Space активируют копирование
+ * только при активном копировании и неотменённом событии.
  */
 export const CodeInlineUi = memo(
   forwardRef<HTMLElement, CodeInlineUiProps>(
@@ -47,6 +55,7 @@ export const CodeInlineUi = memo(
         disabled = CODE_DEFAULTS.disabled,
         skeleton = false,
         asChild = false,
+        contentRef,
       },
       ref
     ) => {
@@ -55,13 +64,49 @@ export const CodeInlineUi = memo(
 
       const handleClick = () => onCopy?.();
 
+      /**
+       * Единый обработчик keydown для корня и asChild-ветки.
+       *
+       * Порядок (один явный handler):
+       * 1. childOnKeyDown (только asChild) → внешний `onKeyDown` prop → активация копирования.
+       * 2. Внешний `onKeyDown` вызывается для КАЖДОГО keydown на корне — включая
+       *    не-активационные клавиши, `copyable=false`/`disabled` и интерактивный
+       *    asChild-ребёнок.
+       * 3. Если более ранний обработчик вызвал `event.preventDefault()`, цепочка
+       *    останавливается (стандартный приоритет отмены).
+       * 4. Активация Enter/Space возможна только при активном копировании
+       *    (`canActivateCopy`; для интерактивного asChild-ребёнка отключена) и
+       *    неотменённом событии: тогда вызываются `preventDefault()` и `onCopy()`.
+       */
+      const handleKeyDown = (
+        event: React.KeyboardEvent,
+        options?: {
+          childOnKeyDown?: (event: React.KeyboardEvent) => void;
+          canActivateCopy?: boolean;
+        }
+      ) => {
+        options?.childOnKeyDown?.(event);
+        if (event.defaultPrevented) return;
+        onKeyDown?.(event);
+        if (event.defaultPrevented) return;
+        const canActivateCopy = options?.canActivateCopy ?? copyEnabled;
+        if (!canActivateCopy) return;
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        onCopy?.();
+      };
+
       const child = asChild && isValidElement(children) ? (children as React.ReactElement) : null;
       const childProps = child?.props as Record<string, unknown> | undefined;
       // React 19: ref is a regular prop; reading child.ref triggers the element.ref deprecation warning.
       const childRef = childProps?.ref as React.Ref<HTMLElement>;
+      const rootRef = useMemo(
+        () => mergeRefs<HTMLElement>(ref as React.Ref<HTMLElement>, contentRef ?? null),
+        [ref, contentRef]
+      );
       const mergedRef = useMemo(
-        () => mergeRefs(childRef, ref as React.Ref<HTMLElement>),
-        [childRef, ref]
+        () => mergeRefs<HTMLElement>(childRef, ref as React.Ref<HTMLElement>, contentRef ?? null),
+        [childRef, ref, contentRef]
       );
 
       if (skeleton) {
@@ -102,18 +147,14 @@ export const CodeInlineUi = memo(
               handleClick();
             }
           },
+          onKeyDown: (e: React.KeyboardEvent) =>
+            handleKeyDown(e, {
+              childOnKeyDown,
+              canActivateCopy: copyableChild,
+            }),
           ...dataProps,
           ref: mergedRef,
         };
-
-        if (childOnKeyDown || (copyableChild && onKeyDown)) {
-          mergedProps.onKeyDown = (e: React.KeyboardEvent) => {
-            childOnKeyDown?.(e);
-            if (copyableChild && !e.defaultPrevented) {
-              onKeyDown?.(e);
-            }
-          };
-        }
 
         if (copyableChild) {
           if (childProps.role === undefined) {
@@ -124,10 +165,12 @@ export const CodeInlineUi = memo(
           }
         }
 
+        // Fallback copy label only when copy is actually active on the child;
+        // interactive children keep their own accessible name.
         const ariaLabelText =
           ariaLabel ??
           (typeof childProps['aria-label'] === 'string' ? childProps['aria-label'] : undefined) ??
-          copyAriaLabel;
+          (copyableChild ? copyAriaLabel : undefined);
 
         if (ariaLabelText !== undefined) {
           mergedProps['aria-label'] = ariaLabelText;
@@ -136,13 +179,14 @@ export const CodeInlineUi = memo(
         return cloneElement(child, mergedProps) as React.ReactElement;
       }
 
-      const interactiveProps: React.HTMLAttributes<HTMLElement> = copyEnabled
-        ? { onClick: handleClick, onKeyDown, tabIndex: 0, role: 'button' }
-        : {};
+      const interactiveProps: React.HTMLAttributes<HTMLElement> = {
+        ...(copyEnabled ? { onClick: handleClick, tabIndex: 0, role: 'button' } : {}),
+        onKeyDown: handleKeyDown,
+      };
 
       return (
         <code
-          ref={ref}
+          ref={rootRef}
           className={codeClassName}
           {...interactiveProps}
           aria-label={ariaLabel ?? copyAriaLabel}

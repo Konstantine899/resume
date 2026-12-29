@@ -7,7 +7,7 @@
   justify-content: space-between;
   padding: var(--space-4) var(--space-6);
   background: var(--color-surface-alt);
-  border-bottom: 1px solid var(--color-border-subtle);
+  border-bottom: var(--divider-line-thickness) solid var(--color-border-subtle);
 }
 
 .blockHeaderLeft {

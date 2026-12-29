@@ -168,6 +168,110 @@ describe('CodeBlockUi', () => {
       const lineNumbers = container.querySelector(`.${styles.lineNumbers}`);
       expect(lineNumbers).not.toBeInTheDocument();
     });
+
+    it('показывает line numbers для компонентного children по DOM-тексту', () => {
+      const CodeChild = () => (
+        <>
+          <span>line 1</span>
+          {'\n'}
+          <span>line 2</span>
+          {'\n'}
+          <span>line 3</span>
+        </>
+      );
+
+      render(
+        <CodeBlockUi showLineNumbers>
+          <CodeChild />
+        </CodeBlockUi>
+      );
+
+      expect(screen.getByText('1')).toBeInTheDocument();
+      expect(screen.getByText('2')).toBeInTheDocument();
+      expect(screen.getByText('3')).toBeInTheDocument();
+    });
+
+    it('пересчитывает line numbers при переключении showLineNumbers и skeleton с компонентным child', () => {
+      const CodeChild = () => (
+        <>
+          <span>line 1</span>
+          {'\n'}
+          <span>line 2</span>
+          {'\n'}
+          <span>line 3</span>
+        </>
+      );
+      const { container, rerender } = render(
+        <CodeBlockUi showLineNumbers={false} skeleton>
+          <CodeChild />
+        </CodeBlockUi>
+      );
+
+      expect(container.querySelector(`.${styles.lineNumbers}`)).not.toBeInTheDocument();
+
+      rerender(
+        <CodeBlockUi showLineNumbers={false} skeleton={false}>
+          <CodeChild />
+        </CodeBlockUi>
+      );
+      expect(container.querySelector(`.${styles.lineNumbers}`)).not.toBeInTheDocument();
+
+      rerender(
+        <CodeBlockUi showLineNumbers skeleton={false}>
+          <CodeChild />
+        </CodeBlockUi>
+      );
+      expect(screen.getByText('1')).toBeInTheDocument();
+      expect(screen.getByText('2')).toBeInTheDocument();
+      expect(screen.getByText('3')).toBeInTheDocument();
+
+      rerender(
+        <CodeBlockUi showLineNumbers skeleton>
+          <CodeChild />
+        </CodeBlockUi>
+      );
+      expect(container.querySelector(`.${styles.lineNumbers}`)).not.toBeInTheDocument();
+
+      rerender(
+        <CodeBlockUi showLineNumbers skeleton={false}>
+          <CodeChild />
+        </CodeBlockUi>
+      );
+      expect(screen.getByText('1')).toBeInTheDocument();
+      expect(screen.getByText('2')).toBeInTheDocument();
+      expect(screen.getByText('3')).toBeInTheDocument();
+    });
+
+    it('считает однострочный компонентный child одной строкой, а двухстрочный — двумя (граница 1→2)', () => {
+      const OneLineChild = () => <span>const x = 10;</span>;
+      const TwoLineChild = () => (
+        <>
+          <span>line 1</span>
+          {'\n'}
+          <span>line 2</span>
+        </>
+      );
+
+      const { container, rerender } = render(
+        <CodeBlockUi showLineNumbers>
+          <OneLineChild />
+        </CodeBlockUi>
+      );
+
+      expect(container.querySelector('code')).toHaveTextContent('const x = 10;');
+      expect(container.querySelector(`.${styles.lineNumbers}`)).not.toBeInTheDocument();
+
+      rerender(
+        <CodeBlockUi showLineNumbers>
+          <TwoLineChild />
+        </CodeBlockUi>
+      );
+
+      expect(container.querySelector(`.${styles.lineNumbers}`)).toBeInTheDocument();
+      expect(screen.getByText('1')).toBeInTheDocument();
+      expect(screen.getByText('2')).toBeInTheDocument();
+      expect(screen.queryByText('3')).not.toBeInTheDocument();
+    });
   });
 
   describe('Copy Button', () => {

@@ -22,55 +22,57 @@ import i18n from '@/shared/lib/i18n/config/i18n';
 /** Многострочный код с подсветкой синтаксиса */
 const sampleCode = (
   <>
-    <span className="keyword">function</span> <span className="property">greet</span>(
-    <span className="property">name</span>: <span className="keyword">string</span>):{' '}
-    <span className="keyword">string</span> {'{'}
+    <span data-code-token="keyword">function</span> <span data-code-token="property">greet</span>(
+    <span data-code-token="property">name</span>: <span data-code-token="keyword">string</span>):{' '}
+    <span data-code-token="keyword">string</span> {'{'}
     {'\n'}
     {'  '}
-    <span className="keyword">return</span>{' '}
-    <span className="string">
+    <span data-code-token="keyword">return</span>{' '}
+    <span data-code-token="string">
       `Hello, ${'{'}name{'}'}!`
     </span>
     ;{'\n'}
     {'}'}
     {'\n\n'}
-    <span className="keyword">const</span> <span className="property">message</span> ={' '}
-    <span className="property">greet</span>(<span className="string">'World'</span>);
-    {'\n'}
-    <span className="property">console</span>.<span className="property">log</span>(
-    <span className="property">message</span>);
+    <span data-code-token="keyword">const</span> <span data-code-token="property">message</span> ={' '}
+    <span data-code-token="property">greet</span>(<span data-code-token="string">'World'</span>
+    );{'\n'}
+    <span data-code-token="property">console</span>.<span data-code-token="property">log</span>(
+    <span data-code-token="property">message</span>);
   </>
 );
 
 /**
- * Локальный аналог SkillsCode (из features/Skills) — разметка «developer object»,
- * чтобы не нарушать FSD: shared/ui/Code не может импортировать features/Skills.
+ * Локальный аналог SkillsCode (из features/Skills) — объект «developer»
+ * с полями role/stack/focus, чтобы не нарушать FSD:
+ * shared/ui/Code не может импортировать features/Skills.
  */
 const skillsCodeContent = (
   <>
-    <span className="keyword">const</span> <span className="property">developer</span> ={' '}
-    <span className="punctuation">{'{'}</span>
+    <span data-code-token="keyword">const</span> <span data-code-token="property">developer</span> ={' '}
+    <span data-code-token="punctuation">{'{'}</span>
     {'\n'}
     {'  '}
-    <span className="property">fullName</span>:{' '}
-    <span className="string">&apos;Konstantin&apos;</span>,{'\n'}
+    <span data-code-token="property">role</span>:{' '}
+    <span data-code-token="string">&apos;Senior Full-Stack Developer&apos;</span>,{'\n'}
     {'  '}
-    <span className="property">profession</span>:{' '}
-    <span className="string">&apos;Full Stack Developer&apos;</span>,{'\n'}
+    <span data-code-token="property">stack</span>: <span data-code-token="punctuation">[</span>
+    {'\n    '}
+    <span data-code-token="string">&apos;TypeScript&apos;</span>
+    <span data-code-token="punctuation">,</span>
+    {'\n    '}
+    <span data-code-token="string">&apos;React&apos;</span>
+    <span data-code-token="punctuation">,</span>
+    {'\n    '}
+    <span data-code-token="string">&apos;Node.js&apos;</span>
+    <span data-code-token="punctuation">,</span>
+    {'\n  '}
+    <span data-code-token="punctuation">]</span>,{'\n'}
     {'  '}
-    <span className="property">yearsOfExperience</span>: <span className="number">7</span>,{'\n'}
-    {'  '}
-    <span className="property">skills</span>: <span className="punctuation">{'['}</span>
+    <span data-code-token="property">focus</span>:{' '}
+    <span data-code-token="string">&apos;Accessible, tested, maintainable web apps&apos;</span>
     {'\n'}
-    {'    '}
-    <span className="string">&apos;TypeScript&apos;</span>,{'\n'}
-    {'    '}
-    <span className="string">&apos;React&apos;</span>,{'\n'}
-    {'    '}
-    <span className="string">&apos;Node.js&apos;</span>,{'\n'}
-    {'  '}
-    <span className="punctuation">{']'}</span>,{'\n'}
-    <span className="punctuation">{'}'}</span>;
+    <span data-code-token="punctuation">{'};'}</span>
   </>
 );
 
@@ -404,8 +406,11 @@ export const BlockSkillsCode: Story = {
       expect(canvas.getByText('developer.ts')).toBeInTheDocument();
       expect(canvas.getByText('TypeScript')).toBeInTheDocument();
 
-      // Проверяем, что SkillsCode отрендерился (контент из DEVELOPER_DATA)
-      expect(canvas.getAllByText(/fullName|profession|developer/i).length).toBeGreaterThan(0);
+      // Проверяем, что SkillsCode-подобный sample отрендерился целиком (role/stack/focus)
+      expect(canvas.getByText('developer')).toBeInTheDocument();
+      expect(canvas.getByText('role')).toBeInTheDocument();
+      expect(canvas.getByText('stack')).toBeInTheDocument();
+      expect(canvas.getByText('focus')).toBeInTheDocument();
 
       // Проверяем line numbers (SkillsCode содержит много строк)
       const lineNumbers = canvas

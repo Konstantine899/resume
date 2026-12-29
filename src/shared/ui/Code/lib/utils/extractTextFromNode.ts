@@ -1,9 +1,16 @@
+import { Fragment } from 'react';
+
 /**
  * Извлекает чистый текст из React.ReactNode, рекурсивно обходя JSX-дерево.
- * Поддерживает строки, числа, bigint, boolean, null, undefined, массивы, ReactElement.
+ * Поддерживает строки, числа, bigint, boolean, null, undefined, массивы,
+ * React.Fragment и host-элементы (`typeof type === 'string'`).
  *
- * Для функциональных компонентов без hooks — пытается извлечь текст через вызов функции.
- * Для компонентов с hooks — извлекает текст из props.children (требуется явная передача).
+ * Функциональные и классовые компоненты, а также `forwardRef`/`memo`-обёртки
+ * не вызываются — их текст в DOM-дереве недоступен без рендера. Это
+ * намеренно: вызов компонента как функции исполняет hooks вне React и ломает
+ * дерево. Для копирования текста компонентного контента используется
+ * `getText` (чтение `textContent` из отрендеренного DOM).
+ * Порталы и не-массивные iterable-узлы не обходятся.
  *
  * @param node - React-узел для извлечения текста
  * @returns Чистый текст без HTML-разметки
@@ -18,26 +25,16 @@ export const extractTextFromNode = (node: React.ReactNode): string => {
     return node.map(extractTextFromNode).join('');
   }
 
-  if (typeof node !== 'object' || !('props' in node)) return '';
+  if (typeof node !== 'object' || !('props' in node) || !('type' in node)) return '';
 
   const reactNode = node as React.ReactElement;
   const props = reactNode.props as { children?: React.ReactNode } & Record<string, unknown>;
 
-  // Для функциональных компонентов пытаемся извлечь текст
-  if (typeof reactNode.type === 'function') {
-    // Пробуем вызвать компонент (работает для простых функций без hooks)
-    try {
-      const componentFn = reactNode.type as React.FC<typeof props>;
-      const rendered = componentFn(props);
-      // Проверяем, что это не Promise (не async компонент)
-      if (rendered && typeof (rendered as Promise<unknown>).then !== 'function') {
-        return extractTextFromNode(rendered as React.ReactNode);
-      }
-    } catch {
-      // Компонент использует hooks или контекст — извлекаем из children
-    }
+  // Host-элементы ('div', 'span', 'code', ...) и React.Fragment обходим по children.
+  if (reactNode.type === Fragment || typeof reactNode.type === 'string') {
+    return extractTextFromNode(props.children);
   }
 
-  // Для обычных HTML-элементов и fallback компонентов извлекаем children
-  return extractTextFromNode(props.children);
+  // Function/class/forwardRef/memo компоненты не вызываем.
+  return '';
 };

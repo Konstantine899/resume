@@ -31,10 +31,9 @@ export const SkillsInner: React.FC<SkillsFeatureProps> = ({
   const { t } = useLanguage();
   const { addToast } = useToast();
 
-  // The `developer.ts` snippet moved here from Hero (P9). `SkillsCode` and
-  // `SkillsCodeWrapper` are hook-free by contract — `Code` executes function
-  // children inside a `useMemo` — so every localized value and the toast
-  // callback are resolved up here and passed down as props.
+  // The `developer.ts` snippet moved here from Hero (P9). Localized values and
+  // the toast callback are resolved up here and passed down as props to the
+  // presentational `SkillsCodeWrapper` / `SkillsCode` tree.
   const handleCodeCopy = (success: boolean) => {
     addToast({
       message: success ? t('codeCopied') : t('codeCopyFailed'),

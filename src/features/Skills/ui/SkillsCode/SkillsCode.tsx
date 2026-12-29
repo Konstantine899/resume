@@ -16,37 +16,35 @@ export interface SkillsCodeProps {
  * the stack entries come from the shared `PROFILE_STACK` (proper nouns, same
  * convention as the Skills data).
  *
- * MUST stay hook-free. `Code` derives the clipboard text by calling function
- * components as plain functions (`lib/utils/extractTextFromNode`), which runs
- * inside a `useMemo` in `useCopyCode`. A hook here is therefore called from
- * inside another hook's callback: React throws "Do not call Hooks inside
- * useMemo", the partially-registered hook corrupts the hook list, and the
- * whole tree unmounts. Localized strings are passed in as props by
- * `SkillsCodeWrapper` instead of being read via `useLanguage` here.
+ * Presentational snippet: localized `role`/`focus` arrive as props from
+ * `SkillsCodeWrapper` so this component stays a pure function of its props.
+ * Syntax tokens use the `data-code-token` attribute contract consumed by
+ * CodeBlock's scoped selectors (no global token classes).
  */
 const SkillsCode: React.FC<SkillsCodeProps> = ({ role, focus }) => (
   <>
-    <span className="keyword">const</span> <span className="property">developer</span> ={' '}
-    <span className="punctuation">{'{'}</span>
+    <span data-code-token="keyword">const</span> <span data-code-token="property">developer</span> ={' '}
+    <span data-code-token="punctuation">{'{'}</span>
     {'\n'}
     {'  '}
-    <span className="property">role</span>: <span className="string">&apos;{role}&apos;</span>,
-    {'\n'}
+    <span data-code-token="property">role</span>:{' '}
+    <span data-code-token="string">&apos;{role}&apos;</span>,{'\n'}
     {'  '}
-    <span className="property">stack</span>: <span className="punctuation">[</span>
+    <span data-code-token="property">stack</span>: <span data-code-token="punctuation">[</span>
     {PROFILE_STACK.map((skill) => (
       <React.Fragment key={skill}>
         {'\n    '}
-        <span className="string">&apos;{skill}&apos;</span>
-        <span className="punctuation">,</span>
+        <span data-code-token="string">&apos;{skill}&apos;</span>
+        <span data-code-token="punctuation">,</span>
       </React.Fragment>
     ))}
     {'\n  '}
-    <span className="punctuation">]</span>,{'\n'}
+    <span data-code-token="punctuation">]</span>,{'\n'}
     {'  '}
-    <span className="property">focus</span>: <span className="string">&apos;{focus}&apos;</span>
+    <span data-code-token="property">focus</span>:{' '}
+    <span data-code-token="string">&apos;{focus}&apos;</span>
     {'\n'}
-    <span className="punctuation">{'};'}</span>
+    <span data-code-token="punctuation">{'};'}</span>
   </>
 );
 

@@ -1,5 +1,25 @@
 @use '@/shared/styles/mixins' as *;
 
+.inlineSkeleton {
+  display: inline-block;
+  flex-shrink: 0;
+
+  &.sm {
+    width: var(--code-skeleton-inline-width-sm);
+    height: var(--code-skeleton-inline-height);
+  }
+
+  &.md {
+    width: var(--code-skeleton-inline-width-md);
+    height: var(--code-skeleton-inline-height);
+  }
+
+  &.lg {
+    width: var(--code-skeleton-inline-width-lg);
+    height: var(--code-skeleton-inline-height-lg);
+  }
+}
+
 .blockSkeleton {
   display: flex;
   flex-direction: column;
@@ -44,10 +64,25 @@
   align-items: center;
 }
 
+// Heights mirror the original inline dimensions (font-size tokens, not spacing tokens)
 .language {
   flex-shrink: 0;
+  width: var(--code-skeleton-language-width);
+  height: var(--text-xs);
+}
+
+.titleSkeleton {
+  width: var(--code-skeleton-title-width);
+  height: var(--text-sm);
 }
 
 .copyButton {
   flex-shrink: 0;
+  width: var(--space-16);
+  height: var(--space-7);
+}
+
+.contentSkeleton {
+  width: 100%;
+  height: var(--code-max-height);
 }
