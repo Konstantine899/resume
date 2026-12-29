@@ -1,5 +1,5 @@
 import { createRef, useState } from 'react';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
@@ -68,7 +68,6 @@ function ControlledCombobox({
 }
 
 afterEach(() => {
-  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -239,16 +238,21 @@ describe('Combobox', () => {
     expect(screen.queryByRole('button', { name: 'Remove React' })).not.toBeInTheDocument();
   });
 
-  it('selects once on click and does not select on mousedown alone', async () => {
+  it('prevents mousedown default inside the panel and selects once on click', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<Combobox values={[]} options={OPTIONS} onChange={onChange} label="Tech" />);
     const input = screen.getByRole('combobox', { name: 'Tech' });
 
     await user.click(input);
+    const listbox = screen.getByRole('listbox');
     const option = screen.getByRole('option', { name: 'React' });
 
-    fireEvent.mouseDown(option);
+    expect(fireEvent.mouseDown(listbox)).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    expect(fireEvent.mouseDown(option)).toBe(false);
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole('listbox')).toBeInTheDocument();
 
@@ -310,6 +314,7 @@ describe('Combobox', () => {
     );
     const input = screen.getByRole('combobox', { name: DEFAULT_NAME });
     fireEvent.click(input);
+    fireEvent.change(input, { target: { value: 're' } });
     expect(screen.getByRole('listbox')).toBeInTheDocument();
 
     fireEvent.keyDown(input, { key: 'ArrowDown' });
@@ -322,6 +327,7 @@ describe('Combobox', () => {
     expect(input).toHaveAttribute('aria-expanded', 'false');
     expect(input).not.toHaveAttribute('aria-controls');
     expect(input).not.toHaveAttribute('aria-activedescendant');
+    expect(input).toHaveValue('');
 
     expect(fireEvent.keyDown(input, { key: 'Escape' })).toBe(true);
     expect(parentKeyDown).toHaveBeenCalledTimes(1);
@@ -397,112 +403,329 @@ describe('Combobox', () => {
     expect(input).not.toHaveAttribute('aria-activedescendant');
   });
 
-  it('clears a pending blur timer on disable and does not reopen after re-enable', () => {
-    vi.useFakeTimers();
+  it('clears the query when disabled becomes true', () => {
     const onChange = vi.fn();
     const { rerender } = render(
       <Combobox values={[]} options={OPTIONS} onChange={onChange} label="Tech" />
     );
     const input = screen.getByRole('combobox', { name: 'Tech' });
-    fireEvent.click(input);
-    expect(screen.getByRole('listbox')).toBeInTheDocument();
-    fireEvent.blur(input);
-    expect(vi.getTimerCount()).toBe(1);
+    fireEvent.change(input, { target: { value: 're' } });
+    expect(input).toHaveValue('re');
 
     rerender(<Combobox values={[]} options={OPTIONS} onChange={onChange} label="Tech" disabled />);
+    expect(screen.getByRole('combobox', { name: 'Tech' })).toHaveValue('');
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
-    expect(vi.getTimerCount()).toBe(0);
 
     rerender(<Combobox values={[]} options={OPTIONS} onChange={onChange} label="Tech" />);
-    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Tech' })).toHaveValue('');
     expect(screen.getByRole('combobox', { name: 'Tech' })).toHaveAttribute(
       'aria-expanded',
       'false'
     );
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 
-  it('closes the panel after the blur delay', () => {
-    vi.useFakeTimers();
-    render(<Combobox values={[]} options={OPTIONS} onChange={vi.fn()} />);
-    const input = screen.getByRole('combobox', { name: DEFAULT_NAME });
-    fireEvent.focus(input);
-    expect(screen.getByRole('listbox')).toBeInTheDocument();
-
-    fireEvent.blur(input);
-    expect(screen.getByRole('listbox')).toBeInTheDocument();
-    act(() => {
-      vi.advanceTimersByTime(COMBOBOX_CONSTANTS.BLUR_DELAY_MS);
-    });
-    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
-  });
-
-  it('cancels a pending blur timer when the input is focused again', () => {
-    vi.useFakeTimers();
-    render(<Combobox values={[]} options={OPTIONS} onChange={vi.fn()} />);
-    const input = screen.getByRole('combobox', { name: DEFAULT_NAME });
-    fireEvent.focus(input);
-    fireEvent.blur(input);
-    fireEvent.focus(input);
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
-    expect(screen.getByRole('listbox')).toBeInTheDocument();
-  });
-
-  it('cancels a pending blur timer when the panel is reopened by click', () => {
-    vi.useFakeTimers();
-    render(<Combobox values={[]} options={OPTIONS} onChange={vi.fn()} />);
-    const input = screen.getByRole('combobox', { name: DEFAULT_NAME });
-    fireEvent.focus(input);
-    fireEvent.blur(input);
-    act(() => {
-      vi.advanceTimersByTime(60);
-    });
+  it('closes synchronously on blur to an outside target and clears query', () => {
+    render(
+      <>
+        <Combobox values={[]} options={OPTIONS} onChange={vi.fn()} label="Tech" />
+        <button type="button">outside</button>
+      </>
+    );
+    const input = screen.getByRole('combobox', { name: 'Tech' });
     fireEvent.click(input);
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
+    fireEvent.change(input, { target: { value: 're' } });
     expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    fireEvent.blur(input, { relatedTarget: screen.getByRole('button', { name: 'outside' }) });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+    expect(input).toHaveValue('');
+
+    fireEvent.click(input);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    fireEvent.blur(input);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 
-  it('cancels a pending blur timer when the query changes', () => {
-    vi.useFakeTimers();
-    render(<Combobox values={[]} options={OPTIONS} onChange={vi.fn()} />);
-    const input = screen.getByRole('combobox', { name: DEFAULT_NAME });
-    fireEvent.focus(input);
-    fireEvent.blur(input);
-    act(() => {
-      vi.advanceTimersByTime(60);
-    });
+  it('keeps the panel open when blur moves focus inside the panel', () => {
+    render(<Combobox values={[]} options={OPTIONS} onChange={vi.fn()} label="Tech" />);
+    const input = screen.getByRole('combobox', { name: 'Tech' });
+    fireEvent.click(input);
     fireEvent.change(input, { target: { value: 're' } });
-    act(() => {
-      vi.advanceTimersByTime(200);
-    });
+    const option = screen.getByRole('option', { name: 'React' });
+
+    fireEvent.blur(input, { relatedTarget: option });
+
     expect(screen.getByRole('listbox')).toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-expanded', 'true');
     expect(input).toHaveValue('re');
   });
 
-  it('does not update state after unmount when a blur timer is pending', () => {
-    vi.useFakeTimers();
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { unmount } = render(<Combobox values={[]} options={OPTIONS} onChange={vi.fn()} />);
-    const input = screen.getByRole('combobox', { name: DEFAULT_NAME });
+  it('ignores blur while a pointer is down inside the panel until pointerup', async () => {
+    const onChange = vi.fn();
+    render(<Combobox values={[]} options={OPTIONS} onChange={onChange} label="Tech" />);
+    const input = screen.getByRole('combobox', { name: 'Tech' });
     fireEvent.focus(input);
-    fireEvent.blur(input);
-    expect(vi.getTimerCount()).toBe(1);
+    const option = screen.getByRole('option', { name: 'React' });
 
+    fireEvent.pointerDown(option);
+    fireEvent.blur(input);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.pointerUp(document);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fireEvent.blur(input);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.focus(input);
+    const reopenedOption = screen.getByRole('option', { name: 'React' });
+    fireEvent.pointerDown(reopenedOption);
+    fireEvent.pointerUp(document);
+    fireEvent.click(reopenedOption);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(['react']);
+    expect(input).toHaveFocus();
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('keeps the panel open when blur happens after pointerup but before option click', () => {
+    const onChange = vi.fn();
+    render(<Combobox values={[]} options={OPTIONS} onChange={onChange} label="Tech" />);
+    const input = screen.getByRole('combobox', { name: 'Tech' });
+    fireEvent.focus(input);
+    const option = screen.getByRole('option', { name: 'React' });
+
+    fireEvent.pointerDown(option);
+    fireEvent.pointerUp(option);
+    fireEvent.blur(input);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(screen.getByRole('option', { name: 'React' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(['react']);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('resets the pointer flag on pointercancel so the next blur closes the panel', () => {
+    render(<Combobox values={[]} options={OPTIONS} onChange={vi.fn()} label="Tech" />);
+    const input = screen.getByRole('combobox', { name: 'Tech' });
+    fireEvent.focus(input);
+    const option = screen.getByRole('option', { name: 'React' });
+
+    fireEvent.pointerDown(option);
+    fireEvent.pointerCancel(option);
+    fireEvent.blur(input);
+
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('removes document pointer listeners after closing and unmounting', () => {
+    const addSpy = vi.spyOn(document, 'addEventListener');
+    const removeSpy = vi.spyOn(document, 'removeEventListener');
+    const { unmount } = render(
+      <Combobox values={[]} options={OPTIONS} onChange={vi.fn()} label="Tech" />
+    );
+    const input = screen.getByRole('combobox', { name: 'Tech' });
+    const trackedEvents = new Set(['pointerdown', 'pointerup', 'pointercancel']);
+    const trackedCalls = () =>
+      addSpy.mock.calls.filter(([type, , options]) => trackedEvents.has(type) && options === true);
+
+    fireEvent.click(input);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    const openedCalls = trackedCalls();
+    expect(openedCalls).toHaveLength(3);
+
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    for (const [type, listener, options] of openedCalls) {
+      expect(removeSpy).toHaveBeenCalledWith(type, listener, options);
+    }
+
+    fireEvent.click(input);
     unmount();
-    expect(vi.getTimerCount()).toBe(0);
-    act(() => {
-      vi.advanceTimersByTime(200);
+    for (const [type, listener, options] of trackedCalls()) {
+      expect(removeSpy).toHaveBeenCalledWith(type, listener, options);
+    }
+  });
+
+  it('keeps the panel open when blur moves focus into the empty-status panel', () => {
+    render(<Combobox values={[]} options={OPTIONS} onChange={vi.fn()} label="Tech" />);
+    const input = screen.getByRole('combobox', { name: 'Tech' });
+    fireEvent.click(input);
+    fireEvent.change(input, { target: { value: 'zzz' } });
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('No options');
+
+    fireEvent.blur(input, { relatedTarget: status });
+
+    expect(screen.getByRole('status')).toHaveTextContent('No options');
+    expect(input).toHaveAttribute('aria-expanded', 'true');
+    expect(input).toHaveValue('zzz');
+  });
+
+  it('closes on outside pointerdown but not on pointerdown inside the panel', () => {
+    render(
+      <>
+        <Combobox values={[]} options={OPTIONS} onChange={vi.fn()} label="Tech" />
+        <button type="button">outside</button>
+      </>
+    );
+    const input = screen.getByRole('combobox', { name: 'Tech' });
+    fireEvent.click(input);
+    fireEvent.change(input, { target: { value: 're' } });
+    const option = screen.getByRole('option', { name: 'React' });
+
+    fireEvent.pointerDown(option);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-expanded', 'true');
+    expect(input).toHaveValue('re');
+
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'outside' }));
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+    expect(input).toHaveValue('');
+  });
+
+  it('moves the active option to the first or last option with Home and End', () => {
+    render(<Combobox values={[]} options={OPTIONS} onChange={vi.fn()} label="Tech" />);
+    const input = screen.getByRole('combobox', { name: 'Tech' });
+
+    expect(fireEvent.keyDown(input, { key: 'End' })).toBe(false);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Vue' })).toHaveClass(cls('active'));
+
+    expect(fireEvent.keyDown(input, { key: 'Home' })).toBe(false);
+    expect(screen.getByRole('option', { name: 'React' })).toHaveClass(cls('active'));
+
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+    expect(fireEvent.keyDown(input, { key: 'Home' })).toBe(false);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'React' })).toHaveClass(cls('active'));
+
+    expect(fireEvent.keyDown(input, { key: 'End' })).toBe(false);
+    expect(screen.getByRole('option', { name: 'Vue' })).toHaveClass(cls('active'));
+
+    fireEvent.change(input, { target: { value: 'zzz' } });
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
+    expect(fireEvent.keyDown(input, { key: 'Home' })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: 'End' })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: 'ArrowDown' })).toBe(true);
+    expect(fireEvent.keyDown(input, { key: 'ArrowUp' })).toBe(true);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('No options');
+  });
+
+  it('ignores keys while an IME composition is active', () => {
+    const onChange = vi.fn();
+    render(<Combobox values={[]} options={OPTIONS} onChange={onChange} label="Tech" />);
+    const input = screen.getByRole('combobox', { name: 'Tech' });
+
+    expect(fireEvent.keyDown(input, { key: 'ArrowDown', keyCode: 229 })).toBe(true);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(input).not.toHaveAttribute('aria-activedescendant');
+
+    const composingEvent = new KeyboardEvent('keydown', {
+      key: 'ArrowDown',
+      bubbles: true,
+      cancelable: true,
+      isComposing: true,
     });
-    expect(errorSpy).not.toHaveBeenCalled();
-    expect(warnSpy).not.toHaveBeenCalled();
+    fireEvent(input, composingEvent);
+    expect(composingEvent.defaultPrevented).toBe(false);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(input).toHaveAttribute('aria-activedescendant', expect.stringMatching(/-o-0$/));
+
+    expect(fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 })).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    expect(fireEvent.keyDown(input, { key: 'Escape', keyCode: 229 })).toBe(true);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+  });
+
+  it('closes synchronously on Tab without preventing default', () => {
+    render(<Combobox values={[]} options={OPTIONS} onChange={vi.fn()} label="Tech" />);
+    const input = screen.getByRole('combobox', { name: 'Tech' });
+    fireEvent.click(input);
+    fireEvent.change(input, { target: { value: 're' } });
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    const tabEvent = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    fireEvent(input, tabEvent);
+
+    expect(tabEvent.defaultPrevented).toBe(false);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+    expect(input).toHaveValue('');
+  });
+
+  it('selects on touch tap sequence without preventing pointerdown default', () => {
+    const onChange = vi.fn();
+    render(<Combobox values={[]} options={OPTIONS} onChange={onChange} label="Tech" />);
+    const input = screen.getByRole('combobox', { name: 'Tech' });
+    fireEvent.focus(input);
+    const option = screen.getByRole('option', { name: 'React' });
+
+    expect(fireEvent.pointerDown(option)).toBe(true);
+    expect(fireEvent.pointerUp(option)).toBe(true);
+    fireEvent.click(option);
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(['react']);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('keeps a persistent status region and shows the empty message on no matches', () => {
+    render(<Combobox values={[]} options={OPTIONS} onChange={vi.fn()} label="Tech" />);
+    const input = screen.getByRole('combobox', { name: 'Tech' });
+
+    let status = screen.getByRole('status');
+    expect(status).toHaveAttribute('aria-live', 'polite');
+    expect(status).toBeEmptyDOMElement();
+    expect(status).toHaveClass(cls('srOnly'));
+
+    fireEvent.click(input);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    status = screen.getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+    expect(status).toHaveClass(cls('srOnly'));
+
+    fireEvent.change(input, { target: { value: 'zzz' } });
+    status = screen.getByRole('status');
+    expect(status).toHaveTextContent('No options');
+    expect(status).toHaveClass(cls('panel'));
+    expect(status).toHaveClass(cls('empty'));
+    expect(status).not.toHaveClass(cls('srOnly'));
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('focuses the input without reopening the panel when a chip is removed', () => {
+    const onChange = vi.fn();
+    render(<ControlledCombobox initialValues={['react']} options={OPTIONS} onChange={onChange} />);
+    const input = screen.getByRole('combobox', { name: DEFAULT_NAME });
+    fireEvent.click(input);
+    fireEvent.change(input, { target: { value: 're' } });
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+
+    const remove = screen.getByRole('button', { name: 'Remove React' });
+    fireEvent.blur(input, { relatedTarget: remove });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+    fireEvent.click(remove);
+    expect(onChange).toHaveBeenCalledWith([]);
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('');
+    expect(input).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove React' })).not.toBeInTheDocument();
   });
 
   it('returns focus to the input after selection without reopening the panel', () => {
@@ -592,7 +815,8 @@ describe('Combobox', () => {
 
     fireEvent.change(input, { target: { value: '   ' } });
     expect(screen.getAllByRole('option')).toHaveLength(2);
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    expect(screen.getByRole('status')).toHaveClass(cls('srOnly'));
   });
 
   it('renders iconUrl as a decorative image and keeps the label accessible name', () => {

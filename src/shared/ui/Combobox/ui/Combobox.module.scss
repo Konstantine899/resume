@@ -1,8 +1,14 @@
+@use '@/shared/styles/mixins' as *;
+
 .root {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+.field {
+  position: relative;
 }
 
 .selectedList {
@@ -22,10 +28,21 @@
 }
 
 .removeButton {
+  font: inherit;
+  line-height: 1;
+  color: var(--color-text-muted);
   appearance: none;
   cursor: pointer;
   background: transparent;
   border: 0;
+
+  &:hover:not(:disabled) {
+    color: var(--color-text-primary);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+  }
 
   &:focus-visible {
     outline: var(--space-0-5) solid var(--color-focus-ring);
@@ -34,25 +51,45 @@
 }
 
 .panel {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  left: 0;
+  z-index: var(--z-popover);
   max-height: var(--combobox-list-max-height);
   padding: 0;
   margin: 0;
   overflow-y: auto;
   list-style: none;
+  background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-lg);
 }
 
 .panel [role='option'] {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
   cursor: pointer;
 }
 
-.panel [role='option'][aria-selected='true'] {
+.panel [role='option']:hover {
   background: var(--color-surface-hover);
 }
 
+.panel [role='option'][aria-selected='true'] {
+  background: var(--color-accent-light);
+}
+
 .panel [role='option'].active {
-  background: var(--color-surface-alt);
+  background: var(--color-surface-hover);
+}
+
+.panel [role='option'] small {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
 }
 
 .empty {
@@ -61,7 +98,12 @@
 }
 
 .optionIcon {
+  flex-shrink: 0;
   width: var(--icon-size-sm);
   height: var(--icon-size-sm);
   object-fit: contain;
+}
+
+.srOnly {
+  @include visually-hidden;
 }
