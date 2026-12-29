@@ -1,5 +1,6 @@
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { resolveCssModuleKey } from '@/shared/lib/utils';
 import { CodeSkeleton } from './CodeSkeleton';
 import styles from './CodeSkeleton.module.scss';
 
@@ -10,9 +11,11 @@ describe('CodeSkeleton', () => {
       (size) => {
         const { container } = render(<CodeSkeleton variant="inline" size={size} />);
         const el = container.querySelector(`.${styles.inlineSkeleton}`);
+        const sizeClass = resolveCssModuleKey(styles, size);
 
+        expect(sizeClass).not.toBe('');
         expect(el).toBeInTheDocument();
-        expect(el).toHaveClass(styles[size] ?? '');
+        expect(el).toHaveClass(sizeClass);
         expect(el).toHaveAttribute('data-skeleton', 'true');
         expect(el).toHaveAttribute('aria-busy', 'true');
       }
@@ -53,6 +56,46 @@ describe('CodeSkeleton', () => {
 
       expect(root).toHaveAttribute('data-skeleton', 'true');
       expect(root).toHaveAttribute('aria-busy', 'true');
+      expect(root).toHaveAttribute('role', 'status');
+    });
+
+    it('имеет единственный live region, а вложенные плейсхолдеры скрыты от AT', () => {
+      const { container } = render(
+        <CodeSkeleton variant="block" language="TypeScript" title="developer.ts" copyable />
+      );
+
+      const statuses = screen.getAllByRole('status');
+      expect(statuses).toHaveLength(1);
+      expect(statuses[0]).toBe(container.querySelector(`.${styles.blockSkeleton}`));
+
+      const nestedPlaceholders = [
+        container.querySelector(`.${styles.language}`),
+        container.querySelector(`.${styles.titleSkeleton}`),
+        container.querySelector(`.${styles.copyButton}`),
+        container.querySelector(`.${styles.contentSkeleton}`),
+      ];
+      for (const placeholder of nestedPlaceholders) {
+        expect(placeholder).toBeInTheDocument();
+        expect(placeholder).toHaveAttribute('aria-hidden', 'true');
+        expect(placeholder).not.toHaveAttribute('role', 'status');
+      }
+      expect(container.querySelector(`.${styles.terminalDots}`)).toHaveAttribute(
+        'aria-hidden',
+        'true'
+      );
+    });
+
+    it('геометрия header совпадает с CodeBlockHeader (классы header/terminalDots/title)', () => {
+      const { container } = render(
+        <CodeSkeleton variant="block" language="TypeScript" title="developer.ts" copyable />
+      );
+
+      const header = container.querySelector(`.${styles.header}`);
+      expect(header).toBeInTheDocument();
+      expect(header).toHaveClass(resolveCssModuleKey(styles, 'header'));
+      expect(container.querySelector(`.${styles.terminalDots}`)).toBeInTheDocument();
+      expect(container.querySelector(`.${styles.title}`)).toBeInTheDocument();
+      expect(container.querySelectorAll(`.${styles.dot}`)).toHaveLength(3);
     });
   });
 });

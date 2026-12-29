@@ -16,6 +16,8 @@ const PAIRS = [
   { fg: '--color-text', bg: '--color-surface-elevated', size: 'normal' },
   { fg: '--color-text-inverse', bg: '--color-accent', size: 'normal' },
   { fg: '--color-text-inverse', bg: '--color-accent', size: 'large' },
+  { fg: '--color-code-number', bg: '--color-surface', size: 'normal' },
+  { fg: '--color-code-number', bg: '--color-surface-alt', size: 'normal' },
 ];
 
 function hexToRgb(hex) {

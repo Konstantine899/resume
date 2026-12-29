@@ -13,7 +13,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Code } from './Code';
+import { CODE_LANGUAGES, CODE_SIZES, CODE_VARIANTS } from '../model/constants';
 import i18n from '@/shared/lib/i18n/config/i18n';
+
+const STORY_LANGUAGE = CODE_LANGUAGES[0] ?? 'typescript';
 
 // ============================================
 // Sample data
@@ -90,14 +93,15 @@ const meta = {
   argTypes: {
     variant: {
       control: 'radio',
-      options: ['inline', 'block'],
+      options: [...CODE_VARIANTS],
     },
     size: {
       control: 'radio',
-      options: ['sm', 'md', 'lg'],
+      options: [...CODE_SIZES],
     },
     language: {
-      control: 'text',
+      control: 'select',
+      options: [...CODE_LANGUAGES],
     },
     title: {
       control: 'text',
@@ -114,6 +118,9 @@ const meta = {
     maxHeight: {
       control: 'text',
     },
+    copyTimeout: {
+      control: 'number',
+    },
   },
 } satisfies Meta<typeof Code>;
 
@@ -126,35 +133,47 @@ type Story = StoryObj<typeof meta>;
 
 function mockClipboardSuccess() {
   const originalClipboard = navigator.clipboard;
-  const mockWriteText = fn().mockResolvedValue(undefined);
+  const writeText = fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', {
-    value: { writeText: mockWriteText },
+    value: { writeText },
     configurable: true,
     writable: true,
   });
-  return () => {
-    Object.defineProperty(navigator, 'clipboard', {
-      value: originalClipboard,
-      configurable: true,
-      writable: true,
-    });
+  return {
+    writeText,
+    restore: () => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: originalClipboard,
+        configurable: true,
+        writable: true,
+      });
+    },
   };
 }
 
 function mockClipboardError() {
   const originalClipboard = navigator.clipboard;
-  const mockWriteText = fn().mockRejectedValue(new Error('Clipboard permission denied'));
+  let lastRejection: Promise<never> | undefined;
+  const writeText = fn(() => {
+    const rejection = Promise.reject(new Error('Clipboard permission denied'));
+    lastRejection = rejection;
+    return rejection;
+  });
   Object.defineProperty(navigator, 'clipboard', {
-    value: { writeText: mockWriteText },
+    value: { writeText },
     configurable: true,
     writable: true,
   });
-  return () => {
-    Object.defineProperty(navigator, 'clipboard', {
-      value: originalClipboard,
-      configurable: true,
-      writable: true,
-    });
+  return {
+    writeText,
+    getLastRejection: () => lastRejection,
+    restore: () => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: originalClipboard,
+        configurable: true,
+        writable: true,
+      });
+    },
   };
 }
 
@@ -227,7 +246,7 @@ export const InlineCopyable: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const restoreClipboard = mockClipboardSuccess();
+    const { restore: restoreClipboard, writeText } = mockClipboardSuccess();
     try {
       const codeEl = canvas.getByTestId('code-inline');
       expect(codeEl).toHaveAttribute('role', 'button');
@@ -236,6 +255,7 @@ export const InlineCopyable: Story = {
       // Клик по inline-коду — копирование
       await userEvent.click(codeEl);
       await waitFor(() => {
+        expect(writeText).toHaveBeenCalledWith('npm install @storybook/react');
         expect(codeEl.className).toMatch(/copied/);
       });
     } finally {
@@ -254,14 +274,14 @@ export const BlockDefault: Story = {
     children: sampleCode,
     variant: 'block',
     title: 'example.ts',
-    language: 'TypeScript',
+    language: STORY_LANGUAGE,
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const block = canvas.getByTestId('code-block');
     expect(block).toBeInTheDocument();
     expect(canvas.getByText('example.ts')).toBeInTheDocument();
-    expect(canvas.getByText('TypeScript')).toBeInTheDocument();
+    expect(canvas.getByText(STORY_LANGUAGE)).toBeInTheDocument();
     expect(block).toHaveAttribute('data-variant', 'block');
   },
 };
@@ -276,14 +296,14 @@ export const BlockWithLineNumbers: Story = {
     children: sampleCode,
     variant: 'block',
     title: 'greet.ts',
-    language: 'TS',
+    language: STORY_LANGUAGE,
     showLineNumbers: true,
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const block = canvas.getByTestId('code-block');
     expect(canvas.getByText('greet.ts')).toBeInTheDocument();
-    expect(canvas.getByText('TS')).toBeInTheDocument();
+    expect(canvas.getByText(STORY_LANGUAGE)).toBeInTheDocument();
     // Проверяем line numbers
     const lineNumbers = block.querySelectorAll('[class*="lineNumber"]');
     expect(lineNumbers.length).toBeGreaterThan(1);
@@ -301,15 +321,16 @@ export const BlockCopy: Story = {
     children: sampleCode,
     variant: 'block',
     title: 'greet.ts',
-    language: 'TypeScript',
+    language: STORY_LANGUAGE,
     copyable: true,
     showLineNumbers: true,
+    copyTimeout: 150,
   },
   play: async ({ canvasElement }) => {
     const previousLanguage = i18n.language;
     await i18n.changeLanguage('en');
     const canvas = within(canvasElement);
-    const restoreClipboard = mockClipboardSuccess();
+    const { restore: restoreClipboard } = mockClipboardSuccess();
     try {
       // Начальное состояние — кнопка "Copy"
       const copyButton = canvas.getByTestId('code-copy-button');
@@ -326,12 +347,12 @@ export const BlockCopy: Story = {
       });
       expect(copyButton).toHaveAttribute('aria-label', 'Copied!');
 
-      // Ожидаем таймаут 2 секунды и проверяем сброс состояния
+      // Ожидаем короткий copyTimeout и проверяем сброс состояния
       await waitFor(
         () => {
           expect(canvas.queryByText('Copied!')).not.toBeInTheDocument();
         },
-        { timeout: 3000 }
+        { timeout: 1000 }
       );
       expect(copyButton).toHaveTextContent('Copy');
       expect(copyButton).toHaveAttribute('aria-label', 'Copy code');
@@ -352,14 +373,14 @@ export const BlockCopyError: Story = {
     children: sampleCode,
     variant: 'block',
     title: 'error.ts',
-    language: 'TypeScript',
+    language: STORY_LANGUAGE,
     copyable: true,
   },
   play: async ({ canvasElement }) => {
     const previousLanguage = i18n.language;
     await i18n.changeLanguage('en');
     const canvas = within(canvasElement);
-    const restoreClipboard = mockClipboardError();
+    const { restore: restoreClipboard, writeText, getLastRejection } = mockClipboardError();
     try {
       // Начальное состояние — кнопка "Copy"
       const copyButton = canvas.getByTestId('code-copy-button');
@@ -367,6 +388,10 @@ export const BlockCopyError: Story = {
 
       // Клик по кнопке Copy — clipboard вернёт ошибку
       await userEvent.click(copyButton);
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+
+      // Дожидаемся settled rejection, чтобы проверка отсутствия "Copied!" была не вакуумной
+      await expect(getLastRejection()).rejects.toThrow('Clipboard permission denied');
 
       // После ошибки кнопка НЕ должна переключиться на "Copied!"
       await waitFor(() => {
@@ -391,7 +416,7 @@ export const BlockSkillsCode: Story = {
     children: skillsCodeContent,
     variant: 'block',
     title: 'developer.ts',
-    language: 'TypeScript',
+    language: STORY_LANGUAGE,
     showLineNumbers: true,
     copyable: true,
   },
@@ -399,12 +424,12 @@ export const BlockSkillsCode: Story = {
     const previousLanguage = i18n.language;
     await i18n.changeLanguage('en');
     const canvas = within(canvasElement);
-    const restoreClipboard = mockClipboardSuccess();
+    const { restore: restoreClipboard } = mockClipboardSuccess();
     try {
       // Проверяем структуру
       expect(canvas.getByTestId('code-block')).toBeInTheDocument();
       expect(canvas.getByText('developer.ts')).toBeInTheDocument();
-      expect(canvas.getByText('TypeScript')).toBeInTheDocument();
+      expect(canvas.getByText(STORY_LANGUAGE)).toBeInTheDocument();
 
       // Проверяем, что SkillsCode-подобный sample отрендерился целиком (role/stack/focus)
       expect(canvas.getByText('developer')).toBeInTheDocument();
@@ -462,7 +487,7 @@ export const BlockSkeleton: Story = {
     children: skillsCodeContent,
     variant: 'block',
     title: 'developer.ts',
-    language: 'TypeScript',
+    language: STORY_LANGUAGE,
     copyable: true,
     showLineNumbers: true,
     skeleton: true,
@@ -475,7 +500,7 @@ export const BlockSkeleton: Story = {
     expect(block).toHaveAttribute('aria-busy', 'true');
     // Header skeleton placeholders instead of real text
     expect(canvas.queryByText('developer.ts')).not.toBeInTheDocument();
-    expect(canvas.queryByText('TypeScript')).not.toBeInTheDocument();
+    expect(canvas.queryByText(STORY_LANGUAGE)).not.toBeInTheDocument();
     // Skeleton elements — header placeholders + content skeleton carry data-skeleton
     const innerSkeletons = block.querySelectorAll('[data-skeleton="true"]');
     expect(innerSkeletons.length).toBeGreaterThanOrEqual(1);

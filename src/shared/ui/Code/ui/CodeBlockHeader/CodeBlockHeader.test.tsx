@@ -1,4 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CodeBlockHeader } from './CodeBlockHeader';
 
@@ -64,6 +66,19 @@ describe('CodeBlockHeader', () => {
 
       expect(screen.queryByTestId('code-copy-button')).not.toBeInTheDocument();
     });
+
+    it('разделяет language и title separator-символом, сохраняя доступные запросы', () => {
+      render(<CodeBlockHeader title="developer.ts" language="TypeScript" />);
+
+      expect(screen.getByText('developer.ts')).toBeInTheDocument();
+      expect(screen.getByText('TypeScript')).toBeInTheDocument();
+      const separator = screen.getByText('·');
+      expect(separator).toHaveAttribute('aria-hidden', 'true');
+      const titleContainer = screen.getByText('TypeScript').parentElement;
+      expect(titleContainer?.childNodes).toHaveLength(3);
+      expect(titleContainer?.childNodes[1]).toBe(separator);
+      expect(titleContainer?.childNodes[2]).toHaveTextContent('developer.ts');
+    });
   });
 
   describe('Copy States', () => {
@@ -87,6 +102,27 @@ describe('CodeBlockHeader', () => {
 
       fireEvent.click(screen.getByTestId('code-copy-button'));
       expect(handleCopy).toHaveBeenCalledTimes(1);
+    });
+
+    it('в idle состоянии использует brand colorScheme', () => {
+      render(<CodeBlockHeader copyable isCopied={false} />);
+
+      const button = screen.getByTestId('code-copy-button');
+      expect(button.className).toMatch(/color-scheme-brand/);
+      expect(button.className).not.toMatch(/color-scheme-success/);
+    });
+
+    it('в copied состоянии использует success colorScheme', () => {
+      render(<CodeBlockHeader copyable isCopied />);
+
+      const button = screen.getByTestId('code-copy-button');
+      expect(button.className).toMatch(/color-scheme-success/);
+      expect(button.className).not.toMatch(/color-scheme-brand/);
+    });
+
+    it('source contract: удалённый .copied класс больше не используется в SCSS', () => {
+      const scss = readFileSync(join(__dirname, 'CodeBlockHeader.module.scss'), 'utf-8');
+      expect(scss).not.toMatch(/\.copied\b/);
     });
   });
 

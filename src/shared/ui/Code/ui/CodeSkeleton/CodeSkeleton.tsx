@@ -22,13 +22,17 @@ export interface CodeSkeletonProps {
  * CodeSkeleton — единая точка рендера skeleton-состояний компонента Code.
  * Заменяет дублирование Skeleton в CodeInlineUi, CodeBlock и CodeBlockHeader (DRY, SR6).
  * Размеры задаются CSS-классами через Code-токены, а не inline width/height.
+ *
+ * Доступность: единственный live region — корень (role="status"/aria-busy для
+ * block, сам Skeleton для inline); вложенные декоративные плейсхолдеры скрыты
+ * от assistive technology через aria-hidden.
  */
 export const CodeSkeleton = ({
   variant = 'inline',
   size = CODE_DEFAULTS.size,
   language,
   title,
-  copyable = false,
+  copyable = CODE_DEFAULTS.copyable,
   className,
 }: CodeSkeletonProps) => {
   if (variant === 'inline') {
@@ -45,24 +49,48 @@ export const CodeSkeleton = ({
   return (
     <div
       className={classNames(styles.blockSkeleton, className)}
+      role="status"
       aria-busy={true}
       data-skeleton={true}
     >
       <div className={styles.header}>
-        <div className={styles.terminalDots}>
+        <div className={styles.terminalDots} aria-hidden="true">
           {[styles.red, styles.yellow, styles.green].map((color) => (
             <div key={color} className={classNames(styles.dot, color)} />
           ))}
         </div>
-        <div className={styles.title}>
-          {language && <Skeleton variant="text" className={styles.language} />}
-          {title && <Skeleton variant="text" className={styles.titleSkeleton} />}
+        <div className={styles.title} aria-hidden="true">
+          {language && (
+            <Skeleton
+              variant="text"
+              className={styles.language}
+              role="presentation"
+              aria-hidden="true"
+            />
+          )}
+          {title && (
+            <Skeleton
+              variant="text"
+              className={styles.titleSkeleton}
+              role="presentation"
+              aria-hidden="true"
+            />
+          )}
         </div>
-        {copyable && <Skeleton variant="rectangular" className={styles.copyButton} />}
+        {copyable && (
+          <Skeleton
+            variant="rectangular"
+            className={styles.copyButton}
+            role="presentation"
+            aria-hidden="true"
+          />
+        )}
       </div>
       <Skeleton
         variant="rectangular"
         className={styles.contentSkeleton}
+        role="presentation"
+        aria-hidden="true"
         aria-busy={true}
         data-skeleton={true}
       />

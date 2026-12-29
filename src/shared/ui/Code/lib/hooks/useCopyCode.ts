@@ -1,7 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { extractTextFromNode } from '../utils/extractTextFromNode';
+import { CODE_DEFAULTS } from '../../model/constants';
 
-interface UseCopyCodeOptions {
+const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
+/**
+ * Изолирует исключения потребительских колбэков: ошибка `onCopy`/`onCopyResult`
+ * не должна ломать состояние хука и превращаться в unhandled rejection.
+ */
+const invokeSafely = (callback?: () => void): void => {
+  if (!callback) return;
+  try {
+    callback();
+  } catch {
+    // Consumer callback errors are isolated from the copy state machine.
+  }
+};
+
+export interface UseCopyCodeOptions {
   /** Результат копирования: true — успех, false — ошибка. Тост/уведомление решает consumer (IoC) */
   onCopyResult?: (success: boolean) => void;
   onCopy?: () => void;
@@ -16,7 +32,7 @@ interface UseCopyCodeOptions {
   getText?: () => string;
 }
 
-interface UseCopyCodeReturn {
+export interface UseCopyCodeReturn {
   isCopied: boolean;
   isError: boolean;
   handleCopy: () => void;
@@ -44,13 +60,20 @@ export const useCopyCode = (
   code: React.ReactNode,
   options: UseCopyCodeOptions = {}
 ): UseCopyCodeReturn => {
-  const { onCopyResult, onCopy, enabled = true, copyTimeout = 2000, getText } = options;
+  const {
+    onCopyResult,
+    onCopy,
+    enabled = true,
+    copyTimeout = CODE_DEFAULTS.copyTimeout,
+    getText,
+  } = options;
 
   const [isCopied, setIsCopied] = useState(false);
   const [isError, setIsError] = useState(false);
   const [prevEnabled, setPrevEnabled] = useState(enabled);
   const resetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const attemptIdRef = useRef(0);
+  const enabledRef = useRef(enabled);
 
   // Render-time state adjustment: when copying becomes disabled, clear the copied/error flags.
   // An effect would trigger react-hooks/set-state-in-effect.
@@ -70,14 +93,16 @@ export const useCopyCode = (
     }
   }, []);
 
-  // Cancel pending attempts/reset on unmount and whenever copying is disabled.
-  useEffect(() => {
+  // Cancel pending attempts/reset synchronously on layout commit when disabled or unmounted.
+  // enabledRef also guards late promise settlements that resolve after enabled toggled false.
+  useIsomorphicLayoutEffect(() => {
+    enabledRef.current = enabled;
     if (!enabled) cancel();
     return cancel;
   }, [enabled, cancel]);
 
   const handleCopy = useCallback(() => {
-    if (!enabled) return;
+    if (!enabled || !enabledRef.current) return;
 
     cancel();
     const attemptId = attemptIdRef.current;
@@ -86,9 +111,9 @@ export const useCopyCode = (
     setIsError(false);
 
     const fail = (): void => {
-      if (attemptIdRef.current !== attemptId) return;
+      if (!enabledRef.current || attemptIdRef.current !== attemptId) return;
       setIsError(true);
-      onCopyResult?.(false);
+      invokeSafely(() => onCopyResult?.(false));
     };
 
     const clipboard = navigator.clipboard;
@@ -98,18 +123,18 @@ export const useCopyCode = (
     }
 
     const succeed = (): void => {
-      if (attemptIdRef.current !== attemptId) return;
+      if (!enabledRef.current || attemptIdRef.current !== attemptId) return;
       setIsCopied(true);
       if (resetTimeoutRef.current !== null) {
         clearTimeout(resetTimeoutRef.current);
       }
       resetTimeoutRef.current = setTimeout(() => {
         resetTimeoutRef.current = null;
-        if (attemptIdRef.current !== attemptId) return;
+        if (!enabledRef.current || attemptIdRef.current !== attemptId) return;
         setIsCopied(false);
       }, copyTimeout);
-      onCopyResult?.(true);
-      onCopy?.();
+      invokeSafely(() => onCopyResult?.(true));
+      invokeSafely(() => onCopy?.());
     };
 
     try {
@@ -127,6 +152,7 @@ export const useCopyCode = (
   const reset = useCallback(() => {
     cancel();
     setIsCopied(false);
+    setIsError(false);
   }, [cancel]);
 
   const resetError = useCallback(() => setIsError(false), []);

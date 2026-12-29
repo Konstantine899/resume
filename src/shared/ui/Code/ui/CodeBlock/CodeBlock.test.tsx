@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CodeBlockUi } from './CodeBlock';
 import styles from './CodeBlock.module.scss';
@@ -11,6 +12,7 @@ vi.mock('@/shared/lib/i18n/hooks', () => ({
         copied: 'Copied!',
         copyCode: 'Copy code',
         clickToCopy: 'Click to copy code',
+        codeCopied: 'Code copied to clipboard',
         codeBlock: '__LOCALIZED_CODE_BLOCK__',
         codeBlockWithTitle: '__LOCALIZED_CODE_BLOCK_WITH_TITLE__: {{title}}',
       };
@@ -123,6 +125,74 @@ describe('CodeBlockUi', () => {
 
       const block = screen.getByTestId('code-block');
       expect(block).toHaveAttribute('aria-label', '');
+    });
+
+    it('объявляет копирование единственным status-регионом вне pre/code только при активном копировании', () => {
+      const { rerender } = render(<CodeBlockUi copyable>const x = 10;</CodeBlockUi>);
+
+      const status = screen.getByRole('status');
+      expect(status).toHaveTextContent('');
+      const block = screen.getByTestId('code-block');
+      const codeEl = block.querySelector('code');
+      const preEl = block.querySelector('pre');
+      expect(codeEl).toBeInTheDocument();
+      expect(preEl).toBeInTheDocument();
+      expect(codeEl?.contains(status)).toBe(false);
+      expect(preEl?.contains(status)).toBe(false);
+
+      rerender(
+        <CodeBlockUi copyable isCopied>
+          const x = 10;
+        </CodeBlockUi>
+      );
+      expect(screen.getAllByRole('status')).toHaveLength(1);
+      expect(screen.getByRole('status')).toHaveTextContent('Code copied to clipboard');
+
+      rerender(
+        <CodeBlockUi copyable={false} isCopied>
+          const x = 10;
+        </CodeBlockUi>
+      );
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+      rerender(
+        <CodeBlockUi copyable disabled isCopied>
+          const x = 10;
+        </CodeBlockUi>
+      );
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+      rerender(
+        <CodeBlockUi copyable skeleton isCopied>
+          const x = 10;
+        </CodeBlockUi>
+      );
+      // Skeleton has its own single loading status and does not announce copy state.
+      expect(screen.getAllByRole('status')).toHaveLength(1);
+      expect(screen.getByRole('status')).not.toHaveTextContent('Code copied to clipboard');
+    });
+
+    it('пробрасывает onKeyDown на root region, а кнопка сохраняет нативные Enter/Space', async () => {
+      const user = userEvent.setup();
+      const onKeyDown = vi.fn();
+      const onCopy = vi.fn();
+      render(
+        <CodeBlockUi copyable onKeyDown={onKeyDown} onCopy={onCopy}>
+          const x = 10;
+        </CodeBlockUi>
+      );
+
+      const block = screen.getByTestId('code-block');
+      fireEvent.keyDown(block, { key: 'Enter' });
+      expect(onKeyDown).toHaveBeenCalledTimes(1);
+      expect(onKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: 'Enter' }));
+
+      const button = screen.getByTestId('code-copy-button');
+      button.focus();
+      await user.keyboard('{Enter}');
+      await user.keyboard(' ');
+      expect(onKeyDown).toHaveBeenCalledTimes(3);
+      expect(onCopy).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -240,6 +310,63 @@ describe('CodeBlockUi', () => {
       expect(screen.getByText('1')).toBeInTheDocument();
       expect(screen.getByText('2')).toBeInTheDocument();
       expect(screen.getByText('3')).toBeInTheDocument();
+    });
+
+    it('пересчитывает line numbers при изменении некомпонентных children', () => {
+      const { container, rerender } = render(
+        <CodeBlockUi showLineNumbers>{['line 1', 'line 2'].join('\n')}</CodeBlockUi>
+      );
+
+      expect(container.querySelector(`.${styles.lineNumbers}`)).toBeInTheDocument();
+      expect(screen.getByText('1')).toBeInTheDocument();
+      expect(screen.getByText('2')).toBeInTheDocument();
+
+      rerender(<CodeBlockUi showLineNumbers>single line</CodeBlockUi>);
+      expect(container.querySelector(`.${styles.lineNumbers}`)).not.toBeInTheDocument();
+
+      rerender(
+        <CodeBlockUi showLineNumbers>{['line 1', 'line 2', 'line 3'].join('\n')}</CodeBlockUi>
+      );
+      expect(container.querySelector(`.${styles.lineNumbers}`)).toBeInTheDocument();
+      expect(screen.getByText('3')).toBeInTheDocument();
+    });
+
+    it('пересчитывает line numbers при изменении props компонентного child', () => {
+      const LinesChild = ({ count }: { count: number }) => (
+        <>
+          {Array.from({ length: count }, (_, index) => (
+            <span key={index}>{`line ${index + 1}`}</span>
+          )).reduce((acc, line, index) => (
+            <>
+              {acc}
+              {index > 0 && '\n'}
+              {line}
+            </>
+          ))}
+        </>
+      );
+      const { container, rerender } = render(
+        <CodeBlockUi showLineNumbers>
+          <LinesChild count={1} />
+        </CodeBlockUi>
+      );
+
+      expect(container.querySelector(`.${styles.lineNumbers}`)).not.toBeInTheDocument();
+
+      rerender(
+        <CodeBlockUi showLineNumbers>
+          <LinesChild count={3} />
+        </CodeBlockUi>
+      );
+      expect(container.querySelector(`.${styles.lineNumbers}`)).toBeInTheDocument();
+      expect(screen.getByText('3')).toBeInTheDocument();
+
+      rerender(
+        <CodeBlockUi showLineNumbers>
+          <LinesChild count={1} />
+        </CodeBlockUi>
+      );
+      expect(container.querySelector(`.${styles.lineNumbers}`)).not.toBeInTheDocument();
     });
 
     it('считает однострочный компонентный child одной строкой, а двухстрочный — двумя (граница 1→2)', () => {

@@ -1,3 +1,5 @@
+@use '@/shared/styles/mixins' as *;
+
 .code {
   display: inline-block;
   overflow: hidden;
@@ -50,8 +52,13 @@
   }
 }
 
+.srOnly {
+  @include visually-hidden;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .code {
+    backdrop-filter: none;
     transition: none;
   }
 }

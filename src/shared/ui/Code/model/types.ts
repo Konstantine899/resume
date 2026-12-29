@@ -33,6 +33,8 @@ export interface CodeInlineProps {
   disabled?: boolean;
   /** Рендерить как дочерний элемент (Radix Slot pattern) */
   asChild?: boolean;
+  /** Внешний keydown на корневом элементе (до активации копирования; preventDefault отменяет активацию) */
+  onKeyDown?: (e: React.KeyboardEvent<HTMLElement>) => void;
 }
 
 export interface CodeBlockProps {
@@ -60,6 +62,8 @@ export interface CodeBlockProps {
   icons?: CodeIcons;
   /** Размер кнопки копирования */
   copyButtonSize?: ButtonSize;
+  /** Внешний keydown на корневом контейнере (region); кнопка копирования сохраняет нативные Enter/Space */
+  onKeyDown?: (e: React.KeyboardEvent<HTMLElement>) => void;
 }
 
 export interface CodeProps {
@@ -99,4 +103,6 @@ export interface CodeProps {
   asChild?: boolean;
   /** Таймаут сброса состояния isCopied, мс (по умолчанию 2000) */
   copyTimeout?: number;
+  /** Внешний keydown на корневом элементе (inline: перед активацией копирования; block: на region-контейнере) */
+  onKeyDown?: (e: React.KeyboardEvent<HTMLElement>) => void;
 }

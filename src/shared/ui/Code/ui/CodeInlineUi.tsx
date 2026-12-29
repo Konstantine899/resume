@@ -1,25 +1,39 @@
 // src/shared/ui/Code/ui/CodeInlineUi.tsx
 
 import { classNames } from '@/shared/lib/utils/classNames';
-import { mergeRefs } from '@/shared/lib/utils/mergeRefs';
+import { useMergeRefs } from '@/shared/lib/utils/mergeRefs';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
-import { cloneElement, forwardRef, isValidElement, memo, useMemo } from 'react';
+import { cloneElement, forwardRef, isValidElement, memo, useId } from 'react';
 import type { CodeInlineProps } from '../model/types';
 import { CODE_DEFAULTS } from '../model/constants';
 import { CodeSkeleton } from './CodeSkeleton/CodeSkeleton';
 import styles from './CodeInlineUi.module.scss';
 
-const INTERACTIVE_ELEMENTS: readonly string[] = ['a', 'button', 'input', 'select', 'textarea'];
+const INTERACTIVE_ELEMENTS: readonly string[] = [
+  'a',
+  'button',
+  'input',
+  'select',
+  'summary',
+  'textarea',
+];
 
-const isInteractiveElement = (type: unknown, props?: Record<string, unknown>): boolean =>
-  typeof type === 'string' &&
-  INTERACTIVE_ELEMENTS.includes(type) &&
-  (type !== 'a' || props === undefined || typeof props.href === 'string');
+const isContentEditableValue = (value: unknown): boolean =>
+  value === true || value === '' || value === 'true' || value === 'plaintext-only';
+
+const isInteractiveElement = (type: unknown, props?: Record<string, unknown>): boolean => {
+  const contentEditable = props?.contentEditable ?? props?.['contenteditable'];
+  if (isContentEditableValue(contentEditable)) return true;
+  if (typeof type !== 'string') return false;
+  if (type === 'audio' || type === 'video') return Boolean(props?.controls);
+  if (!INTERACTIVE_ELEMENTS.includes(type)) return false;
+  if (type === 'a') return props === undefined || typeof props.href === 'string';
+  return true;
+};
 
 export interface CodeInlineUiProps extends CodeInlineProps {
   isCopied?: boolean;
   onCopy?: () => void;
-  onKeyDown?: (event: React.KeyboardEvent) => void;
   ariaLabel?: string;
   className?: string;
   /** Показывать скелетон загрузки */
@@ -32,13 +46,24 @@ export interface CodeInlineUiProps extends CodeInlineProps {
  * CodeInline UI Component
  * Inline variant for displaying code.
  * Поддерживает размеры sm/md/lg, copyable-режим с визуальным индикатором,
- * skeleton-режим для состояния загрузки и доступностью (tabIndex, role, aria-label, Enter/Space).
+ * skeleton-режим для состояния загрузки и доступность:
+ * - accessible name = текст кода; `aria-label` применяется только если передан явно;
+ * - copyable неинтерактивный элемент получает визуально скрытое описание
+ *   `clickToCopy` через `aria-describedby` (существующий `aria-describedby`
+ *   дочернего элемента сохраняется и объединяется);
+ * - состояние копирования объявляется единственным `role="status"` регионом
+ *   вне `contentRef`-элемента, чтобы текст статуса не попадал в копируемый текст.
  *
  * Контракт `onKeyDown`: внешний обработчик получает каждый keydown на корне
  * (включая не-активационные клавиши и состояния `copyable=false`/`disabled`,
  * а в asChild-режиме — после обработчика дочернего элемента), если событие не было
  * отменено ранее через `preventDefault()`. Enter/Space активируют копирование
  * только при активном копировании и неотменённом событии.
+ *
+ * asChild с кастомным компонентом: компонент обязан пробрасывать props и ref
+ * (className, onClick, onKeyDown, aria-*, data-*, ref) на корневой DOM-элемент.
+ * Кастомные компоненты не инспектируются на интерактивность; чтобы отказаться
+ * от автоматических role/tabIndex, задайте их явно в props дочернего элемента.
  */
 export const CodeInlineUi = memo(
   forwardRef<HTMLElement, CodeInlineUiProps>(
@@ -53,13 +78,14 @@ export const CodeInlineUi = memo(
         ariaLabel,
         className,
         disabled = CODE_DEFAULTS.disabled,
-        skeleton = false,
+        skeleton = CODE_DEFAULTS.skeleton,
         asChild = false,
         contentRef,
       },
       ref
     ) => {
       const { t } = useLanguage();
+      const descriptionId = useId();
       const copyEnabled = copyable && !disabled;
 
       const handleClick = () => onCopy?.();
@@ -79,9 +105,9 @@ export const CodeInlineUi = memo(
        *    неотменённом событии: тогда вызываются `preventDefault()` и `onCopy()`.
        */
       const handleKeyDown = (
-        event: React.KeyboardEvent,
+        event: React.KeyboardEvent<HTMLElement>,
         options?: {
-          childOnKeyDown?: (event: React.KeyboardEvent) => void;
+          childOnKeyDown?: (event: React.KeyboardEvent<HTMLElement>) => void;
           canActivateCopy?: boolean;
         }
       ) => {
@@ -100,32 +126,34 @@ export const CodeInlineUi = memo(
       const childProps = child?.props as Record<string, unknown> | undefined;
       // React 19: ref is a regular prop; reading child.ref triggers the element.ref deprecation warning.
       const childRef = childProps?.ref as React.Ref<HTMLElement>;
-      const rootRef = useMemo(
-        () => mergeRefs<HTMLElement>(ref as React.Ref<HTMLElement>, contentRef ?? null),
-        [ref, contentRef]
-      );
-      const mergedRef = useMemo(
-        () => mergeRefs<HTMLElement>(childRef, ref as React.Ref<HTMLElement>, contentRef ?? null),
-        [childRef, ref, contentRef]
+      const rootRef = useMergeRefs<HTMLElement>(ref as React.Ref<HTMLElement>, contentRef ?? null);
+      const mergedRef = useMergeRefs<HTMLElement>(
+        childRef,
+        ref as React.Ref<HTMLElement>,
+        contentRef ?? null
       );
 
       if (skeleton) {
         return <CodeSkeleton variant="inline" size={size} className={className} />;
       }
 
-      const copyAriaLabel = copyEnabled ? t('clickToCopy') : undefined;
-      const codeClassName = classNames(
+      const baseClassName = classNames(
         styles.code,
         styles[size],
         copyEnabled && styles.copyable,
-        isCopied && styles.copied,
-        className
+        isCopied && styles.copied
       );
+      const codeClassName = classNames(baseClassName, className);
       const dataProps = {
         'data-testid': 'code-inline',
         'data-size': size,
         'data-variant': 'inline',
       };
+      const statusNode = copyEnabled ? (
+        <span role="status" aria-live="polite" className={styles.srOnly}>
+          {isCopied ? t('codeCopied') : ''}
+        </span>
+      ) : null;
 
       // asChild: клонируем единственного дочернего ReactElement (Radix Slot pattern),
       // КОМПОНУЕМ (не перезаписываем) обработчики и ref ребёнка с логикой копирования —
@@ -136,8 +164,13 @@ export const CodeInlineUi = memo(
         }
         const childOnClick = childProps.onClick as ((e: React.MouseEvent) => void) | undefined;
         const childOnKeyDown = childProps.onKeyDown as
-          ((e: React.KeyboardEvent) => void) | undefined;
+          ((e: React.KeyboardEvent<HTMLElement>) => void) | undefined;
         const copyableChild = copyEnabled && !isInteractiveElement(child.type, childProps);
+        const childDataProps = Object.fromEntries(
+          Object.entries(childProps).filter(
+            ([key, value]) => key.startsWith('data-') && value !== undefined
+          )
+        ) as Record<string, unknown>;
 
         const mergedProps: Record<string, unknown> = {
           className: classNames(codeClassName, childProps.className as string | undefined),
@@ -147,12 +180,13 @@ export const CodeInlineUi = memo(
               handleClick();
             }
           },
-          onKeyDown: (e: React.KeyboardEvent) =>
+          onKeyDown: (e: React.KeyboardEvent<HTMLElement>) =>
             handleKeyDown(e, {
               childOnKeyDown,
               canActivateCopy: copyableChild,
             }),
           ...dataProps,
+          ...childDataProps,
           ref: mergedRef,
         };
 
@@ -163,20 +197,32 @@ export const CodeInlineUi = memo(
           if (childProps.tabIndex === undefined) {
             mergedProps.tabIndex = 0;
           }
+          const childDescribedBy =
+            typeof childProps['aria-describedby'] === 'string'
+              ? childProps['aria-describedby'].trim()
+              : '';
+          mergedProps['aria-describedby'] = childDescribedBy
+            ? `${childDescribedBy} ${descriptionId}`
+            : descriptionId;
         }
 
-        // Fallback copy label only when copy is actually active on the child;
-        // interactive children keep their own accessible name.
-        const ariaLabelText =
-          ariaLabel ??
-          (typeof childProps['aria-label'] === 'string' ? childProps['aria-label'] : undefined) ??
-          (copyableChild ? copyAriaLabel : undefined);
-
-        if (ariaLabelText !== undefined) {
-          mergedProps['aria-label'] = ariaLabelText;
+        // Explicit aria-label overrides the child's label; otherwise the child keeps its own
+        // accessible name (code text) and gets the hidden description instead.
+        if (ariaLabel !== undefined) {
+          mergedProps['aria-label'] = ariaLabel;
         }
 
-        return cloneElement(child, mergedProps) as React.ReactElement;
+        return (
+          <>
+            {cloneElement(child, mergedProps) as React.ReactElement}
+            {copyableChild && (
+              <span id={descriptionId} className={styles.srOnly}>
+                {t('clickToCopy')}
+              </span>
+            )}
+            {statusNode}
+          </>
+        );
       }
 
       const interactiveProps: React.HTMLAttributes<HTMLElement> = {
@@ -185,15 +231,24 @@ export const CodeInlineUi = memo(
       };
 
       return (
-        <code
-          ref={rootRef}
-          className={codeClassName}
-          {...interactiveProps}
-          aria-label={ariaLabel ?? copyAriaLabel}
-          {...dataProps}
-        >
-          {children}
-        </code>
+        <>
+          <code
+            ref={rootRef}
+            className={codeClassName}
+            {...interactiveProps}
+            aria-label={ariaLabel}
+            aria-describedby={copyEnabled ? descriptionId : undefined}
+            {...dataProps}
+          >
+            {children}
+          </code>
+          {copyEnabled && (
+            <span id={descriptionId} className={styles.srOnly}>
+              {t('clickToCopy')}
+            </span>
+          )}
+          {statusNode}
+        </>
       );
     }
   )

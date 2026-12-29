@@ -23,7 +23,6 @@
 .blockSkeleton {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
   width: 100%;
 }
 
@@ -31,6 +30,10 @@
   display: flex;
   gap: var(--space-3);
   align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-6);
+  background: var(--color-surface-alt);
+  border-bottom: var(--divider-line-thickness) solid var(--color-border-subtle);
 }
 
 .terminalDots {
@@ -64,16 +67,16 @@
   align-items: center;
 }
 
-// Heights mirror the original inline dimensions (font-size tokens, not spacing tokens)
+// Dedicated height tokens (not font-size tokens)
 .language {
   flex-shrink: 0;
   width: var(--code-skeleton-language-width);
-  height: var(--text-xs);
+  height: var(--code-skeleton-language-height);
 }
 
 .titleSkeleton {
   width: var(--code-skeleton-title-width);
-  height: var(--text-sm);
+  height: var(--code-skeleton-title-height);
 }
 
 .copyButton {

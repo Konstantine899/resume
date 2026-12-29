@@ -8,6 +8,10 @@ export interface SkillsCodeProps {
   focus: string;
 }
 
+/** Экранирует значение для одинарных JS-кавычек в отображаемом сниппете. */
+const escapeCodeString = (value: string): string =>
+  value.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+
 /**
  * Syntax-highlighted `developer.ts` snippet at the top of the Skills section.
  *
@@ -28,13 +32,13 @@ const SkillsCode: React.FC<SkillsCodeProps> = ({ role, focus }) => (
     {'\n'}
     {'  '}
     <span data-code-token="property">role</span>:{' '}
-    <span data-code-token="string">&apos;{role}&apos;</span>,{'\n'}
+    <span data-code-token="string">&apos;{escapeCodeString(role)}&apos;</span>,{'\n'}
     {'  '}
     <span data-code-token="property">stack</span>: <span data-code-token="punctuation">[</span>
     {PROFILE_STACK.map((skill) => (
       <React.Fragment key={skill}>
         {'\n    '}
-        <span data-code-token="string">&apos;{skill}&apos;</span>
+        <span data-code-token="string">&apos;{escapeCodeString(skill)}&apos;</span>
         <span data-code-token="punctuation">,</span>
       </React.Fragment>
     ))}
@@ -42,7 +46,7 @@ const SkillsCode: React.FC<SkillsCodeProps> = ({ role, focus }) => (
     <span data-code-token="punctuation">]</span>,{'\n'}
     {'  '}
     <span data-code-token="property">focus</span>:{' '}
-    <span data-code-token="string">&apos;{focus}&apos;</span>
+    <span data-code-token="string">&apos;{escapeCodeString(focus)}&apos;</span>
     {'\n'}
     <span data-code-token="punctuation">{'};'}</span>
   </>
