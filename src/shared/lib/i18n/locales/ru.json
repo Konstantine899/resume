@@ -464,6 +464,7 @@
   "clickToCopy": "Нажмите, чтобы скопировать код",
   "codeBlock": "Блок кода",
   "codeBlockWithTitle": "Блок кода: {{title}}",
+  "comboboxLabel": "Выпадающий список",
   "comboboxNoOptions": "Нет вариантов",
   "comboboxRemove": "Удалить",
   "paginationNav": "Пагинация",

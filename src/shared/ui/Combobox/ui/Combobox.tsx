@@ -1,29 +1,50 @@
 import React, { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Input } from '@/shared/ui/Input';
 import { useLanguage } from '@/shared/lib/i18n';
+import { classNames } from '@/shared/lib/utils/classNames';
+import { useMergeRefs } from '@/shared/lib/utils/mergeRefs';
+import { COMBOBOX_CONSTANTS } from '../model/constants';
 import type { ComboboxOption, ComboboxProps } from '../model/types';
 import styles from './Combobox.module.scss';
 
-const clearTimer = (timer: ReturnType<typeof setTimeout> | null): void => clearTimeout(timer || 0);
+const clearTimer = (timer: ReturnType<typeof setTimeout> | null): void => {
+  if (timer !== null) clearTimeout(timer);
+};
 
-type ActiveState = [options: ComboboxOption[], index: number];
-
-export const Combobox = memo((props: ComboboxProps) => {
-  const { disabled, values, options, label, placeholder, onChange, className } = props;
+const ComboboxImpl = (props: ComboboxProps) => {
+  const {
+    disabled,
+    values,
+    options,
+    label,
+    placeholder,
+    onChange,
+    className,
+    ref,
+    id,
+    ariaLabel,
+    emptyText,
+    ...inputProps
+  } = props;
   const { t } = useLanguage();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
-  const [activeState, setActiveState] = useState<ActiveState | null>(null);
+  const [activeValue, setActiveValue] = useState<string | null>(null);
+  const disabledFlag = Boolean(disabled);
+  const [prevDisabled, setPrevDisabled] = useState(disabledFlag);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const mergedRef = useMergeRefs<HTMLInputElement>(ref ?? null, inputRef);
   const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const optionRefs = useRef<(HTMLLIElement | null)[]>([]);
 
-  const inputId = `combobox-input-${useId()}`;
-  const listId = `${inputId}-listbox`;
+  const generatedId = useId();
+  const inputId = id || `${COMBOBOX_CONSTANTS.INPUT_ID_PREFIX}${generatedId}`;
+  const listId = `${inputId}${COMBOBOX_CONSTANTS.LISTBOX_ID_SUFFIX}`;
 
   const isOpen = open && !disabled;
-  const accessibleName = label || props.ariaLabel || placeholder || 'Combobox';
+  // Доступное имя: label > ariaLabel > placeholder > перевод t('comboboxLabel').
+  const accessibleName = label || ariaLabel || placeholder || t('comboboxLabel');
 
   const needle = query.trim().toLowerCase();
   const filteredOptions = useMemo<ComboboxOption[]>(
@@ -38,35 +59,49 @@ export const Combobox = memo((props: ComboboxProps) => {
   const count = filteredOptions.length;
 
   const hasListbox = isOpen && count > 0;
-  const safeActiveIndex =
-    activeState && activeState[0] === filteredOptions && activeState[1] < count
-      ? activeState[1]
-      : -1;
+  const activeIndex =
+    activeValue === null ? -1 : filteredOptions.findIndex((o) => o.value === activeValue);
+  const activeOption = activeIndex >= 0 ? filteredOptions[activeIndex] : undefined;
 
-  const clearBlurTimer = (): void => clearTimer(blurTimerRef.current);
+  const clearBlurTimer = (): void => {
+    clearTimer(blurTimerRef.current);
+    blurTimerRef.current = null;
+  };
 
   useEffect(() => () => clearTimer(blurTimerRef.current), []);
 
   useEffect(() => {
     if (!disabled) return;
     clearTimer(blurTimerRef.current);
-    setOpen(false);
-    setActiveState(null);
+    blurTimerRef.current = null;
   }, [disabled]);
 
   useEffect(() => {
-    if (safeActiveIndex < 0) return;
-    optionRefs.current[safeActiveIndex]?.scrollIntoView?.({ block: 'nearest' });
-  }, [safeActiveIndex]);
+    if (activeIndex < 0) return;
+    optionRefs.current[activeIndex]?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeIndex]);
 
-  const resetActive = () => setActiveState(null);
+  if (disabledFlag !== prevDisabled) {
+    setPrevDisabled(disabledFlag);
+    if (disabledFlag) {
+      setOpen(false);
+      setActiveValue(null);
+    }
+  }
+
+  if (activeValue !== null && activeIndex < 0) {
+    setActiveValue(null);
+  }
 
   const moveActive = (delta: number): void => {
     if (disabled || !count) return;
     clearBlurTimer();
     setOpen(true);
-    const base = safeActiveIndex < 0 ? (delta > 0 ? -1 : 0) : safeActiveIndex;
-    setActiveState([filteredOptions, (base + delta + count) % count]);
+    const base = activeIndex < 0 ? (delta > 0 ? -1 : 0) : activeIndex;
+    const nextIndex = (base + delta + count) % count;
+    const nextOption = filteredOptions[nextIndex];
+    if (!nextOption) return;
+    setActiveValue(nextOption.value);
   };
 
   const selectOption = (option: ComboboxOption): void => {
@@ -77,12 +112,34 @@ export const Combobox = memo((props: ComboboxProps) => {
       values.includes(value) ? values.filter((current) => current !== value) : [...values, value]
     );
     setQuery('');
-    resetActive();
+    setActiveValue(null);
     inputRef.current?.focus();
     setOpen(false);
   };
 
-  const openPanel = () => disabled || (clearBlurTimer(), setOpen(true));
+  const openPanel = (): void => {
+    if (disabled) return;
+    clearBlurTimer();
+    setOpen(true);
+  };
+
+  const handleQueryChange = (event: React.ChangeEvent<HTMLInputElement>): void => {
+    if (disabled) return;
+    clearBlurTimer();
+    setQuery(event.currentTarget.value);
+    setOpen(true);
+    setActiveValue(null);
+  };
+
+  const handleBlur = (): void => {
+    if (disabled) return;
+    clearBlurTimer();
+    blurTimerRef.current = setTimeout(() => {
+      blurTimerRef.current = null;
+      setOpen(false);
+      setActiveValue(null);
+    }, COMBOBOX_CONSTANTS.BLUR_DELAY_MS);
+  };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>): void => {
     if (disabled) return;
@@ -93,9 +150,9 @@ export const Combobox = memo((props: ComboboxProps) => {
         moveActive(event.key === 'ArrowDown' ? 1 : -1);
         break;
       case 'Enter':
-        if (safeActiveIndex >= 0 && filteredOptions[safeActiveIndex]) {
+        if (activeOption) {
           event.preventDefault();
-          selectOption(filteredOptions[safeActiveIndex] as ComboboxOption);
+          selectOption(activeOption);
         }
         break;
       case 'Escape':
@@ -104,7 +161,7 @@ export const Combobox = memo((props: ComboboxProps) => {
           event.stopPropagation();
           clearBlurTimer();
           setOpen(false);
-          resetActive();
+          setActiveValue(null);
         }
         break;
       case 'Backspace':
@@ -118,9 +175,10 @@ export const Combobox = memo((props: ComboboxProps) => {
   };
 
   return (
-    <div className={styles.r + (className ? ' ' + className : '')}>
+    <div className={classNames(styles.root, className)}>
       <Input
-        ref={inputRef}
+        {...inputProps}
+        ref={mergedRef}
         label={label}
         value={query}
         role="combobox"
@@ -132,42 +190,34 @@ export const Combobox = memo((props: ComboboxProps) => {
         aria-controls={hasListbox ? listId : undefined}
         aria-expanded={isOpen}
         aria-activedescendant={
-          isOpen && safeActiveIndex >= 0 ? `${listId}-o-${safeActiveIndex}` : undefined
+          isOpen && activeIndex >= 0
+            ? `${listId}${COMBOBOX_CONSTANTS.OPTION_ID_SUFFIX}${activeIndex}`
+            : undefined
         }
         aria-autocomplete="list"
-        onChange={(event) =>
-          disabled ||
-          (clearBlurTimer(),
-          setQuery((event.target as HTMLInputElement).value),
-          setOpen(true),
-          resetActive())
-        }
+        onChange={handleQueryChange}
         onKeyDown={onKeyDown}
         onClick={openPanel}
         onFocus={openPanel}
-        onBlur={() =>
-          disabled ||
-          (clearBlurTimer(),
-          (blurTimerRef.current = setTimeout(() => {
-            setOpen(false);
-            resetActive();
-          }, 120)))
-        }
+        onBlur={handleBlur}
       />
 
-      <div className={styles.s}>
+      <div className={styles.selectedList}>
         {values.map((value) => {
           const option = options.find((candidate) => candidate.value === value);
           const labelText = option?.label ?? value;
           return (
-            <span key={value} className={styles.c}>
+            <span key={value} className={styles.chip}>
               {labelText}
               <button
                 type="button"
-                className={styles.x}
+                className={styles.removeButton}
                 disabled={disabled}
                 aria-label={t('comboboxRemove') + ' ' + labelText}
-                onClick={() => disabled || onChange(values.filter((entry) => entry !== value))}
+                onClick={() => {
+                  if (disabled) return;
+                  onChange(values.filter((entry) => entry !== value));
+                }}
               >
                 ×
               </button>
@@ -177,8 +227,8 @@ export const Combobox = memo((props: ComboboxProps) => {
       </div>
 
       {isOpen && !count && (
-        <div className={styles.p + ' ' + styles.e} role="status" aria-live="polite">
-          {props.emptyText ?? t('comboboxNoOptions')}
+        <div className={classNames(styles.panel, styles.empty)} role="status" aria-live="polite">
+          {emptyText ?? t('comboboxNoOptions')}
         </div>
       )}
 
@@ -188,11 +238,11 @@ export const Combobox = memo((props: ComboboxProps) => {
           role="listbox"
           aria-label={accessibleName}
           aria-multiselectable="true"
-          className={styles.p}
+          className={styles.panel}
         >
           {filteredOptions.map((option, index) => {
             const { value, description, iconUrl } = option;
-            const id = `${listId}-o-${index}`;
+            const id = `${listId}${COMBOBOX_CONSTANTS.OPTION_ID_SUFFIX}${index}`;
             const labelId = `${id}-l`;
             const descriptionId = `${id}-d`;
             return (
@@ -206,10 +256,17 @@ export const Combobox = memo((props: ComboboxProps) => {
                 aria-labelledby={labelId}
                 aria-selected={values.includes(value)}
                 aria-describedby={description ? descriptionId : undefined}
-                className={index === safeActiveIndex ? styles.active : ''}
-                onMouseDown={(event) => disabled || (event.preventDefault(), selectOption(option))}
+                className={classNames(index === activeIndex && styles.active)}
+                onMouseDown={(event) => {
+                  if (disabled) return;
+                  event.preventDefault();
+                }}
+                onClick={() => {
+                  if (disabled) return;
+                  selectOption(option);
+                }}
               >
-                {iconUrl && <img src={iconUrl} alt="" className={styles.o} />}
+                {iconUrl && <img src={iconUrl} alt="" className={styles.optionIcon} />}
                 <span id={labelId}>{option.label}</span>
                 {description && <small id={descriptionId}>{description}</small>}
               </li>
@@ -219,4 +276,9 @@ export const Combobox = memo((props: ComboboxProps) => {
       )}
     </div>
   );
-});
+};
+
+const ComboboxMemo = memo(ComboboxImpl);
+ComboboxMemo.displayName = 'Combobox';
+
+export const Combobox = ComboboxMemo;

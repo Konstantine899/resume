@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated": "2026-12-06",
+  "generated": "2026-12-29",
   "note": "Grandfathered diagnostics. New violations fail CI; removed ones are informational.",
   "tokens": [
     "token|src/shared/ui/AnimatedSection/ui/AnimatedSection.module.scss|hardcoded length|100px",
@@ -42,9 +42,6 @@
     "token|src/shared/ui/Code/ui/CodeInlineUi.module.scss|hardcoded length|8px",
     "token|src/shared/ui/Code/ui/CodeInlineUi.module.scss|rgb()|rgb(",
     "token|src/shared/ui/Combobox/ui/Combobox.module.scss|hardcoded length|1px",
-    "token|src/shared/ui/Combobox/ui/Combobox.module.scss|hardcoded length|1rem",
-    "token|src/shared/ui/Combobox/ui/Combobox.module.scss|hardcoded length|240px",
-    "token|src/shared/ui/Combobox/ui/Combobox.module.scss|hardcoded length|2px",
     "token|src/shared/ui/DataTable/ui/DataTable/DataTable.module.scss|hardcoded length|2px",
     "token|src/shared/ui/DatePicker/ui/DatePicker/DatePicker.module.scss|hardcoded length|1px",
     "token|src/shared/ui/DatePicker/ui/DatePicker/DatePicker.module.scss|hardcoded length|24px",
