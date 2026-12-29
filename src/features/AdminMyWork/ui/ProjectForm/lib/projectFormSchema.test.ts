@@ -1,8 +1,8 @@
 // projectFormSchema membership tests (technologies-crud SPEC D2): the
 // catalog check moved DOWN from the deleted TECH_ICONS enum to this
 // feature-level factory — entities never import entities. The issue must
-// land ON the techIcons path so both forms' `errors.techIcons` alerts keep
-// rendering exactly as before.
+// land ON the techIcons path so both forms' `errors.techIcons` reach the
+// Combobox `error` prop.
 
 import { describe, expect, it } from 'vitest';
 

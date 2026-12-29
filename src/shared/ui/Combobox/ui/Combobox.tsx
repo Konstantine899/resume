@@ -208,9 +208,8 @@ const ComboboxImpl = (props: ComboboxProps) => {
         break;
       case 'Home':
       case 'End': {
-        if (!count) break;
+        if (!hasListbox) break;
         event.preventDefault();
-        setOpen(true);
         const edgeIndex = event.key === 'Home' ? 0 : count - 1;
         const edgeOption = filteredOptions[edgeIndex];
         if (edgeOption) setActiveValue(edgeOption.value);

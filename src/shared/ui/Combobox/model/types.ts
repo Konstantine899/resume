@@ -30,11 +30,22 @@ export type ComboboxOption = {
  * и производными id списка/опций. Нативные пропсы (`name`, `form`,
  * `autoComplete`, `data-*` и т.п.) пробрасываются на `<input>` поиска;
  * `name` относится к полю поиска и не сериализует выбранные `values`.
- * `className` остаётся на корне. Внутренние ARIA-атрибуты и обработчики
- * событий не переопределяются.
+ * `className` остаётся на корне.
  *
- * `list`, `type` и `required` намеренно исключены из нативных пропсов:
- * собственные `required`, `error` и `helperText` передаются в `Input`,
+ * Из нативных пропсов `<input>` намеренно исключены:
+ * - управляемые/принадлежащие компоненту: `value`, `defaultValue`, `checked`,
+ *   `defaultChecked`, `onChange`, `onBlur`, `onFocus`, `onClick`, `onKeyDown`;
+ * - дубли собственных пропсов: `id`, `className`, `disabled`, `placeholder`,
+ *   `required`;
+ * - внутренние role/ARIA: `role`, `aria-label`, `aria-labelledby`,
+ *   `aria-describedby`, `aria-controls`, `aria-expanded`,
+ *   `aria-activedescendant`, `aria-autocomplete`, `aria-invalid`, `aria-busy`,
+ *   `aria-required`;
+ * - намеренно неподдерживаемые нативные атрибуты: `list`, `type`, `size`,
+ *   `readOnly`, `children` (собственный listbox заменяет datalist; поле поиска;
+ *   нет модели size/readOnly/children).
+ *
+ * Собственные `required`, `error` и `helperText` передаются в `Input`,
  * который сам владеет `aria-invalid`, `aria-required` и `aria-describedby`.
  * Пользовательский `aria-describedby` не поддерживается (`Input` перезаписывает
  * его) — используйте `error`/`helperText`.

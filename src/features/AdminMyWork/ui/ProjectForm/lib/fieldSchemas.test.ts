@@ -100,7 +100,7 @@ describe('fieldEditSchemas — scalar slices delegate to the shared schema', () 
     expect(fieldEditSchemas.techIcons.safeParse({ techIcons: [] }).success).toBe(true);
     // D2: membership against validKeys, not the deleted TECH_ICONS enum.
     expect(fieldEditSchemas.techIcons.safeParse({ techIcons: ['nope'] }).success).toBe(false);
-    // The issue lands on the techIcons path so the form alert keeps working.
+    // The issue lands on the techIcons path so the forms can forward it to Combobox error.
     const failed = fieldEditSchemas.techIcons.safeParse({ techIcons: ['nope'] });
     if (!failed.success) {
       expect(failed.error.issues[0]?.path).toEqual(['techIcons']);

@@ -282,7 +282,10 @@ export const FieldEditForm: React.FC<FieldEditFormProps> = ({
                 label: technology.name ?? technology.key,
                 iconUrl: technology.url,
               }))}
-              onChange={(next) => setValue('techIcons', next, { shouldDirty: true })}
+              error={errors.techIcons ? t('projectTechRequired') : undefined}
+              onChange={(next) =>
+                setValue('techIcons', next, { shouldDirty: true, shouldValidate: true })
+              }
               placeholder={t('projectFieldTech')}
             />
           </div>
