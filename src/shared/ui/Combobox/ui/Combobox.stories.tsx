@@ -321,3 +321,57 @@ export const RefForwarding: Story = {
     await expect(input).toHaveFocus();
   },
 };
+
+/** Removing a chip focuses the input without reopening the panel or keeping the query. */
+export const ChipRemoveFocus: Story = {
+  args: {
+    label: 'Chip remove technology',
+    placeholder: 'Search technologies',
+  },
+  render: (args) => <StatefulCombobox {...args} initialValues={['react']} />,
+  play: async ({ canvasElement, args }) => {
+    const previousLanguage = i18n.language;
+    await i18n.changeLanguage('en');
+    try {
+      const user = userEvent.setup();
+      const canvas = within(canvasElement);
+      const input = canvas.getByRole('combobox', { name: 'Chip remove technology' });
+
+      await user.click(input);
+      await user.type(input, 'vue');
+      await user.click(canvas.getByRole('button', { name: 'Remove React' }));
+
+      await expect(args.onChange).toHaveBeenLastCalledWith([]);
+      await expect(canvas.queryByRole('button', { name: 'Remove React' })).not.toBeInTheDocument();
+      await expect(input).toHaveFocus();
+      await expect(input).toHaveValue('');
+      await expect(input).toHaveAttribute('aria-expanded', 'false');
+      await expect(canvas.queryByRole('listbox')).not.toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage(previousLanguage);
+    }
+  },
+};
+
+/** Escape closes the panel synchronously and clears the typed query. */
+export const EscapeClearsQuery: Story = {
+  args: {
+    label: 'Escape technology',
+    placeholder: 'Search technologies',
+  },
+  render: (args) => <StatefulCombobox {...args} />,
+  play: async ({ canvasElement }) => {
+    const user = userEvent.setup();
+    const canvas = within(canvasElement);
+    const input = canvas.getByRole('combobox', { name: 'Escape technology' });
+
+    await user.click(input);
+    await user.type(input, 'vue');
+    await expect(canvas.getByRole('option', { name: 'Vue' })).toBeVisible();
+    await user.keyboard('{Escape}');
+
+    await expect(input).toHaveValue('');
+    await expect(input).toHaveAttribute('aria-expanded', 'false');
+    await expect(canvas.queryByRole('listbox')).not.toBeInTheDocument();
+  },
+};
