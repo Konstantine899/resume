@@ -5,21 +5,21 @@ import type { ComponentPropsWithoutRef, Ref } from 'react';
  */
 export type ComboboxOption = {
   /** Уникальное значение: React key, идентичность активной опции и результат выбора. */
-  value: string;
+  readonly value: string;
   /** Отображаемый текст опции (участвует в фильтрации). */
-  label: string;
+  readonly label: string;
   /** Дополнительное описание; связывается через `aria-describedby` и в фильтрации не участвует. */
-  description?: string;
+  readonly description?: string;
   /** URL декоративной иконки; рендерится с `alt=""`, доступное имя опции остаётся `label`. */
-  iconUrl?: string;
+  readonly iconUrl?: string;
 };
 
 /**
  * Собственные пропсы компонента Combobox.
  *
  * Контракт controlled-компонента: `values` — единственный источник истины
- * выбранных значений, `onChange(next)` получает следующий массив значений.
- * Компонент не хранит выбранные значения внутри.
+ * выбранных значений (readonly-массив), `onChange(next)` получает следующий
+ * мутабельный массив значений. Компонент не хранит выбранные значения внутри.
  *
  * Доступное имя вычисляется по приоритету:
  * `label` > `ariaLabel` > `placeholder` > fallback `t('comboboxLabel')`.
@@ -27,16 +27,26 @@ export type ComboboxOption = {
  * только при отсутствии `label` (иначе `aria-label` не выставляется).
  *
  * `ref` пробрасывается на нативный `<input>`; `id` управляет id поля ввода
- * и производными id списка/опций. Нативные пропсы (`name`, `autoComplete`,
- * `data-*` и т.п.) пробрасываются на `<input>`; `name` относится к полю
- * поиска, а не к выбранным значениям. `className` остаётся на корне.
- * Внутренние ARIA-атрибуты и обработчики событий не переопределяются.
+ * и производными id списка/опций. Нативные пропсы (`name`, `form`,
+ * `autoComplete`, `data-*` и т.п.) пробрасываются на `<input>` поиска;
+ * `name` относится к полю поиска и не сериализует выбранные `values`.
+ * `className` остаётся на корне. Внутренние ARIA-атрибуты и обработчики
+ * событий не переопределяются.
+ *
+ * `list`, `type` и `required` намеренно исключены из нативных пропсов:
+ * собственные `required`, `error` и `helperText` передаются в `Input`,
+ * который сам владеет `aria-invalid`, `aria-required` и `aria-describedby`.
+ * Пользовательский `aria-describedby` не поддерживается (`Input` перезаписывает
+ * его) — используйте `error`/`helperText`.
+ *
+ * `query` — временное состояние фильтра: очищается при каждом закрытии панели
+ * (Escape, Tab, blur, клик снаружи, disable, выбор опции, удаление чипа).
  */
 export type ComboboxOwnProps = {
-  /** Выбранные значения (controlled, источник истины). */
-  values: string[];
+  /** Выбранные значения (controlled, источник истины; readonly-массив). */
+  values: readonly string[];
   /** Список опций; значения `value` должны быть уникальными. */
-  options: ComboboxOption[];
+  options: readonly ComboboxOption[];
   /** Колбэк со следующим массивом выбранных значений. */
   onChange: (values: string[]) => void;
   /** Видимая подпись поля (связывается через `htmlFor`); приоритетнее `ariaLabel`. */
@@ -55,6 +65,22 @@ export type ComboboxOwnProps = {
   id?: string;
   /** Ref на нативный `<input>`. */
   ref?: Ref<HTMLInputElement>;
+  /**
+   * Ошибка поля. Передаётся в `Input`: рендерится с `role="alert"`, выставляет
+   * `aria-invalid="true"` и связывается через `aria-describedby`; приоритетнее
+   * `helperText` (helper при ошибке не рендерится).
+   */
+  error?: string;
+  /**
+   * Подсказка под полем. Передаётся в `Input`: рендерится и связывается через
+   * `aria-describedby`; скрывается, когда задан `error`.
+   */
+  helperText?: string;
+  /**
+   * Помечает поле обязательным. Передаётся в `Input`: нативный `required`,
+   * `aria-required="true"` и индикатор обязательности в `label`.
+   */
+  required?: boolean;
 };
 
 type ComboboxNativeProps = Omit<
@@ -70,6 +96,9 @@ type ComboboxNativeProps = Omit<
   | 'onClick'
   | 'onKeyDown'
   | 'role'
+  | 'list'
+  | 'type'
+  | 'required'
   | 'aria-label'
   | 'aria-labelledby'
   | 'aria-describedby'

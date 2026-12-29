@@ -21,6 +21,9 @@ const ComboboxImpl = (props: ComboboxProps) => {
     id,
     ariaLabel,
     emptyText,
+    required,
+    error,
+    helperText,
     ...inputProps
   } = props;
   const { t } = useLanguage();
@@ -250,6 +253,9 @@ const ComboboxImpl = (props: ComboboxProps) => {
           role="combobox"
           placeholder={placeholder}
           disabled={disabled}
+          required={required}
+          error={error}
+          helperText={helperText}
           fullWidth
           id={inputId}
           aria-label={label ? undefined : accessibleName}
@@ -348,7 +354,7 @@ const ComboboxImpl = (props: ComboboxProps) => {
                 type="button"
                 className={styles.removeButton}
                 disabled={disabled}
-                aria-label={t('comboboxRemove') + ' ' + labelText}
+                aria-label={t('comboboxRemove', { label: labelText })}
                 onClick={() => {
                   if (disabled) return;
                   onChange(values.filter((entry) => entry !== value));
