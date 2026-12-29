@@ -43,9 +43,11 @@ describe('Container', () => {
 
   describe('Barrel exports', () => {
     it('должен экспортировать публичные значения из ../index', () => {
-      expect(CONTAINER_CONSTANTS.VALID_SIZES).toContain('lg');
-      expect(CONTAINER_CONSTANTS.VALID_SIZES).toContain('full');
-      expect(CONTAINER_CONSTANTS.VALID_PADDING).toContain('md');
+      expect(CONTAINER_CONSTANTS.VALID_SIZES).toEqual(['sm', 'md', 'lg', 'xl', 'full']);
+      expect(CONTAINER_CONSTANTS.VALID_PADDING).toEqual(['none', 'sm', 'md', 'lg', 'xl']);
+      expect(CONTAINER_CONSTANTS.DEFAULT_SIZE).toBe('lg');
+      expect(CONTAINER_CONSTANTS.DEFAULT_CENTERED).toBe(true);
+      expect(CONTAINER_CONSTANTS.DEFAULT_PADDING).toBe('md');
       expect(typeof useContainer).toBe('function');
       expect(typeof validateContainerProps).toBe('function');
       render(<Container data-testid="barrel-container">Barrel content</Container>);
