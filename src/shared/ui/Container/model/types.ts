@@ -31,7 +31,7 @@ export interface ContainerDataAttributes {
  * Single source of truth for Container, useContainer and ContainerProps.
  */
 export interface ContainerOwnProps {
-  /** Размер контейнера (max-width); игнорируется при `fullWidth` */
+  /** Размер контейнера (max-width); при `fullWidth` класс max-width пропускается, но `data-size` по-прежнему содержит вычисленный размер */
   size?: ContainerSize;
 
   /** Центрировать контент (margin-left/right: auto) */
@@ -40,7 +40,7 @@ export interface ContainerOwnProps {
   /** Кастомный класс (передаётся в DOM как есть) */
   className?: string;
 
-  /** Полная ширина: max-width 100%, size игнорируется; padding сохраняется */
+  /** Полная ширина: max-width 100%, класс max-width для `size` пропускается (`data-size` сохраняется); padding сохраняется */
   fullWidth?: boolean;
 
   /** Горизонтальный padding (не зависит от `fullWidth`) */
@@ -57,6 +57,12 @@ export type ContainerHookProps = ContainerOwnProps;
  *
  * The hook resolves logical values only (FSD: `lib` must not import `ui`).
  * CSS-module class resolution stays in the `ui` layer.
+ *
+ * @remarks
+ * The return shape is logical (`resolvedSize`, `resolvedPadding`, `dataAttrs`).
+ * The hook no longer returns `containerClassName` or `style`;
+ * `CONTAINER_CONSTANTS.MAX_WIDTH`/`PADDING` were removed in favor of
+ * `VALID_*`/`DEFAULT_*` constants and `_theme.scss` tokens.
  */
 export interface UseContainerReturn {
   /** Resolved size after validation/fallback */
@@ -81,7 +87,7 @@ export interface UseContainerReturn {
  * @template C - The element type to render as (defaults to 'div')
  * @template P - Props owned by the component (take priority over element props)
  */
-export type PolymorphicProps<C extends ElementType, P = Record<string, never>> = {
+export type PolymorphicProps<C extends ElementType, P = Record<never, never>> = {
   component?: C;
 } & Omit<ComponentPropsWithoutRef<C>, keyof P> &
   P;

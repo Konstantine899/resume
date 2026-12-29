@@ -13,6 +13,9 @@ import styles from './Container.module.scss';
 /** Public polymorphic signature of Container (generic component + ref). */
 type ContainerComponent = <C extends ElementType = 'div'>(props: ContainerProps<C>) => ReactElement;
 
+// Internal looseness: forwardRef cannot be generic, so `ref` is typed
+// `ForwardedRef<HTMLElement>`; the public `ContainerProps<C>` ref type is
+// restored by the single cast on the exported value.
 const ContainerForwardRef = forwardRef(function ContainerImpl<C extends ElementType = 'div'>(
   {
     component,
@@ -58,12 +61,6 @@ const ContainerForwardRef = forwardRef(function ContainerImpl<C extends ElementT
   );
 });
 
-/**
- * React.memo не умеет generic-функции, поэтому публичная generic-сигнатура
- * восстанавливается одним кастом на экспортируемой константе.
- */
-// React.memo is not generic, so the memoized value is cast back to the public
-// generic `ContainerComponent` signature (with its documented displayName).
 const ContainerMemo = memo(ContainerForwardRef);
 
 ContainerMemo.displayName = 'Container';
@@ -75,16 +72,17 @@ ContainerMemo.displayName = 'Container';
  * **Important notes:**
  * - Runtime validation runs ONLY in development mode (`process.env.NODE_ENV === 'development'`)
  * - Invalid runtime `size`/`padding` values fall back to defaults (`lg` / `md`)
- * - When `fullWidth={true}`, the `size` prop is ignored (max-width: 100%);
- *   horizontal padding still follows the `padding` prop
+ * - When `fullWidth={true}`, the size max-width class is skipped (max-width: 100%);
+ *   `data-size` still reports the resolved size, and horizontal padding still
+ *   follows the `padding` prop
  * - `centered={false}` removes horizontal auto margins
  * - Layout uses CSS-module classes backed by `--container-*` tokens from
  *   `src/app/styles/globals/_theme.scss` (no inline CSS custom properties)
  * - The root `.container` class is `display: block; width: 100%`, so block-level
  *   width/max-width constraints also apply to non-div roots such as `<a>`
- * - Owned attributes (`className`, `data-size`, `data-padding`, `style`) are
- *   spread after consumer rest props, so consumer-provided duplicates cannot
- *   override the computed values
+ * - Computed attributes (`className`, `data-size`, `data-padding`) are spread
+ *   after consumer rest props so duplicate props cannot override them; `style`
+ *   is destructured and passed through unchanged (not computed or owned)
  * - Default element: `<div>`. Use `component` prop for semantic HTML (`<section>`, `<article>`, `<main>`, etc.)
  *
  * @example
@@ -108,7 +106,7 @@ ContainerMemo.displayName = 'Container';
  * ```
  *
  * @example
- * // Full width with padding (the size prop is ignored)
+ * // Full width with padding (the size max-width class is skipped; data-size still reports the size)
  * ```tsx
  * <Container fullWidth padding="lg">Full width content</Container>
  * ```
@@ -127,4 +125,6 @@ ContainerMemo.displayName = 'Container';
  * </Container>
  * ```
  */
+// React.memo is not generic; this single cast restores the public generic
+// `ContainerComponent` signature and its documented `displayName`.
 export const Container = ContainerMemo as unknown as ContainerComponent & { displayName: string };

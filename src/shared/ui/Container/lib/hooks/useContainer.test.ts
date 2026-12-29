@@ -12,6 +12,9 @@ const createDefaultProps = (overrides: Partial<ContainerHookProps> = {}): Contai
   ...overrides,
 });
 
+const invalidProps = (props: Record<string, unknown>): ContainerHookProps =>
+  props as unknown as ContainerHookProps;
+
 const expectDefaults = (result: UseContainerReturn): void => {
   expect(result.resolvedSize).toBe('lg');
   expect(result.resolvedPadding).toBe('md');
@@ -123,12 +126,7 @@ describe('useContainer', () => {
     it('falls back to defaults without leaking undefined values', () => {
       vi.spyOn(console, 'warn').mockImplementation(() => {});
       const { result } = renderHook(() =>
-        useContainer(
-          createDefaultProps({
-            size: 'invalid' as ContainerHookProps['size'],
-            padding: 'invalid' as ContainerHookProps['padding'],
-          })
-        )
+        useContainer(createDefaultProps(invalidProps({ size: 'invalid', padding: 'invalid' })))
       );
 
       expect(result.current.resolvedSize).toBe('lg');
@@ -144,12 +142,7 @@ describe('useContainer', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
       const { result } = renderHook(() =>
-        useContainer(
-          createDefaultProps({
-            size: 'invalid' as ContainerHookProps['size'],
-            padding: 'invalid' as ContainerHookProps['padding'],
-          })
-        )
+        useContainer(createDefaultProps(invalidProps({ size: 'invalid', padding: 'invalid' })))
       );
 
       expect(warnSpy).not.toHaveBeenCalled();
@@ -166,12 +159,7 @@ describe('useContainer', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
       renderHook(() =>
-        useContainer(
-          createDefaultProps({
-            size: 'invalid' as ContainerHookProps['size'],
-            padding: 'invalid' as ContainerHookProps['padding'],
-          })
-        )
+        useContainer(createDefaultProps(invalidProps({ size: 'invalid', padding: 'invalid' })))
       );
 
       expect(warnSpy).toHaveBeenCalledWith(
