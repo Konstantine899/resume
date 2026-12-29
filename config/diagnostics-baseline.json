@@ -30,8 +30,6 @@
     "token|src/shared/ui/Card/ui/ProjectCard/ProjectCard.module.scss|hardcoded length|1.75rem",
     "token|src/shared/ui/Card/ui/ProjectCard/ProjectCard.module.scss|hardcoded length|1px",
     "token|src/shared/ui/Card/ui/ProjectCard/ProjectCard.module.scss|hardcoded length|2px",
-    "token|src/shared/ui/Code/ui/CodeBlock/CodeBlock.module.scss|hardcoded length|310px",
-    "token|src/shared/ui/Code/ui/CodeBlock/CodeBlock.module.scss|hardcoded length|355px",
     "token|src/shared/ui/Combobox/ui/Combobox.module.scss|hardcoded length|1px",
     "token|src/shared/ui/DatePicker/ui/DatePicker/DatePicker.module.scss|hardcoded length|1px",
     "token|src/shared/ui/DatePicker/ui/DatePicker/DatePicker.module.scss|hardcoded length|24px",
