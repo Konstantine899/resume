@@ -1,9 +1,46 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
 import { CodeBlockUi } from './CodeBlock';
 import styles from './CodeBlock.module.scss';
+import codeSkeletonStyles from '../CodeSkeleton/CodeSkeleton.module.scss';
+
+type LayoutMetric = 'scrollHeight' | 'clientHeight' | 'scrollWidth' | 'clientWidth';
+const LAYOUT_METRICS: readonly LayoutMetric[] = [
+  'scrollHeight',
+  'clientHeight',
+  'scrollWidth',
+  'clientWidth',
+];
+const originalLayoutDescriptors = new Map<LayoutMetric, PropertyDescriptor | undefined>();
+
+/** Мокает layout-метрики jsdom (по умолчанию все 0) для проверки scrollable-логики. */
+const mockLayoutMetrics = (metrics: Partial<Record<LayoutMetric, number>>) => {
+  for (const key of LAYOUT_METRICS) {
+    if (!originalLayoutDescriptors.has(key)) {
+      originalLayoutDescriptors.set(
+        key,
+        Object.getOwnPropertyDescriptor(HTMLElement.prototype, key)
+      );
+    }
+    Object.defineProperty(HTMLElement.prototype, key, {
+      configurable: true,
+      get: () => metrics[key] ?? 0,
+    });
+  }
+};
+
+const restoreLayoutMetrics = () => {
+  for (const [key, descriptor] of originalLayoutDescriptors) {
+    if (descriptor) {
+      Object.defineProperty(HTMLElement.prototype, key, descriptor);
+    } else {
+      Reflect.deleteProperty(HTMLElement.prototype, key);
+    }
+  }
+  originalLayoutDescriptors.clear();
+};
 
 vi.mock('@/shared/lib/i18n/hooks', () => ({
   useLanguage: () => ({
@@ -35,6 +72,7 @@ describe('CodeBlockUi', () => {
   });
 
   afterEach(() => {
+    restoreLayoutMetrics();
     vi.restoreAllMocks();
   });
 
@@ -73,14 +111,172 @@ describe('CodeBlockUi', () => {
 
       expect(screen.getByTestId('code-block')).toBeInTheDocument();
     });
+
+    it('передаёт maxHeight в block-скелетон через CSS-переменную', () => {
+      render(
+        <CodeBlockUi skeleton maxHeight="160px">
+          const x = 10;
+        </CodeBlockUi>
+      );
+
+      const skeletonRoot = screen.getByRole('status');
+      expect(skeletonRoot.style.getPropertyValue('--code-skeleton-max-height')).toBe('160px');
+    });
+
+    it('передаёт в block-скелетон copyable только при активном копировании', () => {
+      const { container, rerender } = render(
+        <CodeBlockUi skeleton copyable>
+          const x = 10;
+        </CodeBlockUi>
+      );
+
+      expect(container.querySelector(`.${codeSkeletonStyles.copyButton}`)).toBeInTheDocument();
+
+      rerender(
+        <CodeBlockUi skeleton copyable disabled>
+          const x = 10;
+        </CodeBlockUi>
+      );
+      expect(container.querySelector(`.${codeSkeletonStyles.copyButton}`)).not.toBeInTheDocument();
+    });
+
+    it('передаёт maxHeight в block-контент через style', () => {
+      const { container } = render(<CodeBlockUi maxHeight="240px">const x = 10;</CodeBlockUi>);
+
+      const content = container.querySelector(`.${styles.blockContent}`);
+      expect(content).toBeInTheDocument();
+      expect((content as HTMLElement).style.maxHeight).toBe('240px');
+    });
   });
 
   describe('Accessibility', () => {
-    it('должен иметь tabIndex={0} на контейнере для фокусировки', () => {
+    const getContent = (): HTMLElement => {
+      const content = screen.getByTestId('code-block').querySelector(`.${styles.blockContent}`);
+      if (!(content instanceof HTMLElement)) {
+        throw new Error('Expected blockContent element');
+      }
+      return content;
+    };
+
+    it('не выставляет tabIndex=0 для нескроллируемого контента и сохраняет role="region" на корне', () => {
       render(<CodeBlockUi>const x = 10;</CodeBlockUi>);
 
       const block = screen.getByTestId('code-block');
-      expect(block).toHaveAttribute('tabIndex', '0');
+      expect(block).not.toHaveAttribute('tabIndex');
+      expect(block).toHaveAttribute('role', 'region');
+      const content = getContent();
+      expect(content).not.toHaveAttribute('tabIndex');
+      expect(content).not.toHaveAttribute('role');
+      expect(content).not.toHaveAttribute('aria-label');
+    });
+
+    it('выставляет tabIndex=0 на скроллере при вертикальном overflow и даёт ему доступное имя', () => {
+      mockLayoutMetrics({ scrollHeight: 240, clientHeight: 120 });
+      render(
+        <CodeBlockUi maxHeight="120px" title="example.ts">
+          {['line 1', 'line 2', 'line 3', 'line 4'].join('\n')}
+        </CodeBlockUi>
+      );
+
+      const block = screen.getByTestId('code-block');
+      expect(block).not.toHaveAttribute('tabIndex');
+      expect(block).toHaveAttribute('role', 'region');
+      const content = getContent();
+      expect(content).toHaveAttribute('tabIndex', '0');
+      expect(content).toHaveAttribute('role', 'group');
+      expect(content).toHaveAccessibleName('__LOCALIZED_CODE_BLOCK_WITH_TITLE__: example.ts');
+    });
+
+    it('выставляет tabIndex=0 на скроллере при горизонтальном overflow', () => {
+      mockLayoutMetrics({
+        scrollHeight: 100,
+        clientHeight: 100,
+        scrollWidth: 320,
+        clientWidth: 120,
+      });
+      render(<CodeBlockUi>{'const longLine = "0123456789".repeat(20);'}</CodeBlockUi>);
+
+      const block = screen.getByTestId('code-block');
+      expect(block).not.toHaveAttribute('tabIndex');
+      expect(getContent()).toHaveAttribute('tabIndex', '0');
+    });
+
+    it('не выставляет tabIndex=0 в skeleton-режиме даже при overflow-метриках', () => {
+      mockLayoutMetrics({ scrollHeight: 240, clientHeight: 120 });
+      render(
+        <CodeBlockUi skeleton maxHeight="120px">
+          const x = 10;
+        </CodeBlockUi>
+      );
+
+      expect(screen.getByTestId('code-block')).not.toHaveAttribute('tabIndex');
+      expect(screen.getByTestId('code-block').querySelector(`.${styles.blockContent}`)).toBeNull();
+    });
+
+    it('обновляет scrollable-состояние при callback ResizeObserver', () => {
+      let observerCallback: ResizeObserverCallback | undefined;
+      const observe = vi.fn();
+      const disconnect = vi.fn();
+      class MockResizeObserver {
+        constructor(callback: ResizeObserverCallback) {
+          observerCallback = callback;
+        }
+
+        observe = observe;
+        unobserve = vi.fn();
+        disconnect = disconnect;
+      }
+      vi.stubGlobal('ResizeObserver', MockResizeObserver);
+      try {
+        mockLayoutMetrics({ scrollHeight: 100, clientHeight: 100 });
+        const { unmount } = render(<CodeBlockUi>const x = 10;</CodeBlockUi>);
+
+        const content = getContent();
+        expect(content).not.toHaveAttribute('tabIndex');
+        expect(observe).toHaveBeenCalled();
+        expect(observerCallback).toBeTypeOf('function');
+
+        mockLayoutMetrics({ scrollHeight: 240, clientHeight: 100 });
+        act(() => {
+          observerCallback?.([], {} as ResizeObserver);
+        });
+
+        expect(content).toHaveAttribute('tabIndex', '0');
+        unmount();
+        expect(disconnect).toHaveBeenCalled();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('работает без ResizeObserver (guard при undefined)', () => {
+      vi.stubGlobal('ResizeObserver', undefined);
+      try {
+        mockLayoutMetrics({ scrollHeight: 240, clientHeight: 120 });
+        render(<CodeBlockUi maxHeight="120px">{['line 1', 'line 2'].join('\n')}</CodeBlockUi>);
+
+        expect(getContent()).toHaveAttribute('tabIndex', '0');
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('пересчитывает scrollable-состояние при изменении maxHeight без ResizeObserver', () => {
+      vi.stubGlobal('ResizeObserver', undefined);
+      try {
+        mockLayoutMetrics({ scrollHeight: 100, clientHeight: 100 });
+        const { rerender } = render(
+          <CodeBlockUi maxHeight="200px">{['line 1', 'line 2'].join('\n')}</CodeBlockUi>
+        );
+        expect(getContent()).not.toHaveAttribute('tabIndex');
+
+        mockLayoutMetrics({ scrollHeight: 240, clientHeight: 120 });
+        rerender(<CodeBlockUi maxHeight="120px">{['line 1', 'line 2'].join('\n')}</CodeBlockUi>);
+
+        expect(getContent()).toHaveAttribute('tabIndex', '0');
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
 
     it('должен иметь role="region" на контейнере', () => {
@@ -174,7 +370,7 @@ describe('CodeBlockUi', () => {
       expect(screen.getByRole('status')).not.toHaveTextContent('Code copied to clipboard');
     });
 
-    it('объявляет ошибку копирования единственным sr-only status-регионом вне pre/code и не подменяет её на codeCopied', () => {
+    it('объявляет ошибку копирования единственным видимым status-регионом вне pre/code и не подменяет её на codeCopied', () => {
       const { rerender } = render(
         <CodeBlockUi copyable isError>
           const x = 10;
@@ -190,7 +386,8 @@ describe('CodeBlockUi', () => {
       expect(statuses).toHaveLength(1);
       const status = statuses[0];
       expect(status).toHaveTextContent('Failed to copy code');
-      expect(status).toHaveClass(resolveCssModuleKey(styles, 'srOnly'));
+      expect(status).not.toHaveClass(resolveCssModuleKey(styles, 'srOnly'));
+      expect(status).toHaveClass(resolveCssModuleKey(styles, 'statusError'));
       expect(codeEl).not.toBeNull();
       expect(preEl).not.toBeNull();
       if (!codeEl || !preEl || !status) {
@@ -441,6 +638,50 @@ describe('CodeBlockUi', () => {
         </CodeBlockUi>
       );
       expect(container.querySelector(`.${styles.lineNumbers}`)).not.toBeInTheDocument();
+    });
+
+    it('пересчитывает line numbers при внутренней DOM-мутации компонентного child (MutationObserver)', async () => {
+      render(
+        <CodeBlockUi showLineNumbers>
+          <span>line 1</span>
+        </CodeBlockUi>
+      );
+
+      const codeEl = screen.getByTestId('code-block').querySelector('code');
+      expect(codeEl).toBeInTheDocument();
+      expect(screen.queryByText('2')).not.toBeInTheDocument();
+
+      await act(async () => {
+        if (!codeEl) return;
+        const appended = document.createElement('span');
+        appended.textContent = 'line 2';
+        codeEl.append('\n', appended);
+        await Promise.resolve();
+      });
+
+      await waitFor(() => {
+        expect(screen.getByText('2')).toBeInTheDocument();
+      });
+    });
+
+    it('сохраняет DOM-узлы номеров строк при изменении copy-состояния (мемоизация)', () => {
+      const { container, rerender } = render(
+        <CodeBlockUi showLineNumbers copyable>
+          {multiLineCode}
+        </CodeBlockUi>
+      );
+      const lineNumbersBefore = container.querySelector(`.${styles.lineNumbers}`);
+      const firstLineBefore = container.querySelector(`.${styles.lineNumber}`);
+      expect(lineNumbersBefore).toBeInTheDocument();
+
+      rerender(
+        <CodeBlockUi showLineNumbers copyable isCopied>
+          {multiLineCode}
+        </CodeBlockUi>
+      );
+
+      expect(container.querySelector(`.${styles.lineNumbers}`)).toBe(lineNumbersBefore);
+      expect(container.querySelector(`.${styles.lineNumber}`)).toBe(firstLineBefore);
     });
 
     it('считает однострочный компонентный child одной строкой, а двухстрочный — двумя (граница 1→2)', () => {

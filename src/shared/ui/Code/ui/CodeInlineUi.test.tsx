@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { cloneElement, createRef, forwardRef } from 'react';
+import { cloneElement, createRef, forwardRef, Fragment } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
@@ -923,6 +923,21 @@ describe('CodeInlineUi', () => {
       expect(el).not.toHaveAttribute('tabIndex');
     });
 
+    it('объединяет нативный aria-describedby с описанием копирования', () => {
+      render(
+        <CodeInlineUi copyable aria-describedby="native-hint">
+          code
+        </CodeInlineUi>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      const ids = (el.getAttribute('aria-describedby') ?? '').split(/\s+/);
+      expect(ids).toContain('native-hint');
+      expect(ids).toHaveLength(2);
+      const generatedId = ids.find((id) => id !== 'native-hint');
+      expect(document.getElementById(generatedId ?? '')).toHaveTextContent('Click to copy code');
+    });
+
     it('не копирует, если дочерний onClick вызвал preventDefault', () => {
       const handleCopy = vi.fn();
       render(
@@ -1035,6 +1050,95 @@ describe('CodeInlineUi', () => {
     it('должен возвращать null при asChild без валидного дочернего элемента', () => {
       const { container } = render(<CodeInlineUi asChild>{'plain text'}</CodeInlineUi>);
       expect(container).toBeEmptyDOMElement();
+    });
+
+    it('не пишет console.warn для валидного asChild-child', () => {
+      vi.stubEnv('NODE_ENV', 'development');
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        render(
+          <CodeInlineUi asChild>
+            <span>const x = 10;</span>
+          </CodeInlineUi>
+        );
+        expect(screen.getByTestId('code-inline')).toHaveTextContent('const x = 10;');
+        expect(warnSpy).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('возвращает null и предупреждает в development при asChild с React.Fragment', () => {
+      vi.stubEnv('NODE_ENV', 'development');
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const { container } = render(
+          <CodeInlineUi asChild>
+            <Fragment>
+              <span>const x = 10;</span>
+            </Fragment>
+          </CodeInlineUi>
+        );
+        expect(container).toBeEmptyDOMElement();
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+        expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('a Fragment child'));
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('в development пишет console.warn о невалидном asChild-child', () => {
+      vi.stubEnv('NODE_ENV', 'development');
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const empty = render(<CodeInlineUi asChild>{[]}</CodeInlineUi>);
+        expect(empty.container).toBeEmptyDOMElement();
+
+        const multiple = render(
+          <CodeInlineUi asChild>
+            <span>a</span>
+            <span>b</span>
+          </CodeInlineUi>
+        );
+        expect(multiple.container).toBeEmptyDOMElement();
+
+        const text = render(<CodeInlineUi asChild>{'plain text'}</CodeInlineUi>);
+        expect(text.container).toBeEmptyDOMElement();
+
+        expect(warnSpy).toHaveBeenCalledTimes(3);
+        expect(warnSpy).toHaveBeenNthCalledWith(1, expect.stringContaining('no children'));
+        expect(warnSpy).toHaveBeenNthCalledWith(2, expect.stringContaining('multiple children'));
+        expect(warnSpy).toHaveBeenNthCalledWith(3, expect.stringContaining('a non-element child'));
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('в production не пишет console.warn о невалидном asChild-child', () => {
+      vi.stubEnv('NODE_ENV', 'production');
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const { container } = render(<CodeInlineUi asChild>{'plain text'}</CodeInlineUi>);
+        expect(container).toBeEmptyDOMElement();
+        expect(warnSpy).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('пробрасывает нативные rest-props в asChild, сохраняя props дочернего элемента', () => {
+      render(
+        <CodeInlineUi asChild id="parent-id" data-parent="yes">
+          <span id="child-id" data-child="yes">
+            code
+          </span>
+        </CodeInlineUi>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      expect(el).toHaveAttribute('id', 'child-id');
+      expect(el).toHaveAttribute('data-parent', 'yes');
+      expect(el).toHaveAttribute('data-child', 'yes');
     });
 
     it('мержит ref дочернего элемента и внешний ref без предупреждений React 19 о element.ref', () => {

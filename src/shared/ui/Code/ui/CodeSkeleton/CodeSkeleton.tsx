@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { classNames } from '@/shared/lib/utils/classNames';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { Skeleton } from '@/shared/ui/Skeleton';
@@ -16,6 +17,8 @@ export interface CodeSkeletonProps {
   title?: string;
   /** Показывать skeleton кнопки копирования (только block) */
   copyable?: boolean;
+  /** Максимальная высота контента (только block) */
+  maxHeight?: string;
   className?: string;
 }
 
@@ -35,9 +38,13 @@ export const CodeSkeleton = ({
   language,
   title,
   copyable = CODE_DEFAULTS.copyable,
+  maxHeight,
   className,
 }: CodeSkeletonProps) => {
   const { t } = useLanguage();
+  const blockStyle = maxHeight
+    ? ({ '--code-skeleton-max-height': maxHeight } as CSSProperties)
+    : undefined;
 
   if (variant === 'inline') {
     return (
@@ -53,6 +60,7 @@ export const CodeSkeleton = ({
   return (
     <div
       className={classNames(styles.blockSkeleton, className)}
+      style={blockStyle}
       role="status"
       aria-busy={true}
       aria-label={t('loading')}

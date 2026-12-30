@@ -6,7 +6,7 @@ export { useCopyCode } from './lib/hooks/useCopyCode';
 export type { UseCopyCodeOptions, UseCopyCodeReturn } from './lib/hooks/useCopyCode';
 
 // Constants
-export { CODE_LANGUAGES } from './model/constants';
+export { CODE_LANGUAGES, CODE_SIZES, CODE_VARIANTS } from './model/constants';
 
 // Types
 export type {

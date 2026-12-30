@@ -35,7 +35,6 @@
     cursor: pointer;
 
     &:hover {
-      border-color: var(--color-border-subtle);
       box-shadow: 0 0 0 var(--code-focus-ring-width) var(--color-accent-muted);
     }
 
@@ -53,6 +52,17 @@
 
   // Error state
   &.error {
+    border-color: var(--color-error);
+    box-shadow: 0 0 0 var(--code-focus-ring-width) var(--color-error-muted);
+  }
+
+  // Equal-specificity state rings after :hover so status stays visible on hover.
+  &.copyable.copied {
+    border-color: var(--color-success);
+    box-shadow: 0 0 0 var(--code-focus-ring-width) var(--code-copied-ring-color);
+  }
+
+  &.copyable.error {
     border-color: var(--color-error);
     box-shadow: 0 0 0 var(--code-focus-ring-width) var(--color-error-muted);
   }
