@@ -32,7 +32,7 @@ export const Code = (props: CodeProps) => {
   const contentRef = useRef<HTMLElement | null>(null);
   const getText = useCallback(() => contentRef.current?.textContent ?? '', []);
   const copyEnabled = Boolean(copyable) && !disabled;
-  const { isCopied, isError, handleCopy } = useCopyCode(children, {
+  const { isCopied, isError, isCopying, handleCopy } = useCopyCode(children, {
     onCopyResult,
     onCopy,
     copyTimeout,
@@ -50,6 +50,7 @@ export const Code = (props: CodeProps) => {
       skeleton,
       isCopied,
       isError,
+      isCopying,
       onCopy: handleCopy,
       onKeyDown,
       contentRef,
@@ -63,6 +64,7 @@ export const Code = (props: CodeProps) => {
       skeleton,
       isCopied,
       isError,
+      isCopying,
       handleCopy,
       onKeyDown,
     ]

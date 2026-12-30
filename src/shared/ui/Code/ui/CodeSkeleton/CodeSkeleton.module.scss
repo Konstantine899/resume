@@ -38,7 +38,8 @@
 
 .terminalDots {
   display: flex;
-  gap: var(--space-1-5);
+  flex-shrink: 0;
+  gap: var(--space-2);
 }
 
 .dot {
@@ -63,6 +64,7 @@
   flex: 1;
   gap: var(--space-2);
   align-items: center;
+  min-width: 0;
 }
 
 // Dedicated height tokens (not font-size tokens)
@@ -74,6 +76,7 @@
 
 .titleSkeleton {
   width: var(--code-skeleton-title-width);
+  min-width: 0;
   height: var(--code-skeleton-title-height);
 }
 
@@ -85,5 +88,5 @@
 
 .contentSkeleton {
   width: 100%;
-  height: var(--code-skeleton-max-height, var(--code-max-height));
+  height: var(--code-skeleton-content-height, var(--code-max-height));
 }

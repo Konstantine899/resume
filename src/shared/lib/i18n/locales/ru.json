@@ -461,7 +461,7 @@
   "copy": "Копировать",
   "copied": "Скопировано!",
   "copyCode": "Копировать код",
-  "clickToCopy": "Нажмите, чтобы скопировать код",
+  "clickToCopy": "Скопировать код",
   "codeBlock": "Блок кода",
   "codeBlockWithTitle": "Блок кода: {{title}}",
   "comboboxLabel": "Выпадающий список",

@@ -64,15 +64,26 @@ interface CodeCommonProps {
 
 type InlineNativeProps = Omit<
   ComponentPropsWithoutRef<'code'>,
-  'children' | 'className' | 'onCopy' | 'title' | 'role' | 'tabIndex' | 'aria-label' | 'onKeyDown'
+  | 'children'
+  | 'className'
+  | 'onCopy'
+  | 'title'
+  | 'role'
+  | 'tabIndex'
+  | 'aria-label'
+  | 'aria-busy'
+  | 'onKeyDown'
 >;
 
 /**
  * Props inline-варианта `Code` (и `CodeInlineUi`).
  * Расширяет нативные props `<code>`; конфликтующие/управляемые атрибуты
  * (`children`, `className`, `onCopy`, `title`, `role`, `tabIndex`,
- * `aria-label`, `onKeyDown`) исключены: `ariaLabel` имеет приоритет,
+ * `aria-label`, `aria-busy`, `onKeyDown`) исключены: `ariaLabel` имеет приоритет,
  * а `role`/`tabIndex`/`aria-describedby` управляются компонентом.
+ * `aria-busy` тоже управляется компонентом: inline выставляет его только пока
+ * копирование в процессе; у интерактивного asChild-ребёнка собственный
+ * `aria-busy` сохраняется (props ребёнка переопределяют rest).
  */
 export interface CodeInlineProps extends CodeCommonProps, InlineNativeProps {
   /** Рендерить как дочерний элемент (Radix Slot pattern) */
@@ -97,10 +108,14 @@ type BlockNativeProps = Omit<
 /**
  * Props block-варианта `Code` (и `CodeBlockUi`).
  * Расширяет нативные props `<div>`; `title` зарезервирован под заголовок
- * header-панели, `role`/`tabIndex`/`aria-label`/`aria-busy` управляются
- * компонентом (`ariaLabel` имеет приоритет). Landmark `role="region"` +
- * `aria-label` выставляется на корне только при явном имени (`ariaLabel`
- * или `title`); `size` доступен как `data-size` стилевой хук на корне.
+ * header-панели, `role`/`tabIndex`/`aria-label` управляются компонентом
+ * (`ariaLabel` имеет приоритет); `aria-busy` не выставляется на корне блока
+ * (loading объявляется статусом skeleton-корня или loading-кнопкой).
+ * Landmark `role="region"` + `aria-label` выставляется на корне только при
+ * явном непустом имени
+ * (`ariaLabel` или `title` после `trim`); пустое/пробельное имя игнорируется.
+ * `size` доступен как `data-size` стилевой хук на корне; `data-testid`
+ * consumer переопределяет дефолтный `code-block`.
  */
 export interface CodeBlockProps extends CodeCommonProps, BlockNativeProps {
   /** Язык программирования */

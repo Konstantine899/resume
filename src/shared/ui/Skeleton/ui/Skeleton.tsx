@@ -90,7 +90,7 @@ function SkeletonImpl<C extends ElementType = 'div'>(
         className={skeletonClassName}
         role="status"
         aria-busy="true"
-        aria-label={effectiveAriaLabel}
+        aria-label={effectiveAriaLabel || undefined}
         {...dataAttrs}
         {...restProps}
       >
@@ -114,7 +114,7 @@ function SkeletonImpl<C extends ElementType = 'div'>(
       style={singleLineStyle}
       role="status"
       aria-busy="true"
-      aria-label={effectiveAriaLabel}
+      aria-label={effectiveAriaLabel || undefined}
       {...dataAttrs}
       {...restProps}
     />

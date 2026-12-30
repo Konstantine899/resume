@@ -3,7 +3,8 @@
 import { classNames } from '@/shared/lib/utils/classNames';
 import { useMergeRefs } from '@/shared/lib/utils/mergeRefs';
 import { useLanguage } from '@/shared/lib/i18n/hooks';
-import { Children, cloneElement, Fragment, isValidElement, memo, useId } from 'react';
+import { Check } from 'lucide-react';
+import { Children, cloneElement, Fragment, isValidElement, memo, useId, useMemo } from 'react';
 import type { CodeInlineProps } from '../model/types';
 import { CODE_DEFAULTS } from '../model/constants';
 import { omitProps } from '../lib/utils/omitProps';
@@ -12,24 +13,81 @@ import styles from './CodeInlineUi.module.scss';
 
 const INTERACTIVE_ELEMENTS: readonly string[] = [
   'a',
+  'area',
+  'audio',
   'button',
+  'details',
+  'embed',
+  'iframe',
   'input',
+  'object',
   'select',
   'summary',
   'textarea',
+  'video',
 ];
+
+const INTERACTIVE_ROLES: ReadonlySet<string> = new Set([
+  'button',
+  'checkbox',
+  'combobox',
+  'link',
+  'listbox',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'option',
+  'radio',
+  'scrollbar',
+  'searchbox',
+  'slider',
+  'spinbutton',
+  'switch',
+  'tab',
+  'textbox',
+  'treeitem',
+]);
 
 const isContentEditableValue = (value: unknown): boolean =>
   value === true || value === '' || value === 'true' || value === 'plaintext-only';
 
+const hasInteractiveRole = (role: unknown): boolean => {
+  if (typeof role !== 'string') return false;
+  const firstRole = role.trim().toLowerCase().split(/\s+/)[0];
+  return firstRole !== undefined && INTERACTIVE_ROLES.has(firstRole);
+};
+
+const hasFocusableTabIndex = (value: unknown): boolean => {
+  if (typeof value === 'number') return value >= 0;
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed >= 0;
+  }
+  return false;
+};
+
 const isInteractiveElement = (type: unknown, props?: Record<string, unknown>): boolean => {
   const contentEditable = props?.contentEditable ?? props?.['contenteditable'];
   if (isContentEditableValue(contentEditable)) return true;
+  if (hasInteractiveRole(props?.role)) return true;
+  if (hasFocusableTabIndex(props?.tabIndex)) return true;
   if (typeof type !== 'string') return false;
-  if (type === 'audio' || type === 'video') return Boolean(props?.controls);
   if (!INTERACTIVE_ELEMENTS.includes(type)) return false;
-  if (type === 'a') return props === undefined || typeof props.href === 'string';
+  if (type === 'audio' || type === 'video') {
+    return props?.controls !== undefined && props.controls !== false;
+  }
+  if (type === 'a' || type === 'area') {
+    return props?.href !== undefined && props.href !== null;
+  }
   return true;
+};
+
+const containsInteractiveElement = (node: React.ReactNode): boolean => {
+  if (Array.isArray(node)) return node.some(containsInteractiveElement);
+  if (!isValidElement(node)) return false;
+  const props = node.props as Record<string, unknown>;
+  if (isInteractiveElement(node.type, props)) return true;
+  return containsInteractiveElement(props.children as React.ReactNode);
 };
 
 const isReactElementWithProps = (
@@ -57,9 +115,16 @@ const joinIds = (...values: Array<string | undefined>): string | undefined => {
   return Array.from(new Set(ids)).join(' ');
 };
 
+/** Общие data-* стилевые хуки для обычного inline-рендера и неинтерактивного asChild. */
+const dataPropsFor = (size: CodeInlineUiProps['size']): Record<string, string> => ({
+  'data-size': size ?? CODE_DEFAULTS.size,
+  'data-variant': 'inline',
+});
+
 export interface CodeInlineUiProps extends CodeInlineProps {
   isCopied?: boolean;
   isError?: boolean;
+  isCopying?: boolean;
   /** Внутренний ref на корневой элемент для чтения DOM-текста при копировании */
   contentRef?: React.Ref<HTMLElement>;
 }
@@ -74,37 +139,57 @@ export interface CodeInlineUiProps extends CodeInlineProps {
  *   `aria-describedby` (существующий `aria-describedby` нативного rest-prop или
  *   дочернего элемента сохраняется и объединяется); disabled/non-copyable
  *   элементы подсказку не получают;
- * - в asChild интерактивные дочерние элементы (`a[href]`, `button`, `input`,
- *   `select`, `summary`, `textarea`, contentEditable, media с `controls`) не
- *   участвуют в копировании: клик не копирует, не добавляются `role="button"`,
- *   `tabIndex`, copy-подсказка/`role="status"`, а также Code-owned визуальные
- *   классы (`styles.code`, размер, copyable/copied/error) — мержатся только
- *   consumer `className` и собственный `className` дочернего элемента;
- *   сохраняются нативные/дочерние поведение и проброс keydown;
- *   неинтерактивные asChild-дети сохраняют обычный copyable-контракт;
+ * - интерактивность определяется у корня и рекурсивно у всех потомков:
+ *   нативные контролы (`a[href]`, `area[href]`, `button`, `input`, `select`,
+ *   `textarea`, `summary`, `details`, `audio/video[controls]`, `iframe`,
+ *   `object`, `embed`), contentEditable, интерактивные ARIA-роли (`button`,
+ *   `link` и т.п.) и focusable `tabIndex`. Если интерактивный элемент найден
+ *   внутри обычного inline-рендера, компонент рендерит безопасный `<code>`
+ *   без copy-`role`/`tabIndex`/click/keydown-активации/описания/status;
+ * - в asChild интерактивный корневой или вложенный элемент не участвует в
+ *   копировании: клик не копирует, не добавляются `role="button"`, `tabIndex`,
+ *   copy-подсказка/`role="status"`, Code-injected `data-size`/`data-variant`, а
+ *   также Code-owned визуальные классы (`styles.code`, размер,
+ *   copyable/copied/error) — мержатся только consumer `className` и
+ *   собственный `className` дочернего элемента; сохраняются
+ *   нативные/дочерние поведение, `data-testid`, child-owned и consumer rest
+ *   `data-*`, проброс keydown; неинтерактивные asChild-дети сохраняют обычный
+ *   copyable-контракт (включая Code-injected `data-size`/`data-variant`);
  * - состояние копирования объявляется единственным `role="status"` регионом
  *   вне `contentRef`-элемента, чтобы текст статуса не попадал в копируемый текст;
- *   при ошибке статус видимый (текст + error-стили), при успехе — sr-only.
+ *   при ошибке статус видимый (текст + error-стили), при успехе — видимая
+ *   нецветовая иконка Check + sr-only текст `codeCopied`.
  *
  * Нативные props (`ComponentPropsWithoutRef<'code'>`) пробрасываются на `<code>`
  * (в asChild — на клонируемый дочерний элемент, не перезаписывая его обработчики,
  * ref и aria-атрибуты). Управляемые атрибуты (`role`, `tabIndex`, `aria-label`,
  * `aria-describedby`) задаются компонентом; явный `ariaLabel` имеет приоритет.
+ * В asChild дочерний prop считается конфликтующим только когда он определён
+ * (`!== undefined`): неопределённые дочерние props не блокируют проброс
+ * родительских rest-props, а определённые — побеждают. `data-testid` имеет
+ * приоритет child > consumer > component default (`code-inline`): в asChild
+ * побеждает `data-testid` дочернего элемента, затем consumer, затем дефолт;
+ * вне asChild consumer переопределяет дефолт. Code-injected `data-size`/
+ * `data-variant` получают обычный inline-рендер и неинтерактивный asChild;
+ * интерактивный asChild их не получает, но сохраняет child/consumer `data-*`.
  *
  * Контракт `onKeyDown`: внешний обработчик получает каждый keydown на корне
  * (включая не-активационные клавиши и состояния `copyable=false`/`disabled`,
  * а в asChild-режиме — после обработчика дочернего элемента), если событие не было
  * отменено ранее через `preventDefault()`. Enter/Space активируют копирование
- * только при активном копировании и неотменённом событии.
+ * только при активном копировании, неотменённом событии и не-автоповторе:
+ * при `event.repeat === true` событие всё равно отменяется через
+ * `preventDefault()`, но `onCopy` не вызывается.
  *
  * asChild с кастомным компонентом: компонент обязан пробрасывать props и ref
  * (className, onClick, onKeyDown, aria-*, data-*, ref) на корневой DOM-элемент.
- * Кастомные компоненты не инспектируются на интерактивность (считаются
- * неинтерактивными и получают copy-контракт); чтобы отказаться от
- * автоматических role/tabIndex, задайте их явно в props дочернего элемента.
- * Некорректный asChild-child (не единственный ReactElement, а также
- * `React.Fragment`, который не умеет пробрасывать ref/обработчики/ARIA)
- * возвращает null и в development-режиме пишет `console.warn`.
+ * Интерактивность кастомного компонента определяется по явным `role`/`tabIndex`
+ * в его props, но не по отрендеренному DOM; в development при явных
+ * `role`/`tabIndex` пишется предупреждение. Кастомные компоненты без явных
+ * признаков считаются неинтерактивными и получают copy-контракт. Некорректный
+ * asChild-child (не единственный ReactElement, а также `React.Fragment`, который
+ * не умеет пробрасывать ref/обработчики/ARIA) возвращает null и в
+ * development-режиме пишет `console.warn`.
  */
 const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
   const {
@@ -113,6 +198,7 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
     copyable = CODE_DEFAULTS.copyable,
     isCopied = false,
     isError = false,
+    isCopying = false,
     onCopy,
     onKeyDown,
     ariaLabel,
@@ -131,6 +217,8 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
   const descriptionId = useId();
   const copyEnabled = copyable && !disabled;
   const copyError = isError && !isCopied;
+  const isDev = import.meta.env.DEV;
+  const hasInteractiveDescendant = useMemo(() => containsInteractiveElement(children), [children]);
 
   /**
    * Единый обработчик keydown для корня и asChild-ветки.
@@ -143,8 +231,11 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
    * 3. Если более ранний обработчик вызвал `event.preventDefault()`, цепочка
    *    останавливается (стандартный приоритет отмены).
    * 4. Активация Enter/Space возможна только при активном копировании
-   *    (`canActivateCopy`; для интерактивного asChild-ребёнка отключена) и
-   *    неотменённом событии: тогда вызываются `preventDefault()` и `onCopy()`.
+   *    (`canActivateCopy`; для интерактивного asChild-ребёнка и inline с
+   *    интерактивными потомками отключена) и неотменённом событии: тогда
+   *    вызываются `preventDefault()` и `onCopy()`.
+   * 5. При `event.repeat === true` событие всё равно отменяется через
+   *    `preventDefault()`, но `onCopy()` не вызывается.
    */
   const handleKeyDown = (
     event: React.KeyboardEvent<HTMLElement>,
@@ -161,6 +252,7 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
     if (!canActivateCopy) return;
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
+    if (event.repeat) return;
     onCopy?.();
   };
 
@@ -177,9 +269,23 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
   const mergedRef = useMergeRefs<HTMLElement>(childRef ?? null, ref ?? null, contentRef ?? null);
 
   if (skeleton) {
-    return <CodeSkeleton variant="inline" size={size} className={className} />;
+    return (
+      <CodeSkeleton
+        variant="inline"
+        size={size}
+        className={className}
+        ref={rootRef}
+        {...restProps}
+      />
+    );
   }
 
+  const consumerTestId = (restProps as Record<string, unknown>)['data-testid'];
+  const testId = typeof consumerTestId === 'string' ? consumerTestId : 'code-inline';
+  const dataProps = {
+    'data-testid': testId,
+    ...dataPropsFor(size),
+  };
   const buildClassName = (copyActive: boolean, extraClassName?: string) =>
     classNames(
       styles.code,
@@ -190,28 +296,34 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
       className,
       extraClassName
     );
-  const codeClassName = buildClassName(copyEnabled);
-  const dataProps = {
-    'data-testid': 'code-inline',
-    'data-size': size,
-    'data-variant': 'inline',
+  const renderStatus = () => {
+    const statusClassName = copyError
+      ? styles.statusError
+      : isCopied
+        ? styles.statusSuccess
+        : styles.srOnly;
+    return (
+      <span role="status" aria-live="polite" className={statusClassName}>
+        {isCopied ? (
+          <>
+            <Check aria-hidden="true" focusable="false" className={styles.statusIcon} />
+            <span className={styles.srOnly}>{t('codeCopied')}</span>
+          </>
+        ) : copyError ? (
+          t('codeCopyFailed')
+        ) : (
+          ''
+        )}
+      </span>
+    );
   };
-  const statusNode = copyEnabled ? (
-    <span
-      role="status"
-      aria-live="polite"
-      className={copyError ? styles.statusError : styles.srOnly}
-    >
-      {isCopied ? t('codeCopied') : copyError ? t('codeCopyFailed') : ''}
-    </span>
-  ) : null;
 
   // asChild: клонируем единственного дочернего ReactElement (Radix Slot pattern),
   // КОМПОНУЕМ (не перезаписываем) обработчики и ref ребёнка с логикой копирования —
   // иначе интерактивный дочерний элемент теряет свои onClick/onKeyDown/ref.
   if (asChild) {
     if (!child || !childProps) {
-      if (process.env.NODE_ENV === 'development') {
+      if (isDev) {
         const reason =
           childCount === 0
             ? 'no children'
@@ -227,11 +339,22 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
       }
       return null;
     }
+    const isCustomComponentChild = typeof child.type !== 'string';
+    if (
+      isCustomComponentChild &&
+      (childProps.role !== undefined || childProps.tabIndex !== undefined) &&
+      isDev
+    ) {
+      // eslint-disable-next-line no-console
+      console.warn(
+        '[CodeInlineUi] asChild custom component supplies role/tabIndex; interactivity is inferred from those explicit props, not from its rendered DOM.'
+      );
+    }
     const childOnClick = isMouseEventHandler(childProps.onClick) ? childProps.onClick : undefined;
     const childOnKeyDown = isKeyboardEventHandler(childProps.onKeyDown)
       ? childProps.onKeyDown
       : undefined;
-    const interactiveChild = isInteractiveElement(child.type, childProps);
+    const interactiveChild = hasInteractiveDescendant;
     const copyableChild = copyEnabled && !interactiveChild;
     const childClassName =
       typeof childProps.className === 'string' ? childProps.className : undefined;
@@ -240,10 +363,13 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
         ([key, value]) => key.startsWith('data-') && value !== undefined
       )
     ) as Record<string, unknown>;
-    // Component-level native rest must not overwrite the child's own handlers/aria props.
-    const childOwnKeys = new Set(Object.keys(childProps));
+    // Component-level native rest must not overwrite defined child props; an
+    // explicitly undefined child prop is not a conflict and keeps parent rest.
+    const childDefinedKeys = new Set(
+      Object.keys(childProps).filter((key) => childProps[key] !== undefined)
+    );
     const forwardedRestProps = Object.fromEntries(
-      Object.entries(restProps).filter(([key]) => !childOwnKeys.has(key))
+      Object.entries(restProps).filter(([key]) => !childDefinedKeys.has(key))
     ) as Record<string, unknown>;
     // Interactive asChild children keep native control styling: only consumer and
     // child classNames are merged, without Code-owned visual base/size/state classes.
@@ -251,6 +377,7 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
       ? classNames(className, childClassName)
       : buildClassName(copyableChild, childClassName);
 
+    const asChildDataProps = interactiveChild ? { 'data-testid': testId } : dataProps;
     const mergedProps: Record<string, unknown> = {
       ...forwardedRestProps,
       className: childMergedClassName,
@@ -266,7 +393,7 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
           childOnKeyDown,
           canActivateCopy: copyableChild,
         }),
-      ...dataProps,
+      ...asChildDataProps,
       ...childDataProps,
       ref: mergedRef,
     };
@@ -277,6 +404,9 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
       }
       if (childProps.tabIndex === undefined) {
         mergedProps.tabIndex = 0;
+      }
+      if (isCopying && childProps['aria-busy'] === undefined) {
+        mergedProps['aria-busy'] = true;
       }
     }
 
@@ -305,23 +435,25 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
             {t('clickToCopy')}
           </span>
         )}
-        {copyableChild && statusNode}
+        {copyableChild && renderStatus()}
       </>
     );
   }
 
+  const canCopy = copyEnabled && !hasInteractiveDescendant;
+  const codeClassName = buildClassName(canCopy);
   const handleRootClick = (event: React.MouseEvent<HTMLElement>) => {
     restOnClick?.(event);
-    if (copyEnabled && !event.defaultPrevented) {
+    if (canCopy && !event.defaultPrevented) {
       onCopy?.();
     }
   };
-  const describedBy = joinIds(restDescribedBy, copyEnabled ? descriptionId : undefined);
+  const describedBy = joinIds(restDescribedBy, canCopy ? descriptionId : undefined);
 
   const interactiveProps: React.HTMLAttributes<HTMLElement> = {
-    ...(copyEnabled ? { tabIndex: 0, role: 'button' } : {}),
-    ...((copyEnabled || restOnClick) && { onClick: handleRootClick }),
-    onKeyDown: handleKeyDown,
+    ...(canCopy ? { tabIndex: 0, role: 'button' } : {}),
+    ...((canCopy || restOnClick) && { onClick: handleRootClick }),
+    onKeyDown: (event) => handleKeyDown(event, { canActivateCopy: canCopy }),
   };
 
   return (
@@ -333,16 +465,17 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
         {...interactiveProps}
         aria-label={ariaLabel}
         aria-describedby={describedBy}
+        aria-busy={canCopy && isCopying ? true : undefined}
         {...dataProps}
       >
         {children}
       </code>
-      {copyEnabled && (
+      {canCopy && (
         <span id={descriptionId} className={styles.srOnly}>
           {t('clickToCopy')}
         </span>
       )}
-      {statusNode}
+      {canCopy && renderStatus()}
     </>
   );
 };

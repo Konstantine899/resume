@@ -1,12 +1,7 @@
-import { memo, useEffect, useLayoutEffect, useState } from 'react';
+import { memo, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useIsomorphicLayoutEffect } from '@/shared/lib/hooks/useIsomorphicLayoutEffect';
 import type { PortalProps } from '../model/types';
-
-/**
- * In the browser we teleport before paint (no flash of inline content);
- * under SSR `document` is absent and the effect never runs anyway.
- */
-const useIsomorphicLayoutEffect = typeof document === 'undefined' ? useEffect : useLayoutEffect;
 
 /**
  * Portal — teleports children into a DOM node outside the parent hierarchy
