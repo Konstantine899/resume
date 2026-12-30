@@ -6,7 +6,7 @@
 //
 // Группы:
 //   Inline  (3): Default, Sizes, Copyable
-//   Block   (5): Default, With Line Numbers, Copy, Copy Error, SkillsCode
+//   Block   (6): Default, With Line Numbers, Overflowing, Copy, Copy Error, SkillsCode
 //   Skeleton (2): Inline, Block
 // ============================================
 
@@ -309,6 +309,57 @@ export const BlockWithLineNumbers: Story = {
     const lineNumbers = block.querySelectorAll(`.${codeBlockStyles.lineNumber}`);
     expect(lineNumbers.length).toBeGreaterThan(1);
     expect(lineNumbers[0]).toHaveTextContent('1');
+  },
+};
+
+// ============================================
+// 5b. Block / With Line Numbers / Overflowing
+// ============================================
+
+const overflowingCode = Array.from({ length: 32 }, (_, i) => `const line${i + 1} = ${i + 1};`).join(
+  '\n'
+);
+
+export const BlockWithLineNumbersOverflow: Story = {
+  name: 'Block / With Line Numbers / Overflowing',
+  args: {
+    children: overflowingCode,
+    variant: 'block',
+    title: 'overflow.ts',
+    language: STORY_LANGUAGE,
+    showLineNumbers: true,
+    maxHeight: '160px',
+  },
+  play: async ({ canvasElement }) => {
+    const content = canvasElement.querySelector(`.${codeBlockStyles.blockContent}`);
+    expect(content).toBeInstanceOf(HTMLElement);
+    if (!(content instanceof HTMLElement)) {
+      return;
+    }
+    const pre = content.querySelector('pre');
+    const lineNumbers = content.querySelector(`.${codeBlockStyles.lineNumbers}`);
+    expect(pre).toBeInstanceOf(HTMLElement);
+    expect(lineNumbers).toBeInstanceOf(HTMLElement);
+    if (!(pre instanceof HTMLElement) || !(lineNumbers instanceof HTMLElement)) {
+      return;
+    }
+
+    // 1. Overflow sanity: content actually scrolls vertically
+    expect(content.scrollHeight).toBeGreaterThan(content.clientHeight);
+
+    // 2. Gutter spans the full content height (not clamped to scrollport height)
+    expect(lineNumbers.getBoundingClientRect().height).toBeGreaterThanOrEqual(
+      pre.getBoundingClientRect().height - 1
+    );
+
+    // 3. After scrolling to the bottom, the gutter still covers the scrollport bottom
+    content.scrollTop = content.scrollHeight;
+    expect(lineNumbers.getBoundingClientRect().bottom).toBeGreaterThanOrEqual(
+      content.getBoundingClientRect().bottom - 1
+    );
+
+    // 4. Gutter background uses the dark theme surface-alt token
+    expect(getComputedStyle(lineNumbers).backgroundColor).toBe('rgb(30, 28, 27)');
   },
 };
 
