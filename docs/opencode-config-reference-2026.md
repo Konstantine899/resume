@@ -33,7 +33,7 @@
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
 | OpenCode CLI                        | `v2.2.6` (проверено 2026-11-07 и повторно 2026-12-03)                                                                 |
 | Node в WSL                          | `v26.13.0`, доступен только после `export PATH="$HOME/.nvm/versions/node/v26.13.0/bin:$PATH"`                         |
-| CI Node                             | `26.13.0` (actions/setup-node@v4, 9 occurrences в workflows)                                                          |
+| CI Node                             | `26.13.0` (actions/setup-node@v5, 9 occurrences в workflows)                                                          |
 | ОС/среда                            | Windows (планировщик) + WSL Ubuntu (исполнитель кода)                                                                 |
 | Хранилище заметок (vault)           | Windows `D:\Dev\tools\DBObsidian`; WSL `/mnt/d/Dev/tools/DBObsidian`                                                  |
 | Глобальный репозиторий конфигурации | `C:\Users\Konstantine\opencode-config`                                                                                |
