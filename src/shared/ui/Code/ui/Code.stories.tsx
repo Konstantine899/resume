@@ -15,6 +15,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { Code } from './Code';
 import { CODE_LANGUAGES, CODE_SIZES, CODE_VARIANTS } from '../model/constants';
 import i18n from '@/shared/lib/i18n/config/i18n';
+import codeBlockStyles from './CodeBlock/CodeBlock.module.scss';
 
 const STORY_LANGUAGE = CODE_LANGUAGES[0] ?? 'typescript';
 
@@ -305,7 +306,7 @@ export const BlockWithLineNumbers: Story = {
     expect(canvas.getByText('greet.ts')).toBeInTheDocument();
     expect(canvas.getByText(STORY_LANGUAGE)).toBeInTheDocument();
     // Проверяем line numbers
-    const lineNumbers = block.querySelectorAll('[class*="lineNumber"]');
+    const lineNumbers = block.querySelectorAll(`.${codeBlockStyles.lineNumber}`);
     expect(lineNumbers.length).toBeGreaterThan(1);
     expect(lineNumbers[0]).toHaveTextContent('1');
   },
@@ -328,10 +329,10 @@ export const BlockCopy: Story = {
   },
   play: async ({ canvasElement }) => {
     const previousLanguage = i18n.language;
-    await i18n.changeLanguage('en');
     const canvas = within(canvasElement);
     const { restore: restoreClipboard } = mockClipboardSuccess();
     try {
+      await i18n.changeLanguage('en');
       // Начальное состояние — кнопка "Copy"
       const copyButton = canvas.getByTestId('code-copy-button');
       expect(copyButton).toBeInTheDocument();
@@ -378,26 +379,35 @@ export const BlockCopyError: Story = {
   },
   play: async ({ canvasElement }) => {
     const previousLanguage = i18n.language;
-    await i18n.changeLanguage('en');
     const canvas = within(canvasElement);
     const { restore: restoreClipboard, writeText, getLastRejection } = mockClipboardError();
     try {
+      await i18n.changeLanguage('en');
       // Начальное состояние — кнопка "Copy"
       const copyButton = canvas.getByTestId('code-copy-button');
       await waitFor(() => expect(copyButton).toHaveTextContent('Copy'));
+      await waitFor(() => expect(copyButton).toHaveAttribute('aria-label', 'Copy code'));
 
       // Клик по кнопке Copy — clipboard вернёт ошибку
       await userEvent.click(copyButton);
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
 
-      // Дожидаемся settled rejection, чтобы проверка отсутствия "Copied!" была не вакуумной
+      // Дожидаемся settled rejection, чтобы проверка состояния ошибки была не вакуумной
       await expect(getLastRejection()).rejects.toThrow('Clipboard permission denied');
 
-      // После ошибки кнопка НЕ должна переключиться на "Copied!"
+      // Ошибка: danger scheme + AlertTriangle, кнопка не переключается на "Copied!"
       await waitFor(() => {
         expect(copyButton).toHaveTextContent('Copy');
+        expect(copyButton.getAttribute('aria-label')).toBe('Copy code');
+        expect(copyButton.className).toMatch(/color-scheme-danger/);
+        expect(copyButton.querySelector('svg')?.getAttribute('class')).toContain(
+          'lucide-triangle-alert'
+        );
       });
-      // Убеждаемся, что "Copied!" не появился
+      // Единственный status-регион сообщает об ошибке и не подменяется на успех
+      const statuses = canvas.getAllByRole('status');
+      expect(statuses).toHaveLength(1);
+      expect(statuses[0]).toHaveTextContent('Failed to copy code');
       expect(canvas.queryByText('Copied!')).not.toBeInTheDocument();
     } finally {
       restoreClipboard();
@@ -422,10 +432,10 @@ export const BlockSkillsCode: Story = {
   },
   play: async ({ canvasElement }) => {
     const previousLanguage = i18n.language;
-    await i18n.changeLanguage('en');
     const canvas = within(canvasElement);
     const { restore: restoreClipboard } = mockClipboardSuccess();
     try {
+      await i18n.changeLanguage('en');
       // Проверяем структуру
       expect(canvas.getByTestId('code-block')).toBeInTheDocument();
       expect(canvas.getByText('developer.ts')).toBeInTheDocument();
@@ -440,7 +450,7 @@ export const BlockSkillsCode: Story = {
       // Проверяем line numbers (SkillsCode содержит много строк)
       const lineNumbers = canvas
         .getByTestId('code-block')
-        .querySelectorAll('[class*="lineNumber"]');
+        .querySelectorAll(`.${codeBlockStyles.lineNumber}`);
       expect(lineNumbers.length).toBeGreaterThan(5);
 
       // Проверяем копирование с SkillsCode

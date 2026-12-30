@@ -15,6 +15,7 @@ vi.mock('@/shared/lib/i18n/hooks', () => ({
         copyCode: 'Copy code',
         clickToCopy: 'Click to copy code',
         codeCopied: 'Code copied to clipboard',
+        codeCopyFailed: 'Failed to copy code',
       })[key] ?? key,
   }),
 }));
@@ -84,6 +85,32 @@ describe('CodeInlineUi', () => {
       const copiedClass = resolveCssModuleKey(styles, 'copied');
       expect(copiedClass).not.toBe('');
       expect(codeEl).toHaveClass(copiedClass);
+    });
+
+    it('должен иметь класс .error при isError=true и не isCopied', () => {
+      const { container } = render(
+        <CodeInlineUi copyable isError>
+          const x = 10;
+        </CodeInlineUi>
+      );
+
+      const codeEl = container.querySelector('code');
+      const errorClass = resolveCssModuleKey(styles, 'error');
+      expect(errorClass).not.toBe('');
+      expect(codeEl).toHaveClass(errorClass);
+      expect(codeEl).not.toHaveClass(resolveCssModuleKey(styles, 'copied'));
+    });
+
+    it('не применяет .error при isError=true и isCopied=true (copied имеет приоритет)', () => {
+      const { container } = render(
+        <CodeInlineUi copyable isCopied isError>
+          const x = 10;
+        </CodeInlineUi>
+      );
+
+      const codeEl = container.querySelector('code');
+      expect(codeEl).toHaveClass(resolveCssModuleKey(styles, 'copied'));
+      expect(codeEl).not.toHaveClass(resolveCssModuleKey(styles, 'error'));
     });
 
     it('НЕ должен иметь класс .copyable при disabled=true', () => {
@@ -179,6 +206,39 @@ describe('CodeInlineUi', () => {
       expect(status).toHaveClass(resolveCssModuleKey(styles, 'srOnly'));
       expect(status ? codeEl.contains(status) : true).toBe(false);
       expect(container.querySelectorAll('[role="status"]')).toHaveLength(1);
+    });
+
+    it('объявляет ошибку копирования единственным видимым status-регионом вне копируемого текста', () => {
+      const { container } = render(
+        <CodeInlineUi copyable isError>
+          const x = 10;
+        </CodeInlineUi>
+      );
+
+      const codeEl = screen.getByTestId('code-inline');
+      const statuses = screen.getAllByRole('status');
+      expect(statuses).toHaveLength(1);
+      const status = statuses[0];
+      expect(status).toHaveTextContent('Failed to copy code');
+      expect(status).not.toHaveClass(resolveCssModuleKey(styles, 'srOnly'));
+      expect(status).toHaveClass(resolveCssModuleKey(styles, 'statusError'));
+      expect(status ? codeEl.contains(status) : true).toBe(false);
+      expect(codeEl).not.toHaveTextContent('Failed to copy code');
+      expect(container.querySelectorAll('[role="status"]')).toHaveLength(1);
+    });
+
+    it('при isCopied и isError сохраняет success-статус sr-only и текст codeCopied', () => {
+      render(
+        <CodeInlineUi copyable isCopied isError>
+          const x = 10;
+        </CodeInlineUi>
+      );
+
+      const status = screen.getByRole('status');
+      expect(status).toHaveTextContent('Code copied to clipboard');
+      expect(status).toHaveClass(resolveCssModuleKey(styles, 'srOnly'));
+      expect(status).not.toHaveClass(resolveCssModuleKey(styles, 'statusError'));
+      expect(screen.queryByText('Failed to copy code')).not.toBeInTheDocument();
     });
 
     it('должен использовать переданный ariaLabel', () => {
@@ -480,7 +540,7 @@ describe('CodeInlineUi', () => {
       expect(document.getElementById(generatedId ?? '')).toHaveTextContent('Click to copy code');
     });
 
-    it('не навязывает fallback aria-label и aria-describedby интерактивному дочернему <a>', () => {
+    it('добавляет aria-describedby к интерактивному дочернему <a>, не навязывая aria-label/role/tabIndex', () => {
       render(
         <CodeInlineUi asChild copyable>
           <a href="#docs">docs</a>
@@ -490,7 +550,100 @@ describe('CodeInlineUi', () => {
       const el = screen.getByTestId('code-inline');
       expect(el).toHaveAttribute('href', '#docs');
       expect(el).not.toHaveAttribute('aria-label');
+      expect(el).not.toHaveAttribute('role');
+      expect(el).not.toHaveAttribute('tabIndex');
+      const describedBy = el.getAttribute('aria-describedby');
+      expect(describedBy).toBeTruthy();
+      const description = document.getElementById(describedBy ?? '');
+      expect(description).toHaveTextContent('Click to copy code');
+      expect(description).toHaveClass(resolveCssModuleKey(styles, 'srOnly'));
+    });
+
+    const interactiveHintChildren: Array<[string, ReactElement]> = [
+      ['a[href]', <a href="#docs">docs</a>],
+      ['button', <button type="button">code</button>],
+      ['contentEditable', <div contentEditable>code</div>],
+      ['audio[controls]', <audio controls />],
+    ];
+
+    it.each(interactiveHintChildren)(
+      'добавляет clickToCopy-подсказку интерактивному <%s> без role/tabIndex и keyboard-активации',
+      (_name, child) => {
+        const handleCopy = vi.fn();
+        render(
+          <CodeInlineUi asChild copyable onCopy={handleCopy}>
+            {child}
+          </CodeInlineUi>
+        );
+
+        const el = screen.getByTestId('code-inline');
+        expect(el).not.toHaveAttribute('role');
+        expect(el).not.toHaveAttribute('tabIndex');
+        const describedBy = el.getAttribute('aria-describedby');
+        expect(describedBy).toBeTruthy();
+        expect(document.getElementById(describedBy ?? '')).toHaveTextContent('Click to copy code');
+        fireEvent.keyDown(el, { key: 'Enter' });
+        expect(handleCopy).not.toHaveBeenCalled();
+      }
+    );
+
+    it('объединяет aria-describedby интерактивного дочернего элемента с clickToCopy-подсказкой', () => {
+      render(
+        <CodeInlineUi asChild copyable>
+          <button type="button" aria-describedby="child-hint">
+            code
+          </button>
+        </CodeInlineUi>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      expect(el).not.toHaveAttribute('role');
+      expect(el).not.toHaveAttribute('tabIndex');
+      const ids = (el.getAttribute('aria-describedby') ?? '').split(/\s+/);
+      expect(ids).toContain('child-hint');
+      expect(ids).toHaveLength(2);
+      expect(ids[1]).not.toBe('child-hint');
+      expect(document.getElementById(ids[1] ?? '')).toHaveTextContent('Click to copy code');
+    });
+
+    it('не добавляет clickToCopy-подсказку и aria-describedby при disabled или copyable=false', () => {
+      const { rerender } = render(
+        <CodeInlineUi asChild copyable disabled>
+          <a href="#docs">docs</a>
+        </CodeInlineUi>
+      );
+      let el = screen.getByTestId('code-inline');
       expect(el).not.toHaveAttribute('aria-describedby');
+      expect(screen.queryByText('Click to copy code')).not.toBeInTheDocument();
+
+      rerender(
+        <CodeInlineUi asChild copyable={false}>
+          <a href="#docs">docs</a>
+        </CodeInlineUi>
+      );
+      el = screen.getByTestId('code-inline');
+      expect(el).not.toHaveAttribute('aria-describedby');
+      expect(screen.queryByText('Click to copy code')).not.toBeInTheDocument();
+    });
+
+    it('применяет error-класс и видимый статус к asChild-ветке при ошибке копирования', () => {
+      const { container } = render(
+        <CodeInlineUi asChild copyable isError>
+          <button type="button">code</button>
+        </CodeInlineUi>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      expect(el).toHaveClass(resolveCssModuleKey(styles, 'error'));
+      expect(el).not.toHaveAttribute('role');
+      expect(el).not.toHaveAttribute('tabIndex');
+      expect(screen.getAllByRole('status')).toHaveLength(1);
+      const status = screen.getByRole('status');
+      expect(status).toHaveTextContent('Failed to copy code');
+      expect(status).toHaveClass(resolveCssModuleKey(styles, 'statusError'));
+      expect(el.contains(status)).toBe(false);
+      expect(container.contains(status)).toBe(true);
+      expect(el).not.toHaveTextContent('Failed to copy code');
     });
 
     it('не навязывает role, tabIndex и keyboard-активацию дочернему <a>, но пробрасывает onKeyDown', () => {
@@ -795,6 +948,8 @@ describe('CodeInlineUi', () => {
       expect(el).not.toHaveAttribute('role');
       expect(el).not.toHaveAttribute('tabIndex');
       expect(el).not.toHaveAttribute('aria-label');
+      expect(el).not.toHaveAttribute('aria-describedby');
+      expect(screen.queryByText('Click to copy code')).not.toBeInTheDocument();
       fireEvent.click(el);
       expect(childClick).toHaveBeenCalledTimes(1);
       expect(handleCopy).not.toHaveBeenCalled();
@@ -824,6 +979,8 @@ describe('CodeInlineUi', () => {
       expect(el).not.toHaveAttribute('role');
       expect(el).not.toHaveAttribute('tabIndex');
       expect(el).not.toHaveAttribute('aria-label');
+      expect(el).not.toHaveAttribute('aria-describedby');
+      expect(screen.queryByText('Click to copy code')).not.toBeInTheDocument();
     });
 
     it('сохраняет data-testid и data-* дочернего элемента (child wins) и мержит className детерминированно', () => {

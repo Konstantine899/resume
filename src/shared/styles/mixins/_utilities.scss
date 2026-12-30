@@ -4,30 +4,27 @@
 
 // ============================================
 
-@use '../variables/colors' as *;
-@use '../variables/radius' as *;
-
 // Terminal dots
 @mixin terminal-dot {
-  width: 0.75rem;
-  height: 0.75rem;
-  border-radius: 50%;
+  width: var(--code-terminal-dot-size);
+  height: var(--code-terminal-dot-size);
+  border-radius: var(--radius-full);
 }
 
 @mixin terminal-dot-red {
   @include terminal-dot;
 
-  background-color: #ff5f56;
+  background-color: var(--code-terminal-dot-red);
 }
 
 @mixin terminal-dot-yellow {
   @include terminal-dot;
 
-  background-color: #ffbd2e;
+  background-color: var(--code-terminal-dot-yellow);
 }
 
 @mixin terminal-dot-green {
   @include terminal-dot;
 
-  background-color: #27ca40;
+  background-color: var(--code-terminal-dot-green);
 }

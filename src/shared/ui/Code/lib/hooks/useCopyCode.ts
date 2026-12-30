@@ -33,10 +33,14 @@ export interface UseCopyCodeOptions {
 }
 
 export interface UseCopyCodeReturn {
+  /** Успешное копирование; сбрасывается через `copyTimeout`, `reset` или `enabled=false` (`resetError` не влияет) */
   isCopied: boolean;
+  /** Ошибка копирования; сбрасывается следующей попыткой, `enabled=false`, `reset`, `resetError` */
   isError: boolean;
   handleCopy: () => void;
+  /** Отменяет незавершённые попытки и сбрасывает и `isCopied`, и `isError` */
   reset: () => void;
+  /** Сбрасывает только `isError` */
   resetError: () => void;
 }
 
@@ -49,8 +53,17 @@ export interface UseCopyCodeReturn {
  * он передан, иначе ленивый `extractTextFromNode(code)`. Компоненты-функции
  * не вызываются, поэтому `children` с hooks безопасны.
  *
- * Хук НЕ зависит от UI/Toast — результат копирования сообщается через `onCopyResult`,
- * а отображение тоста (или иное поведение) решает вызывающая сторона.
+ * Состояния:
+ * - `isCopied` выставляется при успешной записи и автоматически сбрасывается
+ *   через `copyTimeout` (по умолчанию 2000 мс);
+ * - `isError` выставляется при отказе clipboard, отсутствии `navigator.clipboard`
+ *   или синхронном исключении `getText`/`extractTextFromNode`; автотаймаута у
+ *   ошибки нет — она сбрасывается следующей попыткой `handleCopy`, при
+ *   `enabled=false`, вызовом `reset()` или `resetError()`;
+ * - `reset()` отменяет незавершённые попытки и таймеры и сбрасывает оба флага;
+ *   `resetError()` очищает только `isError`;
+ * - `onCopyResult` остаётся хуком для toast/уведомлений потребителя, тогда как
+ *   UI-компонент `Code` сам читает `isError` для статуса копирования.
  *
  * @param code - React-узел для извлечения текста (fallback, если `getText` не передан)
  * @param options - Опции: колбэк результата, колбэк копирования, `getText`

@@ -14,6 +14,7 @@ vi.mock('@/shared/lib/i18n/hooks', () => ({
         copyCode: 'Copy code',
         clickToCopy: 'Click to copy code',
         codeCopied: 'Code copied to clipboard',
+        codeCopyFailed: 'Failed to copy code',
         codeBlock: 'Code block',
         codeBlockWithTitle: 'Code block: {{title}}',
       };
@@ -344,6 +345,56 @@ describe('Code (Integration)', () => {
       expect(codeEl).toBeInTheDocument();
       expect(codeEl?.contains(screen.getByRole('status'))).toBe(false);
       expect(mockWriteText).toHaveBeenCalledWith('const x = 10;');
+    });
+
+    it('при ошибке clipboard inline показывает Failed to copy code, не Copied! и сохраняет onCopyResult(false)', async () => {
+      mockWriteText.mockRejectedValueOnce(new Error('Clipboard denied'));
+      const onCopyResult = vi.fn();
+      render(
+        <Code variant="inline" copyable onCopyResult={onCopyResult}>
+          npm install test
+        </Code>
+      );
+
+      const codeEl = screen.getByTestId('code-inline');
+      fireEvent.click(codeEl);
+
+      await vi.waitFor(() => {
+        expect(onCopyResult).toHaveBeenCalledWith(false);
+      });
+      const statuses = screen.getAllByRole('status');
+      expect(statuses).toHaveLength(1);
+      expect(statuses[0]).toHaveTextContent('Failed to copy code');
+      expect(codeEl).not.toHaveTextContent('Failed to copy code');
+      expect(codeEl).not.toHaveTextContent('Code copied to clipboard');
+      expect(codeEl.className).toMatch(/error/);
+      expect(codeEl.className).not.toMatch(/copied/);
+    });
+
+    it('при ошибке clipboard block показывает Failed to copy code, danger-кнопку и сохраняет onCopyResult(false)', async () => {
+      mockWriteText.mockRejectedValueOnce(new Error('Clipboard denied'));
+      const onCopyResult = vi.fn();
+      render(
+        <Code variant="block" copyable onCopyResult={onCopyResult}>
+          const x = 10;
+        </Code>
+      );
+
+      fireEvent.click(screen.getByTestId('code-copy-button'));
+
+      await vi.waitFor(() => {
+        expect(onCopyResult).toHaveBeenCalledWith(false);
+      });
+      const status = screen.getByRole('status');
+      expect(status).toHaveTextContent('Failed to copy code');
+      const codeEl = screen.getByTestId('code-block').querySelector('code');
+      expect(codeEl).not.toHaveTextContent('Failed to copy code');
+      expect(screen.queryByText('Copied!')).not.toBeInTheDocument();
+      const button = screen.getByTestId('code-copy-button');
+      expect(button).toHaveTextContent('Copy');
+      expect(button).toHaveAttribute('aria-label', 'Copy code');
+      expect(button.className).toMatch(/color-scheme-danger/);
+      expect(button.querySelector('svg')?.getAttribute('class')).toContain('lucide-triangle-alert');
     });
 
     it('не копирует, если дочерний onKeyDown вызвал preventDefault (asChild)', () => {

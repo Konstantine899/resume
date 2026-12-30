@@ -238,19 +238,20 @@ describe('useCopyCode', () => {
       });
     });
 
-    it('НЕ вызывает onCopy при ошибке', () => {
+    it('НЕ вызывает onCopy при ошибке', async () => {
       const writeText = vi.fn().mockRejectedValue(new Error('fail'));
       Object.assign(navigator, { clipboard: { writeText } });
       const onCopy = vi.fn();
 
       const { result } = renderHook(() => useCopyCode('test', { onCopy }));
-      act(() => {
+      await act(async () => {
         result.current.handleCopy();
+        await flushMicrotasks();
       });
 
-      return vi.waitFor(() => {
-        expect(onCopy).not.toHaveBeenCalled();
-      });
+      expect(result.current.isError).toBe(true);
+      expect(result.current.isCopied).toBe(false);
+      expect(onCopy).not.toHaveBeenCalled();
     });
   });
 
@@ -266,12 +267,22 @@ describe('useCopyCode', () => {
   });
 
   describe('reset / resetError', () => {
-    it('reset сбрасывает isCopied в false', () => {
+    it('reset сбрасывает isCopied в false после успешного копирования', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.assign(navigator, { clipboard: { writeText } });
+
       const { result } = renderHook(() => useCopyCode('test'));
+      await act(async () => {
+        result.current.handleCopy();
+        await flushMicrotasks();
+      });
+      expect(result.current.isCopied).toBe(true);
+
       act(() => {
         result.current.reset();
       });
       expect(result.current.isCopied).toBe(false);
+      expect(result.current.isError).toBe(false);
     });
 
     it('reset сбрасывает isError после ошибки', async () => {
@@ -292,11 +303,37 @@ describe('useCopyCode', () => {
       expect(result.current.isCopied).toBe(false);
     });
 
-    it('resetError сбрасывает isError в false', () => {
+    it('resetError сбрасывает isError в false после ошибки', () => {
+      Object.assign(navigator, { clipboard: undefined });
+
       const { result } = renderHook(() => useCopyCode('test'));
+      act(() => {
+        result.current.handleCopy();
+      });
+      expect(result.current.isError).toBe(true);
+
       act(() => {
         result.current.resetError();
       });
+      expect(result.current.isError).toBe(false);
+      expect(result.current.isCopied).toBe(false);
+    });
+
+    it('resetError не сбрасывает isCopied', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.assign(navigator, { clipboard: { writeText } });
+
+      const { result } = renderHook(() => useCopyCode('test'));
+      await act(async () => {
+        result.current.handleCopy();
+        await flushMicrotasks();
+      });
+      expect(result.current.isCopied).toBe(true);
+
+      act(() => {
+        result.current.resetError();
+      });
+      expect(result.current.isCopied).toBe(true);
       expect(result.current.isError).toBe(false);
     });
   });
@@ -374,6 +411,25 @@ describe('useCopyCode', () => {
   });
 
   describe('copyTimeout', () => {
+    it('не сбрасывает isError по таймауту (автотаймаута у ошибки нет)', async () => {
+      const writeText = vi.fn().mockRejectedValue(new Error('fail'));
+      Object.assign(navigator, { clipboard: { writeText } });
+
+      const { result } = renderHook(() => useCopyCode('test'));
+      await act(async () => {
+        result.current.handleCopy();
+        await flushMicrotasks();
+      });
+      expect(result.current.isError).toBe(true);
+
+      act(() => {
+        vi.advanceTimersByTime(10000);
+      });
+      expect(result.current.isError).toBe(true);
+      expect(result.current.isCopied).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
     it('сбрасывает isCopied через таймаут по умолчанию (2000мс)', async () => {
       const writeText = vi.fn().mockResolvedValue(undefined);
       Object.assign(navigator, { clipboard: { writeText } });

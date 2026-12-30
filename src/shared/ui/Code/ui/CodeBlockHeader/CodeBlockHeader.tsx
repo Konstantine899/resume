@@ -2,7 +2,7 @@ import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { classNames } from '@/shared/lib/utils/classNames';
 import { ButtonWithIcon, type ButtonSize } from '@/shared/ui/Button';
 import { Icon } from '@/shared/ui/Icon';
-import { Check, Copy } from 'lucide-react';
+import { AlertTriangle, Check, Copy } from 'lucide-react';
 import { memo } from 'react';
 import type { CodeIcons, CodeLanguage } from '../../model/types';
 import { CODE_DEFAULTS } from '../../model/constants';
@@ -17,6 +17,8 @@ export interface CodeBlockHeaderProps {
   copyable?: boolean;
   /** Скопировано */
   isCopied?: boolean;
+  /** Ошибка копирования */
+  isError?: boolean;
   /** Callback копирования */
   onCopy?: () => void;
   /** Отключить */
@@ -25,8 +27,6 @@ export interface CodeBlockHeaderProps {
   icons?: CodeIcons;
   /** Размер кнопки */
   copyButtonSize?: ButtonSize;
-  /** Дополнительный класс */
-  className?: string;
 }
 
 /**
@@ -37,31 +37,32 @@ export interface CodeBlockHeaderProps {
  * @param title - Заголовок файла
  * @param copyable - Показывать кнопку копирования
  * @param isCopied - Состояние "скопировано"
+ * @param isError - Состояние "ошибка копирования"
  * @param onCopy - Callback копирования
  * @param disabled - Отключить копирование
  * @param icons - Кастомные иконки copy/copied
  * @param copyButtonSize - Размер кнопки копирования
- * @param className - Дополнительный CSS-класс
  */
 const CodeBlockHeaderInner: React.FC<CodeBlockHeaderProps> = ({
   language,
   title,
   copyable = CODE_DEFAULTS.copyable,
   isCopied = false,
+  isError = false,
   onCopy,
   disabled = CODE_DEFAULTS.disabled,
   icons,
   copyButtonSize = CODE_DEFAULTS.copyButtonSize,
-  className,
 }) => {
   const { t } = useLanguage();
   const copiedLabel = isCopied ? t('copied') : undefined;
+  const showError = isError && !isCopied;
 
   return (
-    <div className={classNames(styles.blockHeader, className)}>
+    <div className={styles.blockHeader}>
       <div className={styles.blockHeaderLeft}>
         {/* Terminal dots */}
-        <div className={styles.terminalDots}>
+        <div className={styles.terminalDots} aria-hidden="true">
           {[styles.red, styles.yellow, styles.green].map((color) => (
             <div key={color} className={classNames(styles.dot, color)} />
           ))}
@@ -85,11 +86,17 @@ const CodeBlockHeaderInner: React.FC<CodeBlockHeaderProps> = ({
       {copyable && !disabled && (
         <ButtonWithIcon
           variant="primary"
-          colorScheme={isCopied ? 'success' : 'brand'}
+          colorScheme={isCopied ? 'success' : showError ? 'danger' : 'brand'}
           size={copyButtonSize}
           leftIcon={
             <Icon
-              name={isCopied ? (icons?.copied ?? Check) : (icons?.copy ?? Copy)}
+              name={
+                isCopied
+                  ? (icons?.copied ?? Check)
+                  : showError
+                    ? AlertTriangle
+                    : (icons?.copy ?? Copy)
+              }
               size={14}
               color="inherit"
               decorative

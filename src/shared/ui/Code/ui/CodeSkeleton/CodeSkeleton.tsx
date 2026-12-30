@@ -1,4 +1,5 @@
 import { classNames } from '@/shared/lib/utils/classNames';
+import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { Skeleton } from '@/shared/ui/Skeleton';
 import type { CodeLanguage, CodeSize } from '../../model/types';
 import { CODE_DEFAULTS } from '../../model/constants';
@@ -24,8 +25,9 @@ export interface CodeSkeletonProps {
  * Размеры задаются CSS-классами через Code-токены, а не inline width/height.
  *
  * Доступность: единственный live region — корень (role="status"/aria-busy для
- * block, сам Skeleton для inline); вложенные декоративные плейсхолдеры скрыты
- * от assistive technology через aria-hidden.
+ * block, сам Skeleton для inline); у block-корня есть accessible name из
+ * t('loading'), а вложенные декоративные плейсхолдеры скрыты от assistive
+ * technology через aria-hidden и не несут собственных aria-busy/data-skeleton.
  */
 export const CodeSkeleton = ({
   variant = 'inline',
@@ -35,6 +37,8 @@ export const CodeSkeleton = ({
   copyable = CODE_DEFAULTS.copyable,
   className,
 }: CodeSkeletonProps) => {
+  const { t } = useLanguage();
+
   if (variant === 'inline') {
     return (
       <Skeleton
@@ -51,6 +55,7 @@ export const CodeSkeleton = ({
       className={classNames(styles.blockSkeleton, className)}
       role="status"
       aria-busy={true}
+      aria-label={t('loading')}
       data-skeleton={true}
     >
       <div className={styles.header}>
@@ -66,6 +71,7 @@ export const CodeSkeleton = ({
               className={styles.language}
               role="presentation"
               aria-hidden="true"
+              aria-busy={undefined}
             />
           )}
           {title && (
@@ -74,6 +80,7 @@ export const CodeSkeleton = ({
               className={styles.titleSkeleton}
               role="presentation"
               aria-hidden="true"
+              aria-busy={undefined}
             />
           )}
         </div>
@@ -83,6 +90,7 @@ export const CodeSkeleton = ({
             className={styles.copyButton}
             role="presentation"
             aria-hidden="true"
+            aria-busy={undefined}
           />
         )}
       </div>
@@ -91,8 +99,7 @@ export const CodeSkeleton = ({
         className={styles.contentSkeleton}
         role="presentation"
         aria-hidden="true"
-        aria-busy={true}
-        data-skeleton={true}
+        aria-busy={undefined}
       />
     </div>
   );

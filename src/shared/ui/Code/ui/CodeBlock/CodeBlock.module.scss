@@ -1,8 +1,11 @@
 @use '@/shared/styles/mixins' as *;
+@use '@/shared/styles/variables/breakpoints' as *;
 
 .blockContainer {
   width: 100%;
   max-width: 100%;
+  container-name: code-block;
+  container-type: inline-size;
   overflow: hidden;
   background: var(--color-surface);
   border: var(--divider-line-thickness) solid var(--color-border-subtle);
@@ -37,6 +40,8 @@
 }
 
 .blockContent {
+  --code-block-font-size: var(--text-xs);
+
   width: 100%;
 
   // Обеспечивает скролл для типичного контента резюме
@@ -76,22 +81,10 @@
     padding: var(--space-6);
     margin: 0;
     font-family: var(--font-family-code);
-    font-size: var(--text-xs);
+    font-size: var(--code-block-font-size);
     line-height: var(--leading-relaxed);
     color: var(--color-text);
     white-space: pre;
-
-    @include xs {
-      font-size: var(--text-sm);
-    }
-
-    @include sm {
-      font-size: var(--text-base);
-    }
-
-    @include md {
-      font-size: var(--text-lg);
-    }
 
     // Код внутри pre
     code {
@@ -114,30 +107,57 @@
   flex-direction: column;
   padding: var(--space-6) var(--space-4) var(--space-6) 0;
   font-family: var(--font-family-code);
-  font-size: var(--text-xs);
+  font-size: var(--code-block-font-size);
   line-height: var(--leading-relaxed);
   color: var(--color-text-secondary);
   text-align: right;
   user-select: none;
   background: var(--color-surface-alt);
   border-right: var(--divider-line-thickness) solid var(--color-border-subtle);
-
-  @include xs {
-    font-size: var(--text-sm);
-  }
-
-  @include sm {
-    font-size: var(--text-base);
-  }
-
-  @include md {
-    font-size: var(--text-lg);
-  }
 }
 
 .lineNumber {
   min-width: var(--space-10);
   padding: 0 var(--space-2);
+}
+
+@container code-block (min-width: #{$breakpoint-xs}) {
+  .blockContent {
+    --code-block-font-size: var(--text-sm);
+  }
+}
+
+@container code-block (min-width: #{$breakpoint-sm}) {
+  .blockContent {
+    --code-block-font-size: var(--text-base);
+  }
+}
+
+@container code-block (min-width: #{$breakpoint-md}) {
+  .blockContent {
+    --code-block-font-size: var(--text-lg);
+  }
+}
+
+// Fallback for browsers without container queries
+@supports not (container-type: inline-size) {
+  @include xs {
+    .blockContent {
+      --code-block-font-size: var(--text-sm);
+    }
+  }
+
+  @include sm {
+    .blockContent {
+      --code-block-font-size: var(--text-base);
+    }
+  }
+
+  @include md {
+    .blockContent {
+      --code-block-font-size: var(--text-lg);
+    }
+  }
 }
 
 .srOnly {

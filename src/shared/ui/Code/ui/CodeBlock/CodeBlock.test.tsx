@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveCssModuleKey } from '@/shared/lib/utils';
 import { CodeBlockUi } from './CodeBlock';
 import styles from './CodeBlock.module.scss';
 
@@ -13,6 +14,7 @@ vi.mock('@/shared/lib/i18n/hooks', () => ({
         copyCode: 'Copy code',
         clickToCopy: 'Click to copy code',
         codeCopied: 'Code copied to clipboard',
+        codeCopyFailed: 'Failed to copy code',
         codeBlock: '__LOCALIZED_CODE_BLOCK__',
         codeBlockWithTitle: '__LOCALIZED_CODE_BLOCK_WITH_TITLE__: {{title}}',
       };
@@ -172,6 +174,74 @@ describe('CodeBlockUi', () => {
       expect(screen.getByRole('status')).not.toHaveTextContent('Code copied to clipboard');
     });
 
+    it('объявляет ошибку копирования единственным sr-only status-регионом вне pre/code и не подменяет её на codeCopied', () => {
+      const { rerender } = render(
+        <CodeBlockUi copyable isError>
+          const x = 10;
+        </CodeBlockUi>
+      );
+
+      const block = screen.getByTestId('code-block');
+      const codeEl = block.querySelector('code');
+      const preEl = block.querySelector('pre');
+      expect(codeEl).toBeInTheDocument();
+      expect(preEl).toBeInTheDocument();
+      const statuses = screen.getAllByRole('status');
+      expect(statuses).toHaveLength(1);
+      const status = statuses[0];
+      expect(status).toHaveTextContent('Failed to copy code');
+      expect(status).toHaveClass(resolveCssModuleKey(styles, 'srOnly'));
+      expect(codeEl).not.toBeNull();
+      expect(preEl).not.toBeNull();
+      if (!codeEl || !preEl || !status) {
+        throw new Error('Expected code, pre and status elements');
+      }
+      expect(codeEl.contains(status)).toBe(false);
+      expect(preEl.contains(status)).toBe(false);
+      expect(codeEl).not.toHaveTextContent('Failed to copy code');
+
+      const button = screen.getByTestId('code-copy-button');
+      expect(button).toHaveTextContent('Copy');
+      expect(button).toHaveAttribute('aria-label', 'Copy code');
+      expect(button.className).toMatch(/color-scheme-danger/);
+      const icon = button.querySelector('svg');
+      expect(icon?.getAttribute('class')).toContain('lucide-triangle-alert');
+
+      rerender(
+        <CodeBlockUi copyable isCopied isError>
+          const x = 10;
+        </CodeBlockUi>
+      );
+      expect(screen.getAllByRole('status')).toHaveLength(1);
+      expect(screen.getByRole('status')).toHaveTextContent('Code copied to clipboard');
+      expect(screen.queryByText('Failed to copy code')).not.toBeInTheDocument();
+      expect(screen.getByTestId('code-copy-button').className).toMatch(/color-scheme-success/);
+    });
+
+    it('не показывает status-регион ошибки при copyable=false, disabled или skeleton', () => {
+      const { rerender } = render(
+        <CodeBlockUi copyable={false} isError>
+          const x = 10;
+        </CodeBlockUi>
+      );
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+      rerender(
+        <CodeBlockUi copyable disabled isError>
+          const x = 10;
+        </CodeBlockUi>
+      );
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+      rerender(
+        <CodeBlockUi copyable skeleton isError>
+          const x = 10;
+        </CodeBlockUi>
+      );
+      expect(screen.getAllByRole('status')).toHaveLength(1);
+      expect(screen.getByRole('status')).not.toHaveTextContent('Failed to copy code');
+    });
+
     it('пробрасывает onKeyDown на root region, а кнопка сохраняет нативные Enter/Space', async () => {
       const user = userEvent.setup();
       const onKeyDown = vi.fn();
@@ -195,6 +265,10 @@ describe('CodeBlockUi', () => {
       expect(onCopy).toHaveBeenCalledTimes(2);
     });
   });
+
+  // Container queries in CodeBlock.module.scss scale font-size from the inline
+  // size of .blockContainer. jsdom has no layout engine, so that responsive
+  // ladder is verified by visual/Storybook review rather than unit tests here.
 
   describe('Line Numbers', () => {
     const multiLineCode = (

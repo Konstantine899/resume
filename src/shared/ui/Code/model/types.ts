@@ -33,6 +33,8 @@ export interface CodeInlineProps {
   disabled?: boolean;
   /** Рендерить как дочерний элемент (Radix Slot pattern) */
   asChild?: boolean;
+  /** Accessibility label */
+  ariaLabel?: string;
   /** Внешний keydown на корневом элементе (до активации копирования; preventDefault отменяет активацию) */
   onKeyDown?: (e: React.KeyboardEvent<HTMLElement>) => void;
 }

@@ -39,7 +39,7 @@ export const Code = forwardRef<HTMLElement, CodeProps>(
     const contentRef = useRef<HTMLElement | null>(null);
     const getText = useCallback(() => contentRef.current?.textContent ?? '', []);
     const copyEnabled = Boolean(copyable) && !disabled;
-    const { isCopied, handleCopy } = useCopyCode(children, {
+    const { isCopied, isError, handleCopy } = useCopyCode(children, {
       onCopyResult,
       onCopy,
       copyTimeout,
@@ -55,6 +55,7 @@ export const Code = forwardRef<HTMLElement, CodeProps>(
       ariaLabel,
       skeleton,
       isCopied,
+      isError,
       onCopy: handleCopy,
       onKeyDown,
       contentRef,
