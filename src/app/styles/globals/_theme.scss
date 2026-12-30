@@ -337,6 +337,12 @@
 
   // Derived from --color-success; re-declared in theme scopes that set it
   --code-copied-ring-color: color-mix(in srgb, var(--color-success) 20%, transparent);
+
+  // Decorative terminal traffic-light dots (not semantic status colors)
+  --code-terminal-dot-size: var(--space-3);
+  --code-terminal-dot-red: #ff5f56;
+  --code-terminal-dot-yellow: #ffbd2e;
+  --code-terminal-dot-green: #27ca40;
   --color-code-number: var(--color-success);
   --code-skeleton-inline-width-sm: 60px;
   --code-skeleton-inline-width-md: 80px;

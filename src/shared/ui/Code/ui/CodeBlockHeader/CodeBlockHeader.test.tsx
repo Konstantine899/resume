@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { forwardRef } from 'react';
+import type { LucideIcon, LucideProps } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CodeBlockHeader } from './CodeBlockHeader';
+import styles from './CodeBlockHeader.module.scss';
 
 vi.mock('@/shared/lib/i18n/hooks', () => ({
   useLanguage: () => ({
@@ -12,6 +13,7 @@ vi.mock('@/shared/lib/i18n/hooks', () => ({
         copied: 'Copied!',
         copyCode: 'Copy code',
         clickToCopy: 'Click to copy code',
+        codeCopyFailed: 'Failed to copy code',
       })[key] ?? key,
   }),
 }));
@@ -26,12 +28,14 @@ describe('CodeBlockHeader', () => {
   });
 
   describe('Rendering', () => {
-    it('должен рендерить terminal dots', () => {
+    it('должен рендерить terminal dots и скрывать их от AT', () => {
       const { container } = render(<CodeBlockHeader />);
 
-      // Все три точки (red, yellow, green) рендерятся в terminalDots
-      const dots = container.querySelectorAll('[class*="dot"]');
-      expect(dots.length).toBeGreaterThanOrEqual(3);
+      const terminalDots = container.querySelector(`.${styles.terminalDots}`);
+      expect(terminalDots).toBeInTheDocument();
+      expect(terminalDots).toHaveAttribute('aria-hidden', 'true');
+      const dots = terminalDots?.querySelectorAll(`.${styles.dot}`) ?? [];
+      expect(dots).toHaveLength(3);
     });
 
     it('должен рендерить title и language', () => {
@@ -120,9 +124,30 @@ describe('CodeBlockHeader', () => {
       expect(button.className).not.toMatch(/color-scheme-brand/);
     });
 
-    it('source contract: удалённый .copied класс больше не используется в SCSS', () => {
-      const scss = readFileSync(join(__dirname, 'CodeBlockHeader.module.scss'), 'utf-8');
-      expect(scss).not.toMatch(/\.copied\b/);
+    it('в error состоянии использует danger colorScheme, AlertTriangle и сохраняет Copy-лейбл без codeCopyFailed в кнопке', () => {
+      render(<CodeBlockHeader copyable isError />);
+
+      const button = screen.getByTestId('code-copy-button');
+      expect(button).toHaveTextContent('Copy');
+      expect(button).toHaveAttribute('aria-label', 'Copy code');
+      expect(button).not.toHaveTextContent('Failed to copy code');
+      expect(button.className).toMatch(/color-scheme-danger/);
+      expect(button.className).not.toMatch(/color-scheme-brand/);
+      expect(button.className).not.toMatch(/color-scheme-success/);
+      expect(button.querySelector('svg')?.getAttribute('class')).toContain('lucide-triangle-alert');
+    });
+
+    it('copied имеет приоритет над isError (успех не показывает danger)', () => {
+      render(<CodeBlockHeader copyable isCopied isError />);
+
+      const button = screen.getByTestId('code-copy-button');
+      expect(button).toHaveTextContent('Copied!');
+      expect(button).toHaveAttribute('aria-label', 'Copied!');
+      expect(button.className).toMatch(/color-scheme-success/);
+      expect(button.className).not.toMatch(/color-scheme-danger/);
+      expect(button.querySelector('svg')?.getAttribute('class')).not.toContain(
+        'lucide-triangle-alert'
+      );
     });
   });
 
@@ -141,18 +166,21 @@ describe('CodeBlockHeader', () => {
   });
 
   describe('Custom Icons', () => {
+    const createIconFixture = (testId: string): LucideIcon =>
+      forwardRef<SVGSVGElement, Omit<LucideProps, 'ref'>>((_props, ref) => (
+        <svg ref={ref} data-testid={testId} />
+      ));
+
     it('должен использовать кастомную иконку copy', () => {
-      const CustomCopyIcon = () => <span data-testid="custom-copy">Custom Copy</span>;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      render(<CodeBlockHeader copyable icons={{ copy: CustomCopyIcon as any }} />);
+      const CustomCopyIcon = createIconFixture('custom-copy');
+      render(<CodeBlockHeader copyable icons={{ copy: CustomCopyIcon }} />);
 
       expect(screen.getByTestId('custom-copy')).toBeInTheDocument();
     });
 
     it('должен использовать кастомную иконку copied', () => {
-      const CustomCopiedIcon = () => <span data-testid="custom-copied">Custom Copied</span>;
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      render(<CodeBlockHeader copyable isCopied icons={{ copied: CustomCopiedIcon as any }} />);
+      const CustomCopiedIcon = createIconFixture('custom-copied');
+      render(<CodeBlockHeader copyable isCopied icons={{ copied: CustomCopiedIcon }} />);
 
       expect(screen.getByTestId('custom-copied')).toBeInTheDocument();
     });

@@ -33,9 +33,8 @@ const isInteractiveElement = (type: unknown, props?: Record<string, unknown>): b
 
 export interface CodeInlineUiProps extends CodeInlineProps {
   isCopied?: boolean;
+  isError?: boolean;
   onCopy?: () => void;
-  ariaLabel?: string;
-  className?: string;
   /** Показывать скелетон загрузки */
   skeleton?: boolean;
   /** Внутренний ref на корневой элемент для чтения DOM-текста при копировании */
@@ -48,11 +47,14 @@ export interface CodeInlineUiProps extends CodeInlineProps {
  * Поддерживает размеры sm/md/lg, copyable-режим с визуальным индикатором,
  * skeleton-режим для состояния загрузки и доступность:
  * - accessible name = текст кода; `aria-label` применяется только если передан явно;
- * - copyable неинтерактивный элемент получает визуально скрытое описание
- *   `clickToCopy` через `aria-describedby` (существующий `aria-describedby`
- *   дочернего элемента сохраняется и объединяется);
+ * - copyable элемент получает визуально скрытое описание `clickToCopy` через
+ *   `aria-describedby` (существующий `aria-describedby` дочернего элемента
+ *   сохраняется и объединяется); в asChild это распространяется и на интерактивные
+ *   дочерние элементы, которым при этом не навязываются role/tabIndex и
+ *   keyboard-активация копирования; disabled/non-copyable элементы подсказку не получают;
  * - состояние копирования объявляется единственным `role="status"` регионом
- *   вне `contentRef`-элемента, чтобы текст статуса не попадал в копируемый текст.
+ *   вне `contentRef`-элемента, чтобы текст статуса не попадал в копируемый текст;
+ *   при ошибке статус видимый (текст + error-стили), при успехе — sr-only.
  *
  * Контракт `onKeyDown`: внешний обработчик получает каждый keydown на корне
  * (включая не-активационные клавиши и состояния `copyable=false`/`disabled`,
@@ -73,6 +75,7 @@ export const CodeInlineUi = memo(
         size = CODE_DEFAULTS.size,
         copyable = CODE_DEFAULTS.copyable,
         isCopied = false,
+        isError = false,
         onCopy,
         onKeyDown,
         ariaLabel,
@@ -87,6 +90,7 @@ export const CodeInlineUi = memo(
       const { t } = useLanguage();
       const descriptionId = useId();
       const copyEnabled = copyable && !disabled;
+      const copyError = isError && !isCopied;
 
       const handleClick = () => onCopy?.();
 
@@ -141,7 +145,8 @@ export const CodeInlineUi = memo(
         styles.code,
         styles[size],
         copyEnabled && styles.copyable,
-        isCopied && styles.copied
+        isCopied && styles.copied,
+        copyError && styles.error
       );
       const codeClassName = classNames(baseClassName, className);
       const dataProps = {
@@ -150,8 +155,12 @@ export const CodeInlineUi = memo(
         'data-variant': 'inline',
       };
       const statusNode = copyEnabled ? (
-        <span role="status" aria-live="polite" className={styles.srOnly}>
-          {isCopied ? t('codeCopied') : ''}
+        <span
+          role="status"
+          aria-live="polite"
+          className={copyError ? styles.statusError : styles.srOnly}
+        >
+          {isCopied ? t('codeCopied') : copyError ? t('codeCopyFailed') : ''}
         </span>
       ) : null;
 
@@ -197,6 +206,9 @@ export const CodeInlineUi = memo(
           if (childProps.tabIndex === undefined) {
             mergedProps.tabIndex = 0;
           }
+        }
+
+        if (copyEnabled) {
           const childDescribedBy =
             typeof childProps['aria-describedby'] === 'string'
               ? childProps['aria-describedby'].trim()
@@ -215,7 +227,7 @@ export const CodeInlineUi = memo(
         return (
           <>
             {cloneElement(child, mergedProps) as React.ReactElement}
-            {copyableChild && (
+            {copyEnabled && (
               <span id={descriptionId} className={styles.srOnly}>
                 {t('clickToCopy')}
               </span>

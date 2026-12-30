@@ -50,10 +50,21 @@
     border-color: var(--color-success);
     box-shadow: 0 0 0 var(--code-focus-ring-width) var(--code-copied-ring-color);
   }
+
+  // Error state
+  &.error {
+    border-color: var(--color-error);
+    box-shadow: 0 0 0 var(--code-focus-ring-width) var(--color-error-muted);
+  }
 }
 
 .srOnly {
   @include visually-hidden;
+}
+
+.statusError {
+  font-size: var(--text-xs);
+  color: var(--color-error);
 }
 
 @media (prefers-reduced-motion: reduce) {

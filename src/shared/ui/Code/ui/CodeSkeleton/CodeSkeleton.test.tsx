@@ -1,8 +1,14 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
 import { CodeSkeleton } from './CodeSkeleton';
 import styles from './CodeSkeleton.module.scss';
+
+vi.mock('@/shared/lib/i18n/hooks', () => ({
+  useLanguage: () => ({
+    t: (key: string) => ({ loading: 'Loading' })[key] ?? key,
+  }),
+}));
 
 describe('CodeSkeleton', () => {
   describe('inline', () => {
@@ -50,16 +56,18 @@ describe('CodeSkeleton', () => {
       expect(container.querySelector(`.${styles.contentSkeleton}`)).toBeInTheDocument();
     });
 
-    it('несёт data-skeleton и aria-busy на корне', () => {
+    it('несёт data-skeleton, aria-busy и accessible name из loading на корне', () => {
       const { container } = render(<CodeSkeleton variant="block" />);
       const root = container.querySelector(`.${styles.blockSkeleton}`);
 
       expect(root).toHaveAttribute('data-skeleton', 'true');
       expect(root).toHaveAttribute('aria-busy', 'true');
       expect(root).toHaveAttribute('role', 'status');
+      expect(root).toHaveAttribute('aria-label', 'Loading');
+      expect(screen.getByRole('status')).toHaveAccessibleName('Loading');
     });
 
-    it('имеет единственный live region, а вложенные плейсхолдеры скрыты от AT', () => {
+    it('имеет единственный live region, а вложенные плейсхолдеры скрыты от AT без aria-busy/data-skeleton', () => {
       const { container } = render(
         <CodeSkeleton variant="block" language="TypeScript" title="developer.ts" copyable />
       );
@@ -77,7 +85,10 @@ describe('CodeSkeleton', () => {
       for (const placeholder of nestedPlaceholders) {
         expect(placeholder).toBeInTheDocument();
         expect(placeholder).toHaveAttribute('aria-hidden', 'true');
+        expect(placeholder).toHaveAttribute('role', 'presentation');
         expect(placeholder).not.toHaveAttribute('role', 'status');
+        expect(placeholder).not.toHaveAttribute('aria-busy');
+        expect(placeholder).not.toHaveAttribute('data-skeleton');
       }
       expect(container.querySelector(`.${styles.terminalDots}`)).toHaveAttribute(
         'aria-hidden',

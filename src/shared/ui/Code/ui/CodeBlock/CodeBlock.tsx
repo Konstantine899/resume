@@ -42,9 +42,8 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
 
 export interface CodeBlockUiProps extends CodeBlockProps {
   isCopied?: boolean;
+  isError?: boolean;
   onCopy?: () => void;
-  ariaLabel?: string;
-  className?: string;
   /** Показывать скелетон загрузки */
   skeleton?: boolean;
   /** Внутренний ref на `<code>` для чтения DOM-текста при копировании */
@@ -66,6 +65,7 @@ export const CodeBlockUi = memo(
         maxHeight,
         title,
         isCopied = false,
+        isError = false,
         onCopy,
         ariaLabel,
         className,
@@ -87,6 +87,7 @@ export const CodeBlockUi = memo(
         showLineNumbers && !skeleton && !hasComponentChildren ? countLines(children) : 0
       );
       const copyEnabled = copyable && !disabled;
+      const copyError = isError && !isCopied;
 
       // Меряем строки по отрендеренному DOM в isomorphic layout effect:
       // компонентные children не извлекаются вызовом функций, поэтому их текст
@@ -131,6 +132,7 @@ export const CodeBlockUi = memo(
                 title={title}
                 copyable={copyable}
                 isCopied={isCopied}
+                isError={copyError}
                 onCopy={onCopy}
                 disabled={disabled}
                 icons={icons}
@@ -158,7 +160,7 @@ export const CodeBlockUi = memo(
           )}
           {!skeleton && copyEnabled && (
             <span role="status" aria-live="polite" className={styles.srOnly}>
-              {isCopied ? t('codeCopied') : ''}
+              {isCopied ? t('codeCopied') : copyError ? t('codeCopyFailed') : ''}
             </span>
           )}
         </div>
