@@ -47,7 +47,7 @@
   // Обеспечивает скролл для типичного контента резюме
   max-height: var(--code-max-height);
   overflow: auto;
-  scrollbar-color: var(--color-accent-hover) transparent;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   scrollbar-width: thin;
 
   &::-webkit-scrollbar {
@@ -56,22 +56,32 @@
   }
 
   &::-webkit-scrollbar-track {
-    background: transparent;
+    background: var(--scrollbar-track);
   }
 
   &::-webkit-scrollbar-thumb {
-    background: var(--color-accent-hover);
+    background: var(--scrollbar-thumb);
     border-radius: var(--radius-full);
 
     &:hover {
-      background: var(--color-accent-hover);
-      opacity: 0.7;
+      background: var(--scrollbar-thumb-hover);
     }
   }
 
   &.withLineNumbers {
     display: flex;
     width: 100%;
+
+    /*
+     * Gutter занимает свою ширину, а pre получает оставшееся место и не
+     * раздувает scrollWidth: длинные строки переполняют pre и скроллятся
+     * внутри .blockContent, короткие — не создают фантомный скроллбар.
+     */
+    pre {
+      flex: 1 1 0;
+      width: auto;
+      min-width: 0;
+    }
   }
 
   // Pre styles
@@ -102,19 +112,23 @@
 }
 
 .lineNumbers {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
   display: flex;
   flex-shrink: 0;
   flex-direction: column;
   align-self: flex-start;
-  padding: var(--space-6) var(--space-4) var(--space-6) 0;
+  padding-block: var(--space-6);
+  padding-inline: 0 var(--space-4);
   font-family: var(--font-family-code);
   font-size: var(--code-block-font-size);
   line-height: var(--leading-relaxed);
   color: var(--color-text-secondary);
-  text-align: right;
+  text-align: end;
   user-select: none;
   background: var(--color-surface-alt);
-  border-right: var(--divider-line-thickness) solid var(--color-border-subtle);
+  border-inline-end: var(--divider-line-thickness) solid var(--color-border-subtle);
 }
 
 .lineNumber {
@@ -163,6 +177,11 @@
 
 .srOnly {
   @include visually-hidden;
+}
+
+.statusError {
+  font-size: var(--text-xs);
+  color: var(--color-error);
 }
 
 @media (prefers-reduced-motion: reduce) {

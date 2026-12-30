@@ -43,7 +43,7 @@ export interface CodeBlockHeaderProps {
  * @param icons - Кастомные иконки copy/copied
  * @param copyButtonSize - Размер кнопки копирования
  */
-const CodeBlockHeaderInner: React.FC<CodeBlockHeaderProps> = ({
+const CodeBlockHeaderInner = ({
   language,
   title,
   copyable = CODE_DEFAULTS.copyable,
@@ -53,7 +53,7 @@ const CodeBlockHeaderInner: React.FC<CodeBlockHeaderProps> = ({
   disabled = CODE_DEFAULTS.disabled,
   icons,
   copyButtonSize = CODE_DEFAULTS.copyButtonSize,
-}) => {
+}: CodeBlockHeaderProps) => {
   const { t } = useLanguage();
   const copiedLabel = isCopied ? t('copied') : undefined;
   const showError = isError && !isCopied;
@@ -97,7 +97,6 @@ const CodeBlockHeaderInner: React.FC<CodeBlockHeaderProps> = ({
                     ? AlertTriangle
                     : (icons?.copy ?? Copy)
               }
-              size={14}
               color="inherit"
               decorative
             />

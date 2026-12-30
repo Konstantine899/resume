@@ -1,7 +1,8 @@
-import { forwardRef, useCallback, useRef } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import type { CodeProps } from '../model/types';
 import { CODE_DEFAULTS } from '../model/constants';
 import { useCopyCode } from '../lib/hooks/useCopyCode';
+import { omitProps } from '../lib/utils/omitProps';
 import { CodeInlineUi } from './CodeInlineUi';
 import { CodeBlockUi } from './CodeBlock/CodeBlock';
 
@@ -10,44 +11,37 @@ import { CodeBlockUi } from './CodeBlock/CodeBlock';
  * Универсальный компонент для отображения кода (inline и block)
  *
  * Поддерживает skeleton-режим для состояния загрузки.
+ * Нативные props (`<code>` для inline, `<div>` для block) пробрасываются на
+ * корневой элемент; ref — обычный React 19 prop (inline — `Ref<HTMLElement>`,
+ * block — `Ref<HTMLDivElement>`).
  */
-export const Code = forwardRef<HTMLElement, CodeProps>(
-  (
-    {
-      children,
-      variant = CODE_DEFAULTS.variant,
-      size,
-      language,
-      showLineNumbers,
-      copyable,
-      maxHeight,
-      className,
-      title,
-      onCopy,
-      onCopyResult,
-      disabled,
-      ariaLabel,
-      icons,
-      copyButtonSize,
-      skeleton = CODE_DEFAULTS.skeleton,
-      asChild,
-      copyTimeout,
-      onKeyDown,
-    },
-    ref
-  ) => {
-    const contentRef = useRef<HTMLElement | null>(null);
-    const getText = useCallback(() => contentRef.current?.textContent ?? '', []);
-    const copyEnabled = Boolean(copyable) && !disabled;
-    const { isCopied, isError, handleCopy } = useCopyCode(children, {
-      onCopyResult,
-      onCopy,
-      copyTimeout,
-      enabled: !skeleton && copyEnabled,
-      getText,
-    });
+export const Code = (props: CodeProps) => {
+  const {
+    children,
+    size,
+    copyable,
+    className,
+    onCopy,
+    onCopyResult,
+    disabled,
+    ariaLabel,
+    skeleton = CODE_DEFAULTS.skeleton,
+    copyTimeout,
+    onKeyDown,
+  } = props;
+  const contentRef = useRef<HTMLElement | null>(null);
+  const getText = useCallback(() => contentRef.current?.textContent ?? '', []);
+  const copyEnabled = Boolean(copyable) && !disabled;
+  const { isCopied, isError, handleCopy } = useCopyCode(children, {
+    onCopyResult,
+    onCopy,
+    copyTimeout,
+    enabled: !skeleton && copyEnabled,
+    getText,
+  });
 
-    const commonProps = {
+  const commonProps = useMemo(
+    () => ({
       size,
       copyable,
       disabled,
@@ -59,18 +53,49 @@ export const Code = forwardRef<HTMLElement, CodeProps>(
       onCopy: handleCopy,
       onKeyDown,
       contentRef,
-    };
+    }),
+    [
+      size,
+      copyable,
+      disabled,
+      className,
+      ariaLabel,
+      skeleton,
+      isCopied,
+      isError,
+      handleCopy,
+      onKeyDown,
+      contentRef,
+    ]
+  );
 
-    if (variant === 'inline') {
-      return (
-        <CodeInlineUi {...commonProps} ref={ref} asChild={asChild}>
-          {children}
-        </CodeInlineUi>
-      );
-    }
+  if (props.variant === 'block') {
+    const { ref, language, showLineNumbers, maxHeight, title, icons, copyButtonSize } = props;
+    const nativeProps = omitProps(props, [
+      'variant',
+      'children',
+      'size',
+      'copyable',
+      'className',
+      'onCopy',
+      'onCopyResult',
+      'disabled',
+      'ariaLabel',
+      'skeleton',
+      'copyTimeout',
+      'onKeyDown',
+      'ref',
+      'language',
+      'showLineNumbers',
+      'maxHeight',
+      'title',
+      'icons',
+      'copyButtonSize',
+    ]);
 
     return (
       <CodeBlockUi
+        {...nativeProps}
         {...commonProps}
         language={language}
         showLineNumbers={showLineNumbers}
@@ -78,12 +103,36 @@ export const Code = forwardRef<HTMLElement, CodeProps>(
         title={title}
         icons={icons}
         copyButtonSize={copyButtonSize}
-        ref={ref as React.Ref<HTMLDivElement>}
+        ref={ref}
       >
         {children}
       </CodeBlockUi>
     );
   }
-);
+
+  const { ref, asChild } = props;
+  const nativeProps = omitProps(props, [
+    'variant',
+    'children',
+    'size',
+    'copyable',
+    'className',
+    'onCopy',
+    'onCopyResult',
+    'disabled',
+    'ariaLabel',
+    'skeleton',
+    'copyTimeout',
+    'onKeyDown',
+    'ref',
+    'asChild',
+  ]);
+
+  return (
+    <CodeInlineUi {...nativeProps} {...commonProps} ref={ref} asChild={asChild}>
+      {children}
+    </CodeInlineUi>
+  );
+};
 
 Code.displayName = 'Code';

@@ -5,23 +5,32 @@
 // CSF3 (Component Story Format 3) с interaction tests.
 //
 // Группы:
-//   Inline  (3): Default, Sizes, Copyable
-//   Block   (6): Default, With Line Numbers, Overflowing, Copy, Copy Error, SkillsCode
-//   Skeleton (2): Inline, Block
+//   Inline   (7): Default, Sizes, Copyable, AsChild, Disabled, Copy Error, Skeleton
+//   Block   (12): Default, With Line Numbers, With Line Numbers Short,
+//                 With Line Numbers Overflowing, Copy, Copy Error, SkillsCode,
+//                 Custom Icons, Copy Button Size, Custom Max Height, Disabled, Skeleton
 // ============================================
 
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
-import { Code } from './Code';
-import { CODE_LANGUAGES, CODE_SIZES, CODE_VARIANTS } from '../model/constants';
+import { Code, CODE_LANGUAGES, CODE_SIZES, CODE_VARIANTS } from '@/shared/ui/Code';
+import { Download, Sparkles } from 'lucide-react';
 import i18n from '@/shared/lib/i18n/config/i18n';
 import codeBlockStyles from './CodeBlock/CodeBlock.module.scss';
+import codeInlineStyles from './CodeInlineUi.module.scss';
 
 const STORY_LANGUAGE = CODE_LANGUAGES[0] ?? 'typescript';
 
 // ============================================
 // Sample data
 // ============================================
+
+/**
+ * Storybook-декоратор центрирует story во flex-элементе без заданной ширины;
+ * `container-type: inline-size` у `.blockContainer` даёт нулевой intrinsic
+ * размер, поэтому layout-проверки требуют явной ширины контейнера.
+ */
+const STORY_CONTAINER_WIDTH = '560px';
 
 /** Многострочный код с подсветкой синтаксиса */
 const sampleCode = (
@@ -212,7 +221,7 @@ export const InlineSizes: Story = {
     children: 'npm install @storybook/react',
   },
   render: (args) => (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
       <Code {...args} size="sm">
         npm install @storybook/react
       </Code>
@@ -266,6 +275,107 @@ export const InlineCopyable: Story = {
 };
 
 // ============================================
+// 3b. Inline / AsChild
+// ============================================
+
+export const InlineAsChild: Story = {
+  name: 'Inline / AsChild',
+  args: {
+    children: <span>npm install @storybook/react</span>,
+    variant: 'inline',
+    copyable: true,
+    asChild: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const { restore: restoreClipboard, writeText } = mockClipboardSuccess();
+    try {
+      const codeEl = canvas.getByTestId('code-inline');
+      expect(codeEl.tagName).toBe('SPAN');
+      expect(codeEl).toHaveAttribute('role', 'button');
+      expect(codeEl).toHaveAttribute('tabindex', '0');
+      expect(codeEl).toHaveAttribute('aria-describedby');
+
+      await userEvent.click(codeEl);
+      await waitFor(() => {
+        expect(writeText).toHaveBeenCalledWith('npm install @storybook/react');
+      });
+    } finally {
+      restoreClipboard();
+    }
+  },
+};
+
+// ============================================
+// 3c. Inline / Disabled
+// ============================================
+
+export const InlineDisabled: Story = {
+  name: 'Inline / Disabled',
+  args: {
+    children: 'npm install @storybook/react',
+    variant: 'inline',
+    copyable: true,
+    disabled: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const { restore: restoreClipboard, writeText } = mockClipboardSuccess();
+    try {
+      const codeEl = canvas.getByTestId('code-inline');
+      expect(codeEl).not.toHaveAttribute('role');
+      expect(codeEl).not.toHaveAttribute('tabindex');
+      expect(codeEl).not.toHaveAttribute('aria-describedby');
+
+      await userEvent.click(codeEl);
+      expect(writeText).not.toHaveBeenCalled();
+    } finally {
+      restoreClipboard();
+    }
+  },
+};
+
+// ============================================
+// 3d. Inline / Copy Error
+// ============================================
+
+export const InlineCopyError: Story = {
+  name: 'Inline / Copy Error',
+  args: {
+    children: 'npm install @storybook/react',
+    variant: 'inline',
+    copyable: true,
+  },
+  play: async ({ canvasElement }) => {
+    const previousLanguage = i18n.language;
+    const canvas = within(canvasElement);
+    const { restore: restoreClipboard, writeText, getLastRejection } = mockClipboardError();
+    try {
+      await i18n.changeLanguage('en');
+      const codeEl = canvas.getByTestId('code-inline');
+      await userEvent.click(codeEl);
+      await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+      await expect(getLastRejection()).rejects.toThrow('Clipboard permission denied');
+
+      await waitFor(() => {
+        const statuses = canvas.getAllByRole('status');
+        expect(statuses).toHaveLength(1);
+        const status = statuses[0];
+        expect(status).toHaveTextContent('Failed to copy code');
+        expect(status?.className ?? '').toContain(codeInlineStyles.statusError ?? '__missing__');
+        expect(status?.className ?? '').not.toContain(codeInlineStyles.srOnly ?? '__missing__');
+        expect(codeEl.className).toContain(codeInlineStyles.error ?? '__missing__');
+        expect(codeEl).not.toHaveTextContent('Failed to copy code');
+        expect(canvas.queryByText('Copied!')).not.toBeInTheDocument();
+      });
+    } finally {
+      restoreClipboard();
+      await i18n.changeLanguage(previousLanguage);
+    }
+  },
+};
+
+// ============================================
 // 4. Block / Default
 // ============================================
 
@@ -313,12 +423,49 @@ export const BlockWithLineNumbers: Story = {
 };
 
 // ============================================
+// 5a. Block / With Line Numbers / Short (no phantom horizontal scroll)
+// ============================================
+
+const shortCode = ['const a = 1;', 'const b = 2;', 'console.log(a + b);'].join('\n');
+
+export const BlockWithLineNumbersShort: Story = {
+  name: 'Block / With Line Numbers / Short',
+  args: {
+    children: shortCode,
+    variant: 'block',
+    title: 'short.ts',
+    language: STORY_LANGUAGE,
+    showLineNumbers: true,
+  },
+  render: (args) => (
+    <div style={{ width: STORY_CONTAINER_WIDTH }}>
+      <Code {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const block = canvas.getByTestId('code-block');
+    const content = canvasElement.querySelector(`.${codeBlockStyles.blockContent}`);
+    expect(content).toBeInstanceOf(HTMLElement);
+    if (!(content instanceof HTMLElement)) {
+      return;
+    }
+    expect(block.querySelector(`.${codeBlockStyles.lineNumbers}`)).toBeInstanceOf(HTMLElement);
+    expect(content.clientWidth).toBeGreaterThan(0);
+    // Короткий код с gutter не должен создавать горизонтальный overflow
+    expect(content.scrollWidth).toBeLessThanOrEqual(content.clientWidth);
+    expect(content).not.toHaveAttribute('tabindex');
+  },
+};
+
+// ============================================
 // 5b. Block / With Line Numbers / Overflowing
 // ============================================
 
-const overflowingCode = Array.from({ length: 32 }, (_, i) => `const line${i + 1} = ${i + 1};`).join(
-  '\n'
-);
+const overflowingCode = [
+  `const veryLongLine = "${'segment-'.repeat(40)}";`,
+  ...Array.from({ length: 32 }, (_, i) => `const line${i + 1} = ${i + 1};`),
+].join('\n');
 
 export const BlockWithLineNumbersOverflow: Story = {
   name: 'Block / With Line Numbers / Overflowing',
@@ -330,6 +477,11 @@ export const BlockWithLineNumbersOverflow: Story = {
     showLineNumbers: true,
     maxHeight: '160px',
   },
+  render: (args) => (
+    <div style={{ width: STORY_CONTAINER_WIDTH }}>
+      <Code {...args} />
+    </div>
+  ),
   play: async ({ canvasElement }) => {
     const content = canvasElement.querySelector(`.${codeBlockStyles.blockContent}`);
     expect(content).toBeInstanceOf(HTMLElement);
@@ -344,8 +496,13 @@ export const BlockWithLineNumbersOverflow: Story = {
       return;
     }
 
-    // 1. Overflow sanity: content actually scrolls vertically
+    // 1. Overflow sanity: content actually scrolls vertically and horizontally
+    expect(content.clientWidth).toBeGreaterThan(0);
+    expect(content.clientHeight).toBeGreaterThan(0);
     expect(content.scrollHeight).toBeGreaterThan(content.clientHeight);
+    expect(content.scrollWidth).toBeGreaterThan(content.clientWidth);
+    // Focusable target is the actual scroller
+    expect(content).toHaveAttribute('tabindex', '0');
 
     // 2. Gutter spans the full content height (not clamped to scrollport height)
     expect(lineNumbers.getBoundingClientRect().height).toBeGreaterThanOrEqual(
@@ -358,8 +515,20 @@ export const BlockWithLineNumbersOverflow: Story = {
       content.getBoundingClientRect().bottom - 1
     );
 
-    // 4. Gutter background uses the dark theme surface-alt token
-    expect(getComputedStyle(lineNumbers).backgroundColor).toBe('rgb(30, 28, 27)');
+    // 4. Horizontal scroll works and the sticky gutter stays at the scrollport start
+    content.scrollLeft = 80;
+    expect(content.scrollLeft).toBeGreaterThan(0);
+    expect(
+      Math.abs(lineNumbers.getBoundingClientRect().left - content.getBoundingClientRect().left)
+    ).toBeLessThanOrEqual(1);
+
+    // 5. Gutter background matches the surface-alt design token
+    const probe = document.createElement('div');
+    probe.style.backgroundColor = 'var(--color-surface-alt)';
+    content.appendChild(probe);
+    const expectedBackground = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    expect(getComputedStyle(lineNumbers).backgroundColor).toBe(expectedBackground);
   },
 };
 
@@ -459,6 +628,8 @@ export const BlockCopyError: Story = {
       const statuses = canvas.getAllByRole('status');
       expect(statuses).toHaveLength(1);
       expect(statuses[0]).toHaveTextContent('Failed to copy code');
+      expect(statuses[0]?.className ?? '').toContain(codeBlockStyles.statusError ?? '__missing__');
+      expect(statuses[0]?.className ?? '').not.toContain(codeBlockStyles.srOnly ?? '__missing__');
       expect(canvas.queryByText('Copied!')).not.toBeInTheDocument();
     } finally {
       restoreClipboard();
@@ -518,6 +689,115 @@ export const BlockSkillsCode: Story = {
 };
 
 // ============================================
+// 8b. Block / Custom Icons
+// ============================================
+
+export const BlockCustomIcons: Story = {
+  name: 'Block / Custom Icons',
+  args: {
+    children: sampleCode,
+    variant: 'block',
+    title: 'icons.ts',
+    language: STORY_LANGUAGE,
+    copyable: true,
+    icons: { copy: Download, copied: Sparkles },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const { restore: restoreClipboard } = mockClipboardSuccess();
+    try {
+      const copyButton = canvas.getByTestId('code-copy-button');
+      expect(copyButton.querySelector('svg')?.getAttribute('class')).toContain('lucide-download');
+
+      await userEvent.click(copyButton);
+      await waitFor(() => {
+        expect(copyButton.querySelector('svg')?.getAttribute('class')).toContain('lucide-sparkles');
+      });
+    } finally {
+      restoreClipboard();
+    }
+  },
+};
+
+// ============================================
+// 8c. Block / Copy Button Size
+// ============================================
+
+export const BlockCopyButtonSize: Story = {
+  name: 'Block / Copy Button Size',
+  args: {
+    children: sampleCode,
+    variant: 'block',
+    title: 'button-size.ts',
+    language: STORY_LANGUAGE,
+    copyable: true,
+    copyButtonSize: 'lg',
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const copyButton = canvas.getByTestId('code-copy-button');
+    expect(copyButton.className).toMatch(/lg/);
+  },
+};
+
+// ============================================
+// 8d. Block / Custom Max Height
+// ============================================
+
+export const BlockCustomMaxHeight: Story = {
+  name: 'Block / Custom Max Height',
+  args: {
+    children: overflowingCode,
+    variant: 'block',
+    title: 'max-height.ts',
+    language: STORY_LANGUAGE,
+    showLineNumbers: true,
+    maxHeight: '120px',
+  },
+  render: (args) => (
+    <div style={{ width: STORY_CONTAINER_WIDTH }}>
+      <Code {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const content = canvasElement.querySelector(`.${codeBlockStyles.blockContent}`);
+    expect(content).toBeInstanceOf(HTMLElement);
+    if (!(content instanceof HTMLElement)) {
+      return;
+    }
+    expect(content.style.maxHeight).toBe('120px');
+    expect(content.clientWidth).toBeGreaterThan(0);
+    expect(content.scrollHeight).toBeGreaterThan(content.clientHeight);
+    expect(content).toHaveAttribute('tabindex', '0');
+    expect(canvasElement.querySelector(`[data-testid="code-block"]`)).not.toHaveAttribute(
+      'tabindex'
+    );
+  },
+};
+
+// ============================================
+// 8e. Block / Disabled
+// ============================================
+
+export const BlockDisabled: Story = {
+  name: 'Block / Disabled',
+  args: {
+    children: sampleCode,
+    variant: 'block',
+    title: 'disabled.ts',
+    language: STORY_LANGUAGE,
+    copyable: true,
+    disabled: true,
+    showLineNumbers: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    expect(canvas.getByTestId('code-block')).toBeInTheDocument();
+    expect(canvas.queryByTestId('code-copy-button')).not.toBeInTheDocument();
+  },
+};
+
+// ============================================
 // 9. Inline / Skeleton
 // ============================================
 
@@ -552,6 +832,7 @@ export const BlockSkeleton: Story = {
     copyable: true,
     showLineNumbers: true,
     skeleton: true,
+    maxHeight: '180px',
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -559,6 +840,7 @@ export const BlockSkeleton: Story = {
     expect(block).toBeInTheDocument();
     expect(block).toHaveAttribute('data-skeleton', 'true');
     expect(block).toHaveAttribute('aria-busy', 'true');
+    expect(block).not.toHaveAttribute('tabindex');
     // Header skeleton placeholders instead of real text
     expect(canvas.queryByText('developer.ts')).not.toBeInTheDocument();
     expect(canvas.queryByText(STORY_LANGUAGE)).not.toBeInTheDocument();
@@ -569,5 +851,8 @@ export const BlockSkeleton: Story = {
     innerSkeletons.forEach((s) => {
       expect(s).toHaveAttribute('data-skeleton', 'true');
     });
+    // maxHeight передаётся в block-скелетон через CSS-переменную
+    const skeletonRoot = canvas.getByRole('status');
+    expect(skeletonRoot.style.getPropertyValue('--code-skeleton-max-height')).toBe('180px');
   },
 };

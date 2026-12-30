@@ -266,6 +266,114 @@ describe('useCopyCode', () => {
     });
   });
 
+  describe('стабильность handleCopy и latest refs', () => {
+    it('сохраняет идентичность handleCopy и читает актуальные options в момент клика', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.assign(navigator, { clipboard: { writeText } });
+      const firstResult = vi.fn();
+      const secondResult = vi.fn();
+      const firstCopy = vi.fn();
+      const secondCopy = vi.fn();
+      const firstGetText = vi.fn(() => 'first text');
+      const secondGetText = vi.fn(() => 'second text');
+
+      const { result, rerender } = renderHook(
+        ({
+          code,
+          onCopyResult,
+          onCopy,
+          copyTimeout,
+          getText,
+        }: {
+          code: string;
+          onCopyResult: (success: boolean) => void;
+          onCopy: () => void;
+          copyTimeout: number;
+          getText: () => string;
+        }) => useCopyCode(code, { onCopyResult, onCopy, copyTimeout, getText }),
+        {
+          initialProps: {
+            code: 'first',
+            onCopyResult: firstResult,
+            onCopy: firstCopy,
+            copyTimeout: 1000,
+            getText: firstGetText,
+          },
+        }
+      );
+      const firstHandleCopy = result.current.handleCopy;
+
+      rerender({
+        code: 'second',
+        onCopyResult: secondResult,
+        onCopy: secondCopy,
+        copyTimeout: 200,
+        getText: secondGetText,
+      });
+
+      expect(result.current.handleCopy).toBe(firstHandleCopy);
+
+      await act(async () => {
+        result.current.handleCopy();
+        await flushMicrotasks();
+      });
+
+      expect(secondGetText).toHaveBeenCalledTimes(1);
+      expect(writeText).toHaveBeenCalledWith('second text');
+      expect(firstResult).not.toHaveBeenCalled();
+      expect(secondResult).toHaveBeenCalledWith(true);
+      expect(firstCopy).not.toHaveBeenCalled();
+      expect(secondCopy).toHaveBeenCalledTimes(1);
+      expect(result.current.isCopied).toBe(true);
+
+      act(() => {
+        vi.advanceTimersByTime(199);
+      });
+      expect(result.current.isCopied).toBe(true);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(result.current.isCopied).toBe(false);
+    });
+
+    it('читает актуальный code без getText при стабильном handleCopy', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.assign(navigator, { clipboard: { writeText } });
+
+      const { result, rerender } = renderHook(({ code }: { code: string }) => useCopyCode(code), {
+        initialProps: { code: 'first' },
+      });
+      const stableHandleCopy = result.current.handleCopy;
+
+      rerender({ code: 'second' });
+      expect(result.current.handleCopy).toBe(stableHandleCopy);
+
+      await act(async () => {
+        result.current.handleCopy();
+        await flushMicrotasks();
+      });
+
+      expect(writeText).toHaveBeenCalledWith('second');
+    });
+
+    it('очищает таймер сброса isCopied при unmount после успешного копирования', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.assign(navigator, { clipboard: { writeText } });
+
+      const { result, unmount } = renderHook(() => useCopyCode('test'));
+      await act(async () => {
+        result.current.handleCopy();
+        await flushMicrotasks();
+      });
+      expect(result.current.isCopied).toBe(true);
+      expect(vi.getTimerCount()).toBe(1);
+
+      unmount();
+
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
   describe('reset / resetError', () => {
     it('reset сбрасывает isCopied в false после успешного копирования', async () => {
       const writeText = vi.fn().mockResolvedValue(undefined);

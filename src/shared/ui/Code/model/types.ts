@@ -1,5 +1,14 @@
 import type { ButtonSize } from '@/shared/ui/Button';
 import type { LucideIcon } from 'lucide-react';
+import type { ComponentPropsWithoutRef, Ref } from 'react';
+
+/**
+ * Контракт подсветки синтаксиса для `variant="block"`:
+ * consumers помечают потомков атрибутом
+ * `data-code-token="keyword|string|number|punctuation|property"`.
+ * Соответствующие стили scoped под `.blockContainer` в `CodeBlock.module.scss`;
+ * глобальные классы не используются, и потребители не должны на них полагаться.
+ */
 
 export type CodeSize = 'sm' | 'md' | 'lg';
 export type CodeVariant = 'inline' | 'block';
@@ -20,7 +29,11 @@ export interface CodeIcons {
   copied?: LucideIcon;
 }
 
-export interface CodeInlineProps {
+/**
+ * Общие props обоих вариантов `Code`.
+ * Нативные `ComponentPropsWithoutRef` дополняют их в `CodeInlineProps`/`CodeBlockProps`.
+ */
+interface CodeCommonProps {
   /** Код для отображения */
   children: React.ReactNode;
   /** Размер */
@@ -31,80 +44,84 @@ export interface CodeInlineProps {
   className?: string;
   /** Отключить копирование */
   disabled?: boolean;
-  /** Рендерить как дочерний элемент (Radix Slot pattern) */
-  asChild?: boolean;
-  /** Accessibility label */
-  ariaLabel?: string;
-  /** Внешний keydown на корневом элементе (до активации копирования; preventDefault отменяет активацию) */
-  onKeyDown?: (e: React.KeyboardEvent<HTMLElement>) => void;
-}
-
-export interface CodeBlockProps {
-  /** Код для отображения */
-  children: React.ReactNode;
-  /** Размер */
-  size?: CodeSize;
-  /** Язык программирования */
-  language?: CodeLanguage;
-  /** Показать нумерацию строк */
-  showLineNumbers?: boolean;
-  /** Копировать по клику */
-  copyable?: boolean;
-  /** Максимальная высота */
-  maxHeight?: string;
-  /** Дополнительный класс */
-  className?: string;
-  /** Заголовок */
-  title?: string;
-  /** Отключить копирование */
-  disabled?: boolean;
-  /** Accessibility label */
-  ariaLabel?: string;
-  /** Кастомные иконки */
-  icons?: CodeIcons;
-  /** Размер кнопки копирования */
-  copyButtonSize?: ButtonSize;
-  /** Внешний keydown на корневом контейнере (region); кнопка копирования сохраняет нативные Enter/Space */
-  onKeyDown?: (e: React.KeyboardEvent<HTMLElement>) => void;
-}
-
-export interface CodeProps {
-  /** Код для отображения */
-  children: React.ReactNode;
-  /** Вариант отображения */
-  variant?: CodeVariant;
-  /** Размер */
-  size?: CodeSize;
-  /** Язык программирования */
-  language?: CodeLanguage;
-  /** Показать нумерацию строк (для block) */
-  showLineNumbers?: boolean;
-  /** Копировать по клику */
-  copyable?: boolean;
-  /** Максимальная высота (для block) */
-  maxHeight?: string;
-  /** Дополнительный класс */
-  className?: string;
-  /** Заголовок для block variant */
-  title?: string;
-  /** Callback при копировании */
+  /**
+   * Legacy-callback при копировании: вызывается ТОЛЬКО при успешном копировании
+   * (без аргумента). Для обработки ошибок и toast-уведомлений используйте
+   * `onCopyResult(success)`; оба callback могут быть переданы одновременно.
+   */
   onCopy?: () => void;
   /** Результат копирования: true — успех, false — ошибка. Тост/уведомление решает consumer (Inversion of Control) */
   onCopyResult?: (success: boolean) => void;
-  /** Отключить копирование */
-  disabled?: boolean;
-  /** Accessibility label */
-  ariaLabel?: string;
-  /** Кастомные иконки */
-  icons?: CodeIcons;
-  /** Размер кнопки копирования */
-  copyButtonSize?: ButtonSize;
   /** Показывать скелетон загрузки */
   skeleton?: boolean;
-  /** Рендерить как дочерний элемент (Radix Slot pattern, только inline variant) */
-  asChild?: boolean;
   /** Таймаут сброса состояния isCopied, мс (по умолчанию 2000) */
   copyTimeout?: number;
   /** Внешний keydown на корневом элементе (inline: перед активацией копирования; block: на region-контейнере) */
   onKeyDown?: (e: React.KeyboardEvent<HTMLElement>) => void;
+  /** Accessibility label (имеет приоритет над нативным/дочерним aria-label) */
+  ariaLabel?: string;
 }
+
+type InlineNativeProps = Omit<
+  ComponentPropsWithoutRef<'code'>,
+  'children' | 'className' | 'onCopy' | 'title' | 'role' | 'tabIndex' | 'aria-label' | 'onKeyDown'
+>;
+
+/**
+ * Props inline-варианта `Code` (и `CodeInlineUi`).
+ * Расширяет нативные props `<code>`; конфликтующие/управляемые атрибуты
+ * (`children`, `className`, `onCopy`, `title`, `role`, `tabIndex`,
+ * `aria-label`, `onKeyDown`) исключены: `ariaLabel` имеет приоритет,
+ * а `role`/`tabIndex`/`aria-describedby` управляются компонентом.
+ */
+export interface CodeInlineProps extends CodeCommonProps, InlineNativeProps {
+  /** Рендерить как дочерний элемент (Radix Slot pattern) */
+  asChild?: boolean;
+  /** Ref на корневой `<code>` (или на дочерний элемент в asChild) */
+  ref?: Ref<HTMLElement>;
+}
+
+type BlockNativeProps = Omit<
+  ComponentPropsWithoutRef<'div'>,
+  | 'children'
+  | 'className'
+  | 'onCopy'
+  | 'title'
+  | 'role'
+  | 'tabIndex'
+  | 'aria-label'
+  | 'aria-busy'
+  | 'onKeyDown'
+>;
+
+/**
+ * Props block-варианта `Code` (и `CodeBlockUi`).
+ * Расширяет нативные props `<div>`; `title` зарезервирован под заголовок
+ * header-панели, `role`/`tabIndex`/`aria-label`/`aria-busy` управляются
+ * компонентом (`ariaLabel` имеет приоритет).
+ */
+export interface CodeBlockProps extends CodeCommonProps, BlockNativeProps {
+  /** Язык программирования */
+  language?: CodeLanguage;
+  /** Показать нумерацию строк */
+  showLineNumbers?: boolean;
+  /** Максимальная высота */
+  maxHeight?: string;
+  /** Заголовок */
+  title?: string;
+  /** Кастомные иконки */
+  icons?: CodeIcons;
+  /** Размер кнопки копирования */
+  copyButtonSize?: ButtonSize;
+  /** Ref на корневой `<div>` блока */
+  ref?: Ref<HTMLDivElement>;
+}
+
+/**
+ * Discriminated union по `variant`:
+ * - inline (по умолчанию) принимает только inline-props (без `language`,
+ *   `showLineNumbers`, `maxHeight`, `title`, `icons`, `copyButtonSize`);
+ * - block требует `variant: 'block'` и не принимает `asChild`.
+ */
+export type CodeProps =
+  (CodeInlineProps & { variant?: 'inline' }) | (CodeBlockProps & { variant: 'block' });

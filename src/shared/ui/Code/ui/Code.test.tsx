@@ -1,9 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef, useState } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Code, CODE_LANGUAGES } from '@/shared/ui/Code';
+import { resolveCssModuleKey } from '@/shared/lib/utils';
+import { Code, CODE_LANGUAGES, CODE_SIZES, CODE_VARIANTS } from '@/shared/ui/Code';
+import { Download, Mail } from 'lucide-react';
+import codeBlockStyles from './CodeBlock/CodeBlock.module.scss';
 
 vi.mock('@/shared/lib/i18n/hooks', () => ({
   useLanguage: () => ({
@@ -62,6 +65,11 @@ describe('Code (Integration)', () => {
       ]);
     });
 
+    it('экспортирует runtime-списки размеров и вариантов', () => {
+      expect(CODE_SIZES).toEqual(['sm', 'md', 'lg']);
+      expect(CODE_VARIANTS).toEqual(['inline', 'block']);
+    });
+
     it('поддерживает публичный <Code asChild> с ref и описанием копирования', () => {
       const ref = createRef<HTMLElement>();
       render(
@@ -75,6 +83,79 @@ describe('Code (Integration)', () => {
       expect(el).toHaveAttribute('role', 'button');
       expect(el).toHaveAttribute('aria-describedby');
       expect(ref.current).toBe(el);
+    });
+
+    it('поддерживает ref на корневой <div> блока', () => {
+      const ref = createRef<HTMLDivElement>();
+      render(
+        <Code variant="block" ref={ref}>
+          const x = 10;
+        </Code>
+      );
+
+      expect(ref.current).toBe(screen.getByTestId('code-block'));
+    });
+
+    it('type-контракт: block-only props недоступны inline, asChild недоступен block', () => {
+      const validInline = <Code id="inline-id">code</Code>;
+      const validBlock = (
+        <Code variant="block" language="ts" title="t" showLineNumbers maxHeight="120px">
+          code
+        </Code>
+      );
+      const invalidLanguage = (
+        <Code
+          variant="inline"
+          // @ts-expect-error block-only prop on inline
+          language="ts"
+        >
+          code
+        </Code>
+      );
+      const invalidTitle = (
+        <Code
+          variant="inline"
+          // @ts-expect-error block-only prop on inline
+          title="t"
+        >
+          code
+        </Code>
+      );
+      const invalidShowLineNumbers = (
+        <Code
+          variant="inline"
+          // @ts-expect-error block-only prop on inline
+          showLineNumbers
+        >
+          code
+        </Code>
+      );
+      const invalidMaxHeight = (
+        <Code
+          variant="inline"
+          // @ts-expect-error block-only prop on inline
+          maxHeight="120px"
+        >
+          code
+        </Code>
+      );
+      const invalidAsChild = (
+        <Code
+          variant="block"
+          // @ts-expect-error asChild is inline-only
+          asChild
+        >
+          code
+        </Code>
+      );
+
+      expect(validInline).toBeTruthy();
+      expect(validBlock).toBeTruthy();
+      expect(invalidLanguage).toBeTruthy();
+      expect(invalidTitle).toBeTruthy();
+      expect(invalidShowLineNumbers).toBeTruthy();
+      expect(invalidMaxHeight).toBeTruthy();
+      expect(invalidAsChild).toBeTruthy();
     });
   });
 
@@ -100,6 +181,19 @@ describe('Code (Integration)', () => {
       expect(codeEl).toHaveAttribute('role', 'button');
       expect(codeEl).not.toHaveAttribute('aria-label');
       expect(codeEl).toHaveAttribute('aria-describedby');
+    });
+
+    it('пробрасывает нативные props <code> в inline', () => {
+      render(
+        <Code variant="inline" id="inline-native" lang="ts" data-custom="yes">
+          const x = 10;
+        </Code>
+      );
+
+      const codeEl = screen.getByTestId('code-inline');
+      expect(codeEl).toHaveAttribute('id', 'inline-native');
+      expect(codeEl).toHaveAttribute('lang', 'ts');
+      expect(codeEl).toHaveAttribute('data-custom', 'yes');
     });
   });
 
@@ -127,12 +221,77 @@ describe('Code (Integration)', () => {
       expect(screen.getByTestId('code-copy-button')).toBeInTheDocument();
     });
 
-    it('должен иметь tabIndex=0 и role="region" на блоке', () => {
+    it('не выставляет tabIndex=0 на нескроллируемом блоке/скроллере и имеет role="region"', () => {
       render(<Code variant="block">const x = 10;</Code>);
 
       const block = screen.getByTestId('code-block');
-      expect(block).toHaveAttribute('tabIndex', '0');
+      expect(block).not.toHaveAttribute('tabIndex');
       expect(block).toHaveAttribute('role', 'region');
+      const content = block.querySelector(`.${codeBlockStyles.blockContent}`);
+      expect(content).toBeInTheDocument();
+      expect(content).not.toHaveAttribute('tabIndex');
+    });
+
+    it('пробрасывает нативные props <div> в block', () => {
+      render(
+        <Code variant="block" id="block-native" data-custom="yes">
+          const x = 10;
+        </Code>
+      );
+
+      const block = screen.getByTestId('code-block');
+      expect(block).toHaveAttribute('id', 'block-native');
+      expect(block).toHaveAttribute('data-custom', 'yes');
+    });
+
+    it('пробрасывает maxHeight в block-контент и skeleton', () => {
+      const { container, rerender } = render(
+        <Code variant="block" maxHeight="200px">
+          const x = 10;
+        </Code>
+      );
+
+      const content = container.querySelector(`.${codeBlockStyles.blockContent}`);
+      expect(content).toBeInTheDocument();
+      expect((content as HTMLElement).style.maxHeight).toBe('200px');
+
+      rerender(
+        <Code variant="block" skeleton maxHeight="180px">
+          const x = 10;
+        </Code>
+      );
+      const skeletonRoot = screen.getByRole('status');
+      expect(skeletonRoot.style.getPropertyValue('--code-skeleton-max-height')).toBe('180px');
+    });
+
+    it('пробрасывает icons, copyButtonSize и copyTimeout в block copy button', async () => {
+      mockWriteText.mockResolvedValue(undefined);
+      render(
+        <Code
+          variant="block"
+          copyable
+          icons={{ copy: Download, copied: Mail }}
+          copyButtonSize="lg"
+          copyTimeout={300}
+        >
+          const x = 10;
+        </Code>
+      );
+
+      const button = screen.getByTestId('code-copy-button');
+      expect(button.className).toMatch(/lg/);
+      expect(button.querySelector('svg')?.getAttribute('class')).toContain('lucide-download');
+
+      fireEvent.click(button);
+      await vi.waitFor(() => {
+        expect(button.querySelector('svg')?.getAttribute('class')).toContain('lucide-mail');
+      });
+      await vi.waitFor(
+        () => {
+          expect(screen.queryByText('Copied!')).not.toBeInTheDocument();
+        },
+        { timeout: 1000 }
+      );
     });
   });
 
@@ -277,6 +436,38 @@ describe('Code (Integration)', () => {
       });
     });
 
+    it('вызывает нативный onClick inline и затем копирует', async () => {
+      const onClick = vi.fn();
+      render(
+        <Code variant="inline" copyable onClick={onClick}>
+          npm install test
+        </Code>
+      );
+
+      fireEvent.click(screen.getByTestId('code-inline'));
+
+      expect(onClick).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => {
+        expect(mockWriteText).toHaveBeenCalledWith('npm install test');
+      });
+    });
+
+    it('не копирует inline, если нативный onClick вызвал preventDefault', () => {
+      const onClick = vi.fn((event: ReactMouseEvent<HTMLElement>) => {
+        event.preventDefault();
+      });
+      render(
+        <Code variant="inline" copyable onClick={onClick}>
+          npm install test
+        </Code>
+      );
+
+      fireEvent.click(screen.getByTestId('code-inline'));
+
+      expect(onClick).toHaveBeenCalledTimes(1);
+      expect(mockWriteText).not.toHaveBeenCalled();
+    });
+
     it('должен вызывать onCopyResult(true) при успешном копировании', async () => {
       mockWriteText.mockResolvedValue(undefined);
       const onCopyResult = vi.fn();
@@ -387,6 +578,8 @@ describe('Code (Integration)', () => {
       });
       const status = screen.getByRole('status');
       expect(status).toHaveTextContent('Failed to copy code');
+      expect(status).not.toHaveClass(resolveCssModuleKey(codeBlockStyles, 'srOnly'));
+      expect(status).toHaveClass(resolveCssModuleKey(codeBlockStyles, 'statusError'));
       const codeEl = screen.getByTestId('code-block').querySelector('code');
       expect(codeEl).not.toHaveTextContent('Failed to copy code');
       expect(screen.queryByText('Copied!')).not.toBeInTheDocument();

@@ -85,5 +85,5 @@
 
 .contentSkeleton {
   width: 100%;
-  height: var(--code-max-height);
+  height: var(--code-skeleton-max-height, var(--code-max-height));
 }

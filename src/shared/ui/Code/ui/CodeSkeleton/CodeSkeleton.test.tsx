@@ -96,6 +96,21 @@ describe('CodeSkeleton', () => {
       );
     });
 
+    it('пробрасывает maxHeight как CSS-переменную на корень', () => {
+      const { container } = render(<CodeSkeleton variant="block" maxHeight="160px" />);
+      const root = container.querySelector(`.${styles.blockSkeleton}`);
+
+      expect(root?.getAttribute('style') ?? '').toContain('--code-skeleton-max-height: 160px');
+      expect(root).toHaveStyle({ '--code-skeleton-max-height': '160px' });
+    });
+
+    it('не выставляет CSS-переменную maxHeight без пропа', () => {
+      const { container } = render(<CodeSkeleton variant="block" />);
+      const root = container.querySelector(`.${styles.blockSkeleton}`);
+
+      expect(root).not.toHaveAttribute('style');
+    });
+
     it('геометрия header совпадает с CodeBlockHeader (классы header/terminalDots/title)', () => {
       const { container } = render(
         <CodeSkeleton variant="block" language="TypeScript" title="developer.ts" copyable />
