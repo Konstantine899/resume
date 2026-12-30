@@ -6,6 +6,18 @@ import type { CodeLanguage, CodeSize } from '../../model/types';
 import { CODE_DEFAULTS } from '../../model/constants';
 import styles from './CodeSkeleton.module.scss';
 
+/**
+ * Нейтрализует default live-region атрибуты `Skeleton` для декоративных
+ * плейсхолдеров внутри единственного `role="status"` корня CodeSkeleton.
+ * `aria-busy={undefined}` снимает `aria-busy="true"` из Skeleton: rest-props
+ * пробрасываются последними и переопределяют его default-атрибуты.
+ */
+const DECORATIVE_SKELETON_PROPS = {
+  role: 'presentation',
+  'aria-hidden': true,
+  'aria-busy': undefined,
+} as const;
+
 export interface CodeSkeletonProps {
   /** Вариант скелетона: inline — текстовый, block — блок с header + контентом */
   variant?: 'inline' | 'block';
@@ -74,21 +86,13 @@ export const CodeSkeleton = ({
         </div>
         <div className={styles.title} aria-hidden="true">
           {language && (
-            <Skeleton
-              variant="text"
-              className={styles.language}
-              role="presentation"
-              aria-hidden="true"
-              aria-busy={undefined}
-            />
+            <Skeleton variant="text" className={styles.language} {...DECORATIVE_SKELETON_PROPS} />
           )}
           {title && (
             <Skeleton
               variant="text"
               className={styles.titleSkeleton}
-              role="presentation"
-              aria-hidden="true"
-              aria-busy={undefined}
+              {...DECORATIVE_SKELETON_PROPS}
             />
           )}
         </div>
@@ -96,18 +100,14 @@ export const CodeSkeleton = ({
           <Skeleton
             variant="rectangular"
             className={styles.copyButton}
-            role="presentation"
-            aria-hidden="true"
-            aria-busy={undefined}
+            {...DECORATIVE_SKELETON_PROPS}
           />
         )}
       </div>
       <Skeleton
         variant="rectangular"
         className={styles.contentSkeleton}
-        role="presentation"
-        aria-hidden="true"
-        aria-busy={undefined}
+        {...DECORATIVE_SKELETON_PROPS}
       />
     </div>
   );

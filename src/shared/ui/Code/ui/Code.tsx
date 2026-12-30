@@ -65,7 +65,6 @@ export const Code = (props: CodeProps) => {
       isError,
       handleCopy,
       onKeyDown,
-      contentRef,
     ]
   );
 

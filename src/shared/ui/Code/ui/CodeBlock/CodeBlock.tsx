@@ -1,18 +1,10 @@
 import { classNames } from '@/shared/lib/utils/classNames';
 import { useMergeRefs } from '@/shared/lib/utils/mergeRefs';
-import {
-  Fragment,
-  isValidElement,
-  memo,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { Fragment, isValidElement, memo, useMemo, useRef, useState } from 'react';
 import type { CodeBlockProps } from '../../model/types';
 import { CODE_DEFAULTS } from '../../model/constants';
-import { countLines } from '../../lib/utils/countLines';
+import { useIsomorphicLayoutEffect } from '../../lib/hooks/useIsomorphicLayoutEffect';
+import { countLines, countTextLines } from '../../lib/utils/countLines';
 import { omitProps } from '../../lib/utils/omitProps';
 import { CodeBlockHeader } from '../CodeBlockHeader/CodeBlockHeader';
 import { CodeSkeleton } from '../CodeSkeleton/CodeSkeleton';
@@ -37,8 +29,6 @@ const containsComponentElement = (node: React.ReactNode): boolean => {
   }
   return true;
 };
-
-const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
 
 /**
  * Мемоизированная колонка номеров строк: не перерисовывается при изменении
@@ -73,13 +63,17 @@ export interface CodeBlockUiProps extends CodeBlockProps {
  *   когда контент реально скроллится
  *   (`scrollHeight > clientHeight || scrollWidth > clientWidth`); обновляется
  *   через guarded `ResizeObserver` и при изменениях контента;
- * - корневой контейнер остаётся именованным landmark `role="region"`, а
- *   сфокусированный скроллер получает доступное имя через `role="group"` +
- *   `aria-label` (только когда он focusable), чтобы не дублировать landmark;
+ * - корневой контейнер получает landmark `role="region"` + `aria-label`
+ *   только при явном имени (`ariaLabel` или `title`); безымянный блок не
+ *   создаёт generic-landmark. Сфокусированный скроллер получает доступное
+ *   имя через `role="group"` + `aria-label` (только когда он focusable),
+ *   чтобы не дублировать landmark;
  * - нумерация строк пересчитывается из DOM и через guarded `MutationObserver`
  *   отслеживает внутренние мутации компонентных children;
  * - нативные props `<div>` пробрасываются на корневой контейнер (управляемые
- *   `role`/`tabIndex`/`aria-*`/`title` задаются компонентом).
+ *   `role`/`tabIndex`/`aria-*`/`title` задаются компонентом);
+ * - `size` отражается на корне как `data-size` стилевой хук (собственных
+ *   размерных стилей block-вариант не добавляет).
  */
 const CodeBlockUiImpl = (props: CodeBlockUiProps) => {
   const {
@@ -98,6 +92,7 @@ const CodeBlockUiImpl = (props: CodeBlockUiProps) => {
     icons,
     copyButtonSize = CODE_DEFAULTS.copyButtonSize,
     skeleton = CODE_DEFAULTS.skeleton,
+    /** Exposed on the block root only as a `data-size` style hook. */
     size = CODE_DEFAULTS.size,
     contentRef,
     onKeyDown,
@@ -131,7 +126,7 @@ const CodeBlockUiImpl = (props: CodeBlockUiProps) => {
       return;
     }
     const text = codeRef.current?.textContent ?? '';
-    const measured = text ? text.split('\n').length : 0;
+    const measured = countTextLines(text);
     setLinesCount((prev) => (prev === measured ? prev : measured));
   }, [children, showLineNumbers, skeleton]);
 
@@ -143,7 +138,7 @@ const CodeBlockUiImpl = (props: CodeBlockUiProps) => {
     if (!codeEl || typeof MutationObserver === 'undefined') return undefined;
     const observer = new MutationObserver(() => {
       const text = codeEl.textContent ?? '';
-      const measured = text ? text.split('\n').length : 0;
+      const measured = countTextLines(text);
       setLinesCount((prev) => (prev === measured ? prev : measured));
     });
     observer.observe(codeEl, { childList: true, subtree: true, characterData: true });
@@ -177,6 +172,8 @@ const CodeBlockUiImpl = (props: CodeBlockUiProps) => {
   const showLines = showLineNumbers && linesCount > 1;
   const resolvedAriaLabel =
     ariaLabel ?? (title ? t('codeBlockWithTitle', { title }) : t('codeBlock'));
+  const hasExplicitName = ariaLabel !== undefined || Boolean(title);
+  const regionAriaLabel = hasExplicitName ? resolvedAriaLabel : undefined;
 
   return (
     <div
@@ -184,8 +181,8 @@ const CodeBlockUiImpl = (props: CodeBlockUiProps) => {
       ref={ref}
       className={classNames(styles.blockContainer, className)}
       data-testid="code-block"
-      role="region"
-      aria-label={resolvedAriaLabel}
+      role={hasExplicitName ? 'region' : undefined}
+      aria-label={hasExplicitName ? regionAriaLabel : undefined}
       data-variant="block"
       data-size={size}
       data-skeleton={skeleton || undefined}

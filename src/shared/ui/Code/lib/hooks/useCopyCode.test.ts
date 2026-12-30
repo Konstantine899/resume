@@ -136,6 +136,80 @@ describe('useCopyCode', () => {
       const textareas = document.querySelectorAll('textarea');
       expect(textareas.length).toBe(0);
     });
+
+    it('устанавливает isError = true без throw, когда clipboard без writeText', () => {
+      Object.assign(navigator, { clipboard: {} });
+      const onCopyResult = vi.fn();
+
+      const { result } = renderHook(() => useCopyCode('test', { onCopyResult }));
+      expect(() => {
+        act(() => {
+          result.current.handleCopy();
+        });
+      }).not.toThrow();
+      expect(result.current.isError).toBe(true);
+      expect(onCopyResult).toHaveBeenCalledWith(false);
+    });
+
+    it('устанавливает isError = true без throw, когда clipboard.writeText не является функцией', () => {
+      Object.assign(navigator, { clipboard: { writeText: 'not-a-function' } });
+      const onCopyResult = vi.fn();
+
+      const { result } = renderHook(() => useCopyCode('test', { onCopyResult }));
+      expect(() => {
+        act(() => {
+          result.current.handleCopy();
+        });
+      }).not.toThrow();
+      expect(result.current.isError).toBe(true);
+      expect(result.current.isCopied).toBe(false);
+      expect(onCopyResult).toHaveBeenCalledWith(false);
+    });
+
+    it('устанавливает isError = true без throw, когда чтение navigator.clipboard бросает исключение', () => {
+      const originalDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        get() {
+          throw new Error('clipboard getter failed');
+        },
+      });
+      try {
+        const onCopyResult = vi.fn();
+        const { result } = renderHook(() => useCopyCode('test', { onCopyResult }));
+        expect(() => {
+          act(() => {
+            result.current.handleCopy();
+          });
+        }).not.toThrow();
+        expect(result.current.isError).toBe(true);
+        expect(result.current.isCopied).toBe(false);
+        expect(onCopyResult).toHaveBeenCalledWith(false);
+      } finally {
+        if (originalDescriptor) {
+          Object.defineProperty(navigator, 'clipboard', originalDescriptor);
+        } else {
+          Reflect.deleteProperty(navigator, 'clipboard');
+        }
+      }
+    });
+
+    it('устанавливает isError = true без throw, когда navigator недоступен (SSR-подобное окружение)', () => {
+      vi.stubGlobal('navigator', undefined);
+      try {
+        const onCopyResult = vi.fn();
+        const { result } = renderHook(() => useCopyCode('test', { onCopyResult }));
+        expect(() => {
+          act(() => {
+            result.current.handleCopy();
+          });
+        }).not.toThrow();
+        expect(result.current.isError).toBe(true);
+        expect(onCopyResult).toHaveBeenCalledWith(false);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 
   describe('options — onCopyResult', () => {

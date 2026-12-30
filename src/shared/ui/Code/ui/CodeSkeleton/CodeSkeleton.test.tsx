@@ -67,7 +67,7 @@ describe('CodeSkeleton', () => {
       expect(screen.getByRole('status')).toHaveAccessibleName('Loading');
     });
 
-    it('имеет единственный live region, а вложенные плейсхолдеры скрыты от AT без aria-busy/data-skeleton', () => {
+    it('имеет единственный live region, а вложенные плейсхолдеры используют общий декоративный контракт', () => {
       const { container } = render(
         <CodeSkeleton variant="block" language="TypeScript" title="developer.ts" copyable />
       );

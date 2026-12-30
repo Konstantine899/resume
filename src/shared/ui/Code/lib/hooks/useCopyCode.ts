@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { extractTextFromNode } from '../utils/extractTextFromNode';
 import { CODE_DEFAULTS } from '../../model/constants';
-
-const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+import { useIsomorphicLayoutEffect } from './useIsomorphicLayoutEffect';
 
 /**
  * Изолирует исключения потребительских колбэков: ошибка `onCopy`/`onCopyResult`
@@ -165,12 +164,6 @@ export const useCopyCode = (
       invokeSafely(() => currentOnCopyResult?.(false));
     };
 
-    const clipboard = navigator.clipboard;
-    if (!clipboard) {
-      fail();
-      return;
-    }
-
     const succeed = (): void => {
       if (!enabledRef.current || attemptIdRef.current !== attemptId) return;
       setIsCopied(true);
@@ -187,8 +180,14 @@ export const useCopyCode = (
     };
 
     try {
+      // Clipboard lookup, method check, text extraction and write all stay inside
+      // the try so throwing getters/checks and getText/extract share the fail path.
+      const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+      if (!clipboard || typeof clipboard.writeText !== 'function') {
+        fail();
+        return;
+      }
       // Resolve the text lazily at click time, right before the clipboard write.
-      // Kept inside the try so a throwing getText/extract follows the same fail path.
       const text = currentGetText ? currentGetText() : extractTextFromNode(currentCode);
       // Use the rejection handler of `.then` (not `.catch`) so exceptions thrown
       // by callbacks in `succeed` do not get treated as clipboard failures.

@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { forwardRef } from 'react';
 import type { LucideIcon, LucideProps } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolveCssModuleKey } from '@/shared/lib/utils';
+import buttonWithIconStyles from '../../../Button/ui/ButtonWithIcon/ButtonWithIcon.module.scss';
 import { CodeBlockHeader } from './CodeBlockHeader';
 import styles from './CodeBlockHeader.module.scss';
 
@@ -82,6 +84,16 @@ describe('CodeBlockHeader', () => {
       expect(titleContainer?.childNodes).toHaveLength(3);
       expect(titleContainer?.childNodes[1]).toBe(separator);
       expect(titleContainer?.childNodes[2]).toHaveTextContent('developer.ts');
+      expect(titleContainer?.childNodes[2]).toHaveClass(resolveCssModuleKey(styles, 'titleText'));
+    });
+
+    it('рендерит длинный title в отдельный .titleText-элемент для ellipsis', () => {
+      const longTitle = 'very-long-file-name-that-should-be-truncated-with-ellipsis.tsx';
+      render(<CodeBlockHeader title={longTitle} language="TypeScript" />);
+
+      const titleText = screen.getByText(longTitle);
+      expect(titleText).toHaveClass(resolveCssModuleKey(styles, 'titleText'));
+      expect(resolveCssModuleKey(styles, 'titleText')).not.toBe('');
     });
   });
 
@@ -112,16 +124,20 @@ describe('CodeBlockHeader', () => {
       render(<CodeBlockHeader copyable isCopied={false} />);
 
       const button = screen.getByTestId('code-copy-button');
-      expect(button.className).toMatch(/color-scheme-brand/);
-      expect(button.className).not.toMatch(/color-scheme-success/);
+      expect(button).toHaveClass(resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-brand'));
+      expect(button).not.toHaveClass(
+        resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-success')
+      );
     });
 
     it('в copied состоянии использует success colorScheme', () => {
       render(<CodeBlockHeader copyable isCopied />);
 
       const button = screen.getByTestId('code-copy-button');
-      expect(button.className).toMatch(/color-scheme-success/);
-      expect(button.className).not.toMatch(/color-scheme-brand/);
+      expect(button).toHaveClass(resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-success'));
+      expect(button).not.toHaveClass(
+        resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-brand')
+      );
     });
 
     it('в error состоянии использует danger colorScheme, AlertTriangle и сохраняет Copy-лейбл без codeCopyFailed в кнопке', () => {
@@ -131,9 +147,13 @@ describe('CodeBlockHeader', () => {
       expect(button).toHaveTextContent('Copy');
       expect(button).toHaveAttribute('aria-label', 'Copy code');
       expect(button).not.toHaveTextContent('Failed to copy code');
-      expect(button.className).toMatch(/color-scheme-danger/);
-      expect(button.className).not.toMatch(/color-scheme-brand/);
-      expect(button.className).not.toMatch(/color-scheme-success/);
+      expect(button).toHaveClass(resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-danger'));
+      expect(button).not.toHaveClass(
+        resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-brand')
+      );
+      expect(button).not.toHaveClass(
+        resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-success')
+      );
       expect(button.querySelector('svg')?.getAttribute('class')).toContain('lucide-triangle-alert');
     });
 
@@ -143,8 +163,10 @@ describe('CodeBlockHeader', () => {
       const button = screen.getByTestId('code-copy-button');
       expect(button).toHaveTextContent('Copied!');
       expect(button).toHaveAttribute('aria-label', 'Copied!');
-      expect(button.className).toMatch(/color-scheme-success/);
-      expect(button.className).not.toMatch(/color-scheme-danger/);
+      expect(button).toHaveClass(resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-success'));
+      expect(button).not.toHaveClass(
+        resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-danger')
+      );
       expect(button.querySelector('svg')?.getAttribute('class')).not.toContain(
         'lucide-triangle-alert'
       );

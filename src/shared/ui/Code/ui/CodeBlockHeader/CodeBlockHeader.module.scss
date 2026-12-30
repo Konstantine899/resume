@@ -12,20 +12,31 @@
 
 .blockHeaderLeft {
   display: flex;
+  flex-shrink: 1;
   gap: var(--space-3);
   align-items: center;
+  min-width: 0;
 }
 
 .blockTitle {
   display: flex;
   gap: var(--space-2);
   align-items: center;
+  min-width: 0;
   font-size: var(--text-sm);
   font-weight: var(--font-weight-medium);
   color: var(--color-text);
 }
 
+.titleText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .language {
+  flex-shrink: 0;
   padding: var(--space-1) var(--space-2);
   font-size: var(--text-xs);
   color: var(--color-text-inverse);
@@ -36,11 +47,17 @@
 }
 
 .separator {
+  flex-shrink: 0;
   color: var(--color-text-muted);
+}
+
+.copyButton {
+  flex-shrink: 0;
 }
 
 .terminalDots {
   display: flex;
+  flex-shrink: 0;
   gap: var(--space-2);
 
   .dot {
@@ -55,27 +72,5 @@
     &.green {
       @include terminal-dot-green;
     }
-  }
-}
-
-@include sm {
-  .blockHeader {
-    flex-direction: row;
-    justify-content: space-between;
-  }
-
-  .blockHeaderLeft {
-    flex-shrink: 1;
-    min-width: 0;
-  }
-
-  .blockTitle {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .copyButton {
-    flex-shrink: 0;
   }
 }
