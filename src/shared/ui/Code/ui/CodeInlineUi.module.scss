@@ -3,6 +3,7 @@
 .code {
   display: inline-block;
   overflow: hidden;
+  text-overflow: ellipsis;
   font-family: var(--font-family-code);
   color: var(--color-text-primary);
   white-space: nowrap;
@@ -79,7 +80,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .code {
-    backdrop-filter: none;
     transition: none;
   }
 }

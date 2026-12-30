@@ -20,15 +20,28 @@ export const CODE_LANGUAGES: readonly KnownCodeLanguage[] = Object.keys(
   KNOWN_CODE_LANGUAGE_MAP
 ) as KnownCodeLanguage[];
 
-/**
- * Доступные размеры Code
- */
-export const CODE_SIZES: readonly CodeSize[] = ['sm', 'md', 'lg'] as const;
+const CODE_SIZE_MAP: Readonly<Record<CodeSize, true>> = {
+  sm: true,
+  md: true,
+  lg: true,
+};
 
 /**
- * Доступные варианты Code
+ * Доступные размеры Code (runtime-список, синхронизированный с `CodeSize`;
+ * полнота проверяется компилятором через `Record<CodeSize, true>`).
  */
-export const CODE_VARIANTS: readonly CodeVariant[] = ['inline', 'block'] as const;
+export const CODE_SIZES: readonly CodeSize[] = Object.keys(CODE_SIZE_MAP) as CodeSize[];
+
+const CODE_VARIANT_MAP: Readonly<Record<CodeVariant, true>> = {
+  inline: true,
+  block: true,
+};
+
+/**
+ * Доступные варианты Code (runtime-список, синхронизированный с `CodeVariant`;
+ * полнота проверяется компилятором через `Record<CodeVariant, true>`).
+ */
+export const CODE_VARIANTS: readonly CodeVariant[] = Object.keys(CODE_VARIANT_MAP) as CodeVariant[];
 
 /**
  * Дефолтные значения props

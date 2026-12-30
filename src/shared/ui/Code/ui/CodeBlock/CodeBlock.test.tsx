@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
+import buttonWithIconStyles from '../../../Button/ui/ButtonWithIcon/ButtonWithIcon.module.scss';
 import { CodeBlockUi } from './CodeBlock';
 import styles from './CodeBlock.module.scss';
 import codeSkeletonStyles from '../CodeSkeleton/CodeSkeleton.module.scss';
@@ -158,12 +159,13 @@ describe('CodeBlockUi', () => {
       return content;
     };
 
-    it('не выставляет tabIndex=0 для нескроллируемого контента и сохраняет role="region" на корне', () => {
+    it('не выставляет tabIndex=0 для нескроллируемого контента и не создаёт region без имени', () => {
       render(<CodeBlockUi>const x = 10;</CodeBlockUi>);
 
       const block = screen.getByTestId('code-block');
       expect(block).not.toHaveAttribute('tabIndex');
-      expect(block).toHaveAttribute('role', 'region');
+      expect(block).not.toHaveAttribute('role');
+      expect(block).not.toHaveAttribute('aria-label');
       const content = getContent();
       expect(content).not.toHaveAttribute('tabIndex');
       expect(content).not.toHaveAttribute('role');
@@ -181,6 +183,10 @@ describe('CodeBlockUi', () => {
       const block = screen.getByTestId('code-block');
       expect(block).not.toHaveAttribute('tabIndex');
       expect(block).toHaveAttribute('role', 'region');
+      expect(block).toHaveAttribute(
+        'aria-label',
+        '__LOCALIZED_CODE_BLOCK_WITH_TITLE__: example.ts'
+      );
       const content = getContent();
       expect(content).toHaveAttribute('tabIndex', '0');
       expect(content).toHaveAttribute('role', 'group');
@@ -198,7 +204,11 @@ describe('CodeBlockUi', () => {
 
       const block = screen.getByTestId('code-block');
       expect(block).not.toHaveAttribute('tabIndex');
-      expect(getContent()).toHaveAttribute('tabIndex', '0');
+      expect(block).not.toHaveAttribute('role');
+      const content = getContent();
+      expect(content).toHaveAttribute('tabIndex', '0');
+      expect(content).toHaveAttribute('role', 'group');
+      expect(content).toHaveAccessibleName('__LOCALIZED_CODE_BLOCK__');
     });
 
     it('не выставляет tabIndex=0 в skeleton-режиме даже при overflow-метриках', () => {
@@ -210,6 +220,8 @@ describe('CodeBlockUi', () => {
       );
 
       expect(screen.getByTestId('code-block')).not.toHaveAttribute('tabIndex');
+      expect(screen.getByTestId('code-block')).not.toHaveAttribute('role');
+      expect(screen.getByTestId('code-block')).not.toHaveAttribute('aria-label');
       expect(screen.getByTestId('code-block').querySelector(`.${styles.blockContent}`)).toBeNull();
     });
 
@@ -279,31 +291,41 @@ describe('CodeBlockUi', () => {
       }
     });
 
-    it('должен иметь role="region" на контейнере', () => {
-      render(<CodeBlockUi>const x = 10;</CodeBlockUi>);
+    it('создаёт role="region" на контейнере при явном title', () => {
+      render(<CodeBlockUi title="test.ts">const x = 10;</CodeBlockUi>);
 
       const block = screen.getByTestId('code-block');
       expect(block).toHaveAttribute('role', 'region');
+      expect(block).toHaveAttribute('aria-label', '__LOCALIZED_CODE_BLOCK_WITH_TITLE__: test.ts');
     });
 
-    it('должен принимать aria-label', () => {
+    it('должен принимать aria-label и создавать region', () => {
       render(<CodeBlockUi ariaLabel="Code block: test.ts">const x = 10;</CodeBlockUi>);
 
       const block = screen.getByTestId('code-block');
+      expect(block).toHaveAttribute('role', 'region');
       expect(block).toHaveAttribute('aria-label', 'Code block: test.ts');
     });
 
-    it('должен использовать локализованный aria-label без title', () => {
-      render(<CodeBlockUi>const x = 10;</CodeBlockUi>);
+    it('не создаёт region на корне без title/ariaLabel, но даёт скроллеру локализованное имя', () => {
+      mockLayoutMetrics({ scrollHeight: 240, clientHeight: 120 });
+      render(
+        <CodeBlockUi maxHeight="120px">{['line 1', 'line 2', 'line 3'].join('\n')}</CodeBlockUi>
+      );
 
       const block = screen.getByTestId('code-block');
-      expect(block).toHaveAttribute('aria-label', '__LOCALIZED_CODE_BLOCK__');
+      expect(block).not.toHaveAttribute('role');
+      expect(block).not.toHaveAttribute('aria-label');
+      const content = getContent();
+      expect(content).toHaveAttribute('role', 'group');
+      expect(content).toHaveAccessibleName('__LOCALIZED_CODE_BLOCK__');
     });
 
     it('должен использовать локализованный aria-label с title', () => {
       render(<CodeBlockUi title="test.ts">const x = 10;</CodeBlockUi>);
 
       const block = screen.getByTestId('code-block');
+      expect(block).toHaveAttribute('role', 'region');
       expect(block).toHaveAttribute('aria-label', '__LOCALIZED_CODE_BLOCK_WITH_TITLE__: test.ts');
     });
 
@@ -311,6 +333,7 @@ describe('CodeBlockUi', () => {
       render(<CodeBlockUi ariaLabel="">const x = 10;</CodeBlockUi>);
 
       const block = screen.getByTestId('code-block');
+      expect(block).toHaveAttribute('role', 'region');
       expect(block).toHaveAttribute('aria-label', '');
     });
 
@@ -322,6 +345,7 @@ describe('CodeBlockUi', () => {
       );
 
       const block = screen.getByTestId('code-block');
+      expect(block).toHaveAttribute('role', 'region');
       expect(block).toHaveAttribute('aria-label', '');
     });
 
@@ -400,7 +424,7 @@ describe('CodeBlockUi', () => {
       const button = screen.getByTestId('code-copy-button');
       expect(button).toHaveTextContent('Copy');
       expect(button).toHaveAttribute('aria-label', 'Copy code');
-      expect(button.className).toMatch(/color-scheme-danger/);
+      expect(button).toHaveClass(resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-danger'));
       const icon = button.querySelector('svg');
       expect(icon?.getAttribute('class')).toContain('lucide-triangle-alert');
 
@@ -412,7 +436,9 @@ describe('CodeBlockUi', () => {
       expect(screen.getAllByRole('status')).toHaveLength(1);
       expect(screen.getByRole('status')).toHaveTextContent('Code copied to clipboard');
       expect(screen.queryByText('Failed to copy code')).not.toBeInTheDocument();
-      expect(screen.getByTestId('code-copy-button').className).toMatch(/color-scheme-success/);
+      expect(screen.getByTestId('code-copy-button')).toHaveClass(
+        resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-success')
+      );
     });
 
     it('не показывает status-регион ошибки при copyable=false, disabled или skeleton', () => {
@@ -439,7 +465,7 @@ describe('CodeBlockUi', () => {
       expect(screen.getByRole('status')).not.toHaveTextContent('Failed to copy code');
     });
 
-    it('пробрасывает onKeyDown на root region, а кнопка сохраняет нативные Enter/Space', async () => {
+    it('пробрасывает onKeyDown на корень блока, а кнопка сохраняет нативные Enter/Space', async () => {
       const user = userEvent.setup();
       const onKeyDown = vi.fn();
       const onCopy = vi.fn();

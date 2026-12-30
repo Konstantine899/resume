@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
 import { Code, CODE_LANGUAGES, CODE_SIZES, CODE_VARIANTS } from '@/shared/ui/Code';
 import { Download, Mail } from 'lucide-react';
+import buttonWithIconStyles from '../../Button/ui/ButtonWithIcon/ButtonWithIcon.module.scss';
 import codeBlockStyles from './CodeBlock/CodeBlock.module.scss';
+import codeInlineStyles from './CodeInlineUi.module.scss';
 
 vi.mock('@/shared/lib/i18n/hooks', () => ({
   useLanguage: () => ({
@@ -205,10 +207,13 @@ describe('Code (Integration)', () => {
         </Code>
       );
 
-      expect(screen.getByTestId('code-block')).toBeInTheDocument();
+      const block = screen.getByTestId('code-block');
+      expect(block).toBeInTheDocument();
+      expect(block).toHaveAttribute('role', 'region');
+      expect(block).toHaveAttribute('aria-label', 'Code block: test.ts');
       expect(screen.getByText('test.ts')).toBeInTheDocument();
       expect(screen.getByText('TypeScript')).toBeInTheDocument();
-      expect(screen.getByTestId('code-block').querySelector('pre')).toBeInTheDocument();
+      expect(block.querySelector('pre')).toBeInTheDocument();
     });
 
     it('должен показывать copy button при copyable=true', () => {
@@ -221,12 +226,13 @@ describe('Code (Integration)', () => {
       expect(screen.getByTestId('code-copy-button')).toBeInTheDocument();
     });
 
-    it('не выставляет tabIndex=0 на нескроллируемом блоке/скроллере и имеет role="region"', () => {
+    it('не выставляет tabIndex=0 на нескроллируемом блоке/скроллере и не создаёт region без имени', () => {
       render(<Code variant="block">const x = 10;</Code>);
 
       const block = screen.getByTestId('code-block');
       expect(block).not.toHaveAttribute('tabIndex');
-      expect(block).toHaveAttribute('role', 'region');
+      expect(block).not.toHaveAttribute('role');
+      expect(block).not.toHaveAttribute('aria-label');
       const content = block.querySelector(`.${codeBlockStyles.blockContent}`);
       expect(content).toBeInTheDocument();
       expect(content).not.toHaveAttribute('tabIndex');
@@ -279,7 +285,7 @@ describe('Code (Integration)', () => {
       );
 
       const button = screen.getByTestId('code-copy-button');
-      expect(button.className).toMatch(/lg/);
+      expect(button).toHaveClass(resolveCssModuleKey(buttonWithIconStyles, 'lg'));
       expect(button.querySelector('svg')?.getAttribute('class')).toContain('lucide-download');
 
       fireEvent.click(button);
@@ -558,8 +564,8 @@ describe('Code (Integration)', () => {
       expect(statuses[0]).toHaveTextContent('Failed to copy code');
       expect(codeEl).not.toHaveTextContent('Failed to copy code');
       expect(codeEl).not.toHaveTextContent('Code copied to clipboard');
-      expect(codeEl.className).toMatch(/error/);
-      expect(codeEl.className).not.toMatch(/copied/);
+      expect(codeEl).toHaveClass(resolveCssModuleKey(codeInlineStyles, 'error'));
+      expect(codeEl).not.toHaveClass(resolveCssModuleKey(codeInlineStyles, 'copied'));
     });
 
     it('при ошибке clipboard block показывает Failed to copy code, danger-кнопку и сохраняет onCopyResult(false)', async () => {
@@ -586,7 +592,7 @@ describe('Code (Integration)', () => {
       const button = screen.getByTestId('code-copy-button');
       expect(button).toHaveTextContent('Copy');
       expect(button).toHaveAttribute('aria-label', 'Copy code');
-      expect(button.className).toMatch(/color-scheme-danger/);
+      expect(button).toHaveClass(resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-danger'));
       expect(button.querySelector('svg')?.getAttribute('class')).toContain('lucide-triangle-alert');
     });
 

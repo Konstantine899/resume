@@ -36,7 +36,7 @@ export interface CodeIcons {
 interface CodeCommonProps {
   /** Код для отображения */
   children: React.ReactNode;
-  /** Размер */
+  /** Размер (inline — класс размера; block — только `data-size` стилевой хук) */
   size?: CodeSize;
   /** Копировать по клику */
   copyable?: boolean;
@@ -98,7 +98,9 @@ type BlockNativeProps = Omit<
  * Props block-варианта `Code` (и `CodeBlockUi`).
  * Расширяет нативные props `<div>`; `title` зарезервирован под заголовок
  * header-панели, `role`/`tabIndex`/`aria-label`/`aria-busy` управляются
- * компонентом (`ariaLabel` имеет приоритет).
+ * компонентом (`ariaLabel` имеет приоритет). Landmark `role="region"` +
+ * `aria-label` выставляется на корне только при явном имени (`ariaLabel`
+ * или `title`); `size` доступен как `data-size` стилевой хук на корне.
  */
 export interface CodeBlockProps extends CodeCommonProps, BlockNativeProps {
   /** Язык программирования */

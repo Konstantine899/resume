@@ -77,7 +77,7 @@ const CodeBlockHeaderInner = ({
                 ·
               </span>
             )}
-            {title}
+            {title && <span className={styles.titleText}>{title}</span>}
           </div>
         )}
       </div>

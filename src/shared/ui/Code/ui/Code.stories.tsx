@@ -5,7 +5,8 @@
 // CSF3 (Component Story Format 3) с interaction tests.
 //
 // Группы:
-//   Inline   (7): Default, Sizes, Copyable, AsChild, Disabled, Copy Error, Skeleton
+//   Inline   (8): Default, Sizes, Copyable, AsChild, Disabled, Copy Error,
+//                 Public Props, Skeleton
 //   Block   (12): Default, With Line Numbers, With Line Numbers Short,
 //                 With Line Numbers Overflowing, Copy, Copy Error, SkillsCode,
 //                 Custom Icons, Copy Button Size, Custom Max Height, Disabled, Skeleton
@@ -13,11 +14,17 @@
 
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
+import { createRef } from 'react';
+import { resolveCssModuleKey } from '@/shared/lib/utils';
 import { Code, CODE_LANGUAGES, CODE_SIZES, CODE_VARIANTS } from '@/shared/ui/Code';
 import { Download, Sparkles } from 'lucide-react';
 import i18n from '@/shared/lib/i18n/config/i18n';
+import buttonWithIconStyles from '../../Button/ui/ButtonWithIcon/ButtonWithIcon.module.scss';
 import codeBlockStyles from './CodeBlock/CodeBlock.module.scss';
+import codeBlockHeaderStyles from './CodeBlockHeader/CodeBlockHeader.module.scss';
 import codeInlineStyles from './CodeInlineUi.module.scss';
+
+const publicPropsRef = createRef<HTMLElement>();
 
 const STORY_LANGUAGE = CODE_LANGUAGES[0] ?? 'typescript';
 
@@ -266,7 +273,7 @@ export const InlineCopyable: Story = {
       await userEvent.click(codeEl);
       await waitFor(() => {
         expect(writeText).toHaveBeenCalledWith('npm install @storybook/react');
-        expect(codeEl.className).toMatch(/copied/);
+        expect(codeEl).toHaveClass(resolveCssModuleKey(codeInlineStyles, 'copied'));
       });
     } finally {
       restoreClipboard();
@@ -362,15 +369,58 @@ export const InlineCopyError: Story = {
         expect(statuses).toHaveLength(1);
         const status = statuses[0];
         expect(status).toHaveTextContent('Failed to copy code');
-        expect(status?.className ?? '').toContain(codeInlineStyles.statusError ?? '__missing__');
-        expect(status?.className ?? '').not.toContain(codeInlineStyles.srOnly ?? '__missing__');
-        expect(codeEl.className).toContain(codeInlineStyles.error ?? '__missing__');
+        expect(status).toHaveClass(resolveCssModuleKey(codeInlineStyles, 'statusError'));
+        expect(status).not.toHaveClass(resolveCssModuleKey(codeInlineStyles, 'srOnly'));
+        expect(codeEl).toHaveClass(resolveCssModuleKey(codeInlineStyles, 'error'));
         expect(codeEl).not.toHaveTextContent('Failed to copy code');
         expect(canvas.queryByText('Copied!')).not.toBeInTheDocument();
       });
     } finally {
       restoreClipboard();
       await i18n.changeLanguage(previousLanguage);
+    }
+  },
+};
+
+// ============================================
+// 3e. Inline / Public Props
+// ============================================
+
+export const InlinePublicProps: Story = {
+  name: 'Inline / Public Props',
+  args: {
+    children: 'npm install @storybook/react',
+    variant: 'inline',
+    copyable: true,
+    ariaLabel: 'Install command',
+    className: 'code-public-props',
+    onCopy: fn(),
+    onCopyResult: fn(),
+    onKeyDown: fn(),
+    ref: publicPropsRef,
+  },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const { restore: restoreClipboard, writeText } = mockClipboardSuccess();
+    try {
+      const codeEl = canvas.getByTestId('code-inline');
+      expect(codeEl).toHaveClass('code-public-props');
+      expect(codeEl).toHaveAttribute('aria-label', 'Install command');
+      expect(publicPropsRef.current).toBe(codeEl);
+
+      await userEvent.click(codeEl);
+      await waitFor(() => {
+        expect(writeText).toHaveBeenCalledWith('npm install @storybook/react');
+        expect(args.onCopyResult).toHaveBeenCalledWith(true);
+        expect(args.onCopy).toHaveBeenCalledTimes(1);
+      });
+
+      codeEl.focus();
+      await userEvent.keyboard('{Escape}');
+      await expect(args.onKeyDown).toHaveBeenCalledTimes(1);
+      await expect(args.onKeyDown).toHaveBeenCalledWith(expect.objectContaining({ key: 'Escape' }));
+    } finally {
+      restoreClipboard();
     }
   },
 };
@@ -391,7 +441,11 @@ export const BlockDefault: Story = {
     const canvas = within(canvasElement);
     const block = canvas.getByTestId('code-block');
     expect(block).toBeInTheDocument();
-    expect(canvas.getByText('example.ts')).toBeInTheDocument();
+    expect(block).toHaveAttribute('role', 'region');
+    expect(block).toHaveAttribute('aria-label');
+    expect(canvas.getByText('example.ts')).toHaveClass(
+      resolveCssModuleKey(codeBlockHeaderStyles, 'titleText')
+    );
     expect(canvas.getByText(STORY_LANGUAGE)).toBeInTheDocument();
     expect(block).toHaveAttribute('data-variant', 'block');
   },
@@ -619,7 +673,9 @@ export const BlockCopyError: Story = {
       await waitFor(() => {
         expect(copyButton).toHaveTextContent('Copy');
         expect(copyButton.getAttribute('aria-label')).toBe('Copy code');
-        expect(copyButton.className).toMatch(/color-scheme-danger/);
+        expect(copyButton).toHaveClass(
+          resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-danger')
+        );
         expect(copyButton.querySelector('svg')?.getAttribute('class')).toContain(
           'lucide-triangle-alert'
         );
@@ -628,8 +684,8 @@ export const BlockCopyError: Story = {
       const statuses = canvas.getAllByRole('status');
       expect(statuses).toHaveLength(1);
       expect(statuses[0]).toHaveTextContent('Failed to copy code');
-      expect(statuses[0]?.className ?? '').toContain(codeBlockStyles.statusError ?? '__missing__');
-      expect(statuses[0]?.className ?? '').not.toContain(codeBlockStyles.srOnly ?? '__missing__');
+      expect(statuses[0]).toHaveClass(resolveCssModuleKey(codeBlockStyles, 'statusError'));
+      expect(statuses[0]).not.toHaveClass(resolveCssModuleKey(codeBlockStyles, 'srOnly'));
       expect(canvas.queryByText('Copied!')).not.toBeInTheDocument();
     } finally {
       restoreClipboard();
@@ -736,7 +792,7 @@ export const BlockCopyButtonSize: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const copyButton = canvas.getByTestId('code-copy-button');
-    expect(copyButton.className).toMatch(/lg/);
+    expect(copyButton).toHaveClass(resolveCssModuleKey(buttonWithIconStyles, 'lg'));
   },
 };
 
