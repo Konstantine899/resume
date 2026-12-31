@@ -135,6 +135,8 @@ const dataPropsFor = (size: CodeInlineUiProps['size']): Record<string, string> =
   'data-variant': 'inline',
 });
 
+const CODE_INLINE_UI_OMIT_KEYS = ['onCopyResult', 'copyTimeout'] as const;
+
 export interface CodeInlineUiProps extends CodeInlineProps {
   isCopied?: boolean;
   isError?: boolean;
@@ -169,7 +171,13 @@ export interface CodeInlineUiProps extends CodeInlineProps {
  *   собственный `className` дочернего элемента; сохраняются
  *   нативные/дочерние поведение, `data-testid`, child-owned и consumer rest
  *   `data-*`, проброс keydown; неинтерактивные asChild-дети сохраняют обычный
- *   copyable-контракт (включая Code-injected `data-size`/`data-variant`);
+ *   copyable-контракт (включая Code-injected `data-size`/`data-variant`).
+ *   Если неинтерактивный по эвристике asChild-ребёнок авторит неинтерактивную
+ *   ARIA-роль (например `role="group"`, `role="presentation"`), его роль
+ *   сохраняется, а copy-контракт всё равно применяется (`tabIndex=0` при
+ *   отсутствии, клик и Enter/Space копируют, `aria-describedby=clickToCopy`,
+ *   status-регион); авторитетная интерактивная роль (например `role="link"`)
+ *   по-прежнему полностью исключает ребёнка из копирования;
  * - состояние копирования объявляется единственным `role="status"` регионом
  *   вне `contentRef`-элемента, чтобы текст статуса не попадал в копируемый текст;
  *   при ошибке статус видимый (текст + error-стили), при успехе — видимая
@@ -232,7 +240,7 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
   } = props;
   const { onClick: restOnClick, 'aria-describedby': restDescribedBy, ...rawRestProps } = rest;
   // Public `Code`-only props already consumed by the hook; strip them from native passthrough.
-  const restProps = omitProps(rawRestProps, ['onCopyResult', 'copyTimeout']);
+  const restProps = omitProps(rawRestProps, CODE_INLINE_UI_OMIT_KEYS);
   const { t } = useLanguage();
   const descriptionId = useId();
   const copyEnabled = copyable && !disabled;

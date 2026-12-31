@@ -7,10 +7,10 @@
 // Группы:
 //   Inline   (10): Default, Sizes, Copyable, AsChild, AsChild Interactive,
 //                  Disabled, Copy Error, Public Props, Long Ellipsis, Skeleton
-//   Block   (13): Default, With Line Numbers, With Line Numbers Short,
-//                 With Line Numbers Overflowing, Copy, Copy Error, SkillsCode,
-//                 Custom Icons, Copy Button Size, Custom Max Height, Disabled, Skeleton,
-//                 Skeleton Header Geometry
+//   Block   (14): Default, With Line Numbers, With Line Numbers Short,
+//                 With Line Numbers Overflowing, Focus Visible, Copy, Copy Error,
+//                 SkillsCode, Custom Icons, Copy Button Size, Custom Max Height,
+//                 Disabled, Skeleton, Skeleton Header Geometry
 // ============================================
 
 import type { Meta, StoryObj } from '@storybook/react-vite';
@@ -674,6 +674,113 @@ export const BlockWithLineNumbersOverflow: Story = {
     const expectedBackground = getComputedStyle(probe).backgroundColor;
     probe.remove();
     expect(getComputedStyle(lineNumbers).backgroundColor).toBe(expectedBackground);
+  },
+};
+
+// ============================================
+// 5c. Block / Focus Visible
+// ============================================
+
+export const BlockFocusVisible: Story = {
+  name: 'Block / Focus Visible',
+  args: {
+    children: overflowingCode,
+    variant: 'block',
+    title: 'overflow.ts',
+    language: STORY_LANGUAGE,
+    showLineNumbers: true,
+    maxHeight: '160px',
+  },
+  render: (args) => (
+    <div style={{ width: STORY_CONTAINER_WIDTH }}>
+      <Code {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const content = canvasElement.querySelector(classSelector(codeBlockStyles, 'blockContent'));
+    expect(content).toBeInstanceOf(HTMLElement);
+    if (!(content instanceof HTMLElement)) {
+      return;
+    }
+    const block = content.closest('[data-testid="code-block"]');
+    expect(block).toBeInstanceOf(HTMLElement);
+    if (!(block instanceof HTMLElement)) {
+      return;
+    }
+    expect(content).toHaveAttribute('tabindex', '0');
+
+    // Real-browser proof: jsdom does not compute `:focus-visible` outlines,
+    // outline geometry, or clipping by `overflow: hidden`, so this runs only
+    // in the browser Storybook/Vitest project.
+    await userEvent.tab();
+    await expect(content).toHaveFocus();
+
+    // The ring is painted on the container (which owns `overflow: hidden` and
+    // the rounded corners), not on `.blockContent`, so neither the sticky
+    // gutter nor the scrollbars can cover it.
+    const computed = getComputedStyle(block);
+    expect(computed.outlineStyle).toBe('solid');
+    const outlineWidth = parseFloat(computed.outlineWidth);
+    const outlineOffset = parseFloat(computed.outlineOffset);
+    expect(outlineWidth).toBeGreaterThan(0);
+
+    const probe = document.createElement('div');
+    probe.style.color = 'var(--color-focus-ring)';
+    block.appendChild(probe);
+    const expectedRingColor = getComputedStyle(probe).color;
+    probe.remove();
+    expect(computed.outlineColor).toBe(expectedRingColor);
+
+    // CSS paints the outline band over [offset, offset + width] measured
+    // outward from the border edge. Its outer edge therefore sits at
+    // `offset + width` outward: positive expands the border box, negative
+    // insets the ring inside it (same formula handles both).
+    const outward = outlineOffset + outlineWidth;
+    expect(outward).toBeGreaterThan(0);
+    const blockRect = block.getBoundingClientRect();
+    const ringBox = {
+      top: blockRect.top - outward,
+      left: blockRect.left - outward,
+      right: blockRect.right + outward,
+      bottom: blockRect.bottom + outward,
+    };
+    // The outward ring must enclose the whole container (non-vacuous geometry).
+    expect(ringBox.top).toBeLessThan(blockRect.top);
+    expect(ringBox.left).toBeLessThan(blockRect.left);
+    expect(ringBox.right).toBeGreaterThan(blockRect.right);
+    expect(ringBox.bottom).toBeGreaterThan(blockRect.bottom);
+
+    // Find the nearest clipping ancestor inside the story canvas; if none
+    // overflows, the viewport is the clip boundary. The ring must fit fully
+    // inside that boundary to be actually visible.
+    let clipRect: { top: number; right: number; bottom: number; left: number } | undefined;
+    for (
+      let ancestor = block.parentElement;
+      ancestor && ancestor !== canvasElement.parentElement;
+      ancestor = ancestor.parentElement
+    ) {
+      const style = getComputedStyle(ancestor);
+      const clips =
+        style.overflowX !== 'visible' || style.overflowY !== 'visible'
+          ? true
+          : style.overflow !== 'visible';
+      if (!clips) continue;
+      const rect = ancestor.getBoundingClientRect();
+      clipRect = {
+        top: rect.top + parseFloat(style.borderTopWidth),
+        left: rect.left + parseFloat(style.borderLeftWidth),
+        right: rect.right - parseFloat(style.borderRightWidth),
+        bottom: rect.bottom - parseFloat(style.borderBottomWidth),
+      };
+      break;
+    }
+    if (!clipRect) {
+      clipRect = { top: 0, left: 0, right: window.innerWidth, bottom: window.innerHeight };
+    }
+    expect(ringBox.top).toBeGreaterThanOrEqual(clipRect.top);
+    expect(ringBox.left).toBeGreaterThanOrEqual(clipRect.left);
+    expect(ringBox.right).toBeLessThanOrEqual(clipRect.right);
+    expect(ringBox.bottom).toBeLessThanOrEqual(clipRect.bottom);
   },
 };
 
