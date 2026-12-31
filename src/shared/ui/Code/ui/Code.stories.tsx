@@ -18,7 +18,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { createRef } from 'react';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
 import { i18n } from '@/shared/lib/i18n';
-import { Code, CODE_LANGUAGES, CODE_SIZES, CODE_VARIANTS } from '@/shared/ui/Code';
+import { Code, CODE_LANGUAGES, CODE_SIZES, CODE_VARIANTS, codeTokenProps } from '@/shared/ui/Code';
 import { Download, Sparkles } from 'lucide-react';
 import codeBlockStyles from './CodeBlock/CodeBlock.module.scss';
 import codeBlockHeaderStyles from './CodeBlockHeader/CodeBlockHeader.module.scss';
@@ -43,23 +43,28 @@ const STORY_CONTAINER_WIDTH = '560px';
 /** Многострочный код с подсветкой синтаксиса */
 const sampleCode = (
   <>
-    <span data-code-token="keyword">function</span> <span data-code-token="property">greet</span>(
-    <span data-code-token="property">name</span>: <span data-code-token="keyword">string</span>):{' '}
-    <span data-code-token="keyword">string</span> {'{'}
+    <span {...codeTokenProps('keyword')}>function</span>{' '}
+    <span {...codeTokenProps('property')}>greet</span>(
+    <span {...codeTokenProps('property')}>name</span>:{' '}
+    <span {...codeTokenProps('keyword')}>string</span>):{' '}
+    <span {...codeTokenProps('keyword')}>string</span> {'{'}
     {'\n'}
     {'  '}
-    <span data-code-token="keyword">return</span>{' '}
-    <span data-code-token="string">
+    <span {...codeTokenProps('keyword')}>return</span>{' '}
+    <span {...codeTokenProps('string')}>
       `Hello, ${'{'}name{'}'}!`
     </span>
     ;{'\n'}
     {'}'}
     {'\n\n'}
-    <span data-code-token="keyword">const</span> <span data-code-token="property">message</span> ={' '}
-    <span data-code-token="property">greet</span>(<span data-code-token="string">'World'</span>
+    <span {...codeTokenProps('keyword')}>const</span>{' '}
+    <span {...codeTokenProps('property')}>message</span> ={' '}
+    <span {...codeTokenProps('property')}>greet</span>(
+    <span {...codeTokenProps('string')}>'World'</span>
     );{'\n'}
-    <span data-code-token="property">console</span>.<span data-code-token="property">log</span>(
-    <span data-code-token="property">message</span>);
+    <span {...codeTokenProps('property')}>console</span>.
+    <span {...codeTokenProps('property')}>log</span>(
+    <span {...codeTokenProps('property')}>message</span>);
   </>
 );
 
@@ -70,30 +75,32 @@ const sampleCode = (
  */
 const skillsCodeContent = (
   <>
-    <span data-code-token="keyword">const</span> <span data-code-token="property">developer</span> ={' '}
-    <span data-code-token="punctuation">{'{'}</span>
+    <span {...codeTokenProps('keyword')}>const</span>{' '}
+    <span {...codeTokenProps('property')}>developer</span> ={' '}
+    <span {...codeTokenProps('punctuation')}>{'{'}</span>
     {'\n'}
     {'  '}
-    <span data-code-token="property">role</span>:{' '}
-    <span data-code-token="string">&apos;Senior Full-Stack Developer&apos;</span>,{'\n'}
+    <span {...codeTokenProps('property')}>role</span>:{' '}
+    <span {...codeTokenProps('string')}>&apos;Senior Full-Stack Developer&apos;</span>,{'\n'}
     {'  '}
-    <span data-code-token="property">stack</span>: <span data-code-token="punctuation">[</span>
+    <span {...codeTokenProps('property')}>stack</span>:{' '}
+    <span {...codeTokenProps('punctuation')}>[</span>
     {'\n    '}
-    <span data-code-token="string">&apos;TypeScript&apos;</span>
-    <span data-code-token="punctuation">,</span>
+    <span {...codeTokenProps('string')}>&apos;TypeScript&apos;</span>
+    <span {...codeTokenProps('punctuation')}>,</span>
     {'\n    '}
-    <span data-code-token="string">&apos;React&apos;</span>
-    <span data-code-token="punctuation">,</span>
+    <span {...codeTokenProps('string')}>&apos;React&apos;</span>
+    <span {...codeTokenProps('punctuation')}>,</span>
     {'\n    '}
-    <span data-code-token="string">&apos;Node.js&apos;</span>
-    <span data-code-token="punctuation">,</span>
+    <span {...codeTokenProps('string')}>&apos;Node.js&apos;</span>
+    <span {...codeTokenProps('punctuation')}>,</span>
     {'\n  '}
-    <span data-code-token="punctuation">]</span>,{'\n'}
+    <span {...codeTokenProps('punctuation')}>]</span>,{'\n'}
     {'  '}
-    <span data-code-token="property">focus</span>:{' '}
-    <span data-code-token="string">&apos;Accessible, tested, maintainable web apps&apos;</span>
+    <span {...codeTokenProps('property')}>focus</span>:{' '}
+    <span {...codeTokenProps('string')}>&apos;Accessible, tested, maintainable web apps&apos;</span>
     {'\n'}
-    <span data-code-token="punctuation">{'};'}</span>
+    <span {...codeTokenProps('punctuation')}>{'};'}</span>
   </>
 );
 

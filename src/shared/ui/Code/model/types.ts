@@ -5,7 +5,9 @@ import type { ComponentPropsWithoutRef, Ref } from 'react';
 /**
  * Контракт подсветки синтаксиса для `variant="block"`:
  * consumers помечают потомков атрибутом `data-code-token` со значением типа
- * `CodeTokenType` (`'keyword' | 'string' | 'number' | 'punctuation' | 'property'`).
+ * `CodeTokenType` (`'keyword' | 'string' | 'number' | 'punctuation' | 'property'`);
+ * типизированный способ задать атрибут — helper `codeTokenProps(type)`
+ * (`<span {...codeTokenProps('keyword')}>`).
  * Соответствующие стили scoped под `.blockContainer` в `CodeBlock.module.scss`;
  * глобальные классы не используются, и потребители не должны на них полагаться.
  */

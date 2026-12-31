@@ -8,6 +8,9 @@ export type { UseCopyCodeOptions, UseCopyCodeReturn } from './lib/hooks/useCopyC
 // Constants
 export { CODE_LANGUAGES, CODE_SIZES, CODE_VARIANTS } from './model/constants';
 
+// Helpers
+export { codeTokenProps } from './lib/utils/codeTokenProps';
+
 // Types
 export type {
   CodeProps,
