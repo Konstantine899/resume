@@ -1,7 +1,9 @@
 import { render, screen } from '@testing-library/react';
+import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
 import { CodeSkeleton } from './CodeSkeleton';
+import type { CodeSkeletonProps } from './CodeSkeleton';
 import styles from './CodeSkeleton.module.scss';
 
 vi.mock('@/shared/lib/i18n/hooks', () => ({
@@ -31,6 +33,24 @@ describe('CodeSkeleton', () => {
       const { container } = render(<CodeSkeleton variant="inline" className="custom-class" />);
 
       expect(container.querySelector(`.${styles.inlineSkeleton}`)).toHaveClass('custom-class');
+    });
+
+    it('пробрасывает props, data-testid и ref на корень inline-скелетона', () => {
+      const ref = createRef<HTMLElement>();
+      render(
+        <CodeSkeleton
+          variant="inline"
+          ref={ref}
+          id="inline-skeleton"
+          data-testid="custom-inline-skeleton"
+          style={{ width: '10px' }}
+        />
+      );
+
+      const root = screen.getByTestId('custom-inline-skeleton');
+      expect(root).toHaveAttribute('id', 'inline-skeleton');
+      expect(root).toHaveStyle({ width: '10px' });
+      expect(ref.current).toBe(root);
     });
   });
 
@@ -88,6 +108,7 @@ describe('CodeSkeleton', () => {
         expect(placeholder).toHaveAttribute('role', 'presentation');
         expect(placeholder).not.toHaveAttribute('role', 'status');
         expect(placeholder).not.toHaveAttribute('aria-busy');
+        expect(placeholder).not.toHaveAttribute('aria-label');
         expect(placeholder).not.toHaveAttribute('data-skeleton');
       }
       expect(container.querySelector(`.${styles.terminalDots}`)).toHaveAttribute(
@@ -100,8 +121,30 @@ describe('CodeSkeleton', () => {
       const { container } = render(<CodeSkeleton variant="block" maxHeight="160px" />);
       const root = container.querySelector(`.${styles.blockSkeleton}`);
 
-      expect(root?.getAttribute('style') ?? '').toContain('--code-skeleton-max-height: 160px');
-      expect(root).toHaveStyle({ '--code-skeleton-max-height': '160px' });
+      expect(root?.getAttribute('style') ?? '').toContain('--code-skeleton-content-height: 160px');
+      expect(root).toHaveStyle({ '--code-skeleton-content-height': '160px' });
+    });
+
+    it('пробрасывает props, data-testid, style и ref на корень block-скелетона', () => {
+      const ref = createRef<HTMLDivElement>();
+      render(
+        <CodeSkeleton
+          variant="block"
+          ref={ref}
+          id="block-skeleton"
+          data-testid="custom-block-skeleton"
+          maxHeight="100px"
+          style={{ marginTop: '4px' }}
+        />
+      );
+
+      const root = screen.getByTestId('custom-block-skeleton');
+      expect(root).toHaveAttribute('id', 'block-skeleton');
+      expect(root).toHaveStyle({
+        '--code-skeleton-content-height': '100px',
+        marginTop: '4px',
+      });
+      expect(ref.current).toBe(root);
     });
 
     it('не выставляет CSS-переменную maxHeight без пропа', () => {
@@ -119,9 +162,65 @@ describe('CodeSkeleton', () => {
       const header = container.querySelector(`.${styles.header}`);
       expect(header).toBeInTheDocument();
       expect(header).toHaveClass(resolveCssModuleKey(styles, 'header'));
-      expect(container.querySelector(`.${styles.terminalDots}`)).toBeInTheDocument();
-      expect(container.querySelector(`.${styles.title}`)).toBeInTheDocument();
+      const terminalDots = container.querySelector(`.${styles.terminalDots}`);
+      expect(terminalDots).toBeInTheDocument();
+      expect(terminalDots).toHaveClass(resolveCssModuleKey(styles, 'terminalDots'));
+      const title = container.querySelector(`.${styles.title}`);
+      expect(title).toBeInTheDocument();
+      expect(title).toHaveClass(resolveCssModuleKey(styles, 'title'));
+      const titleSkeleton = container.querySelector(`.${styles.titleSkeleton}`);
+      expect(titleSkeleton).toBeInTheDocument();
+      expect(titleSkeleton).toHaveClass(resolveCssModuleKey(styles, 'titleSkeleton'));
       expect(container.querySelectorAll(`.${styles.dot}`)).toHaveLength(3);
+    });
+  });
+
+  describe('type-контракт', () => {
+    it('inline не принимает block-props, block требует variant и не принимает size', () => {
+      const validInline = <CodeSkeleton variant="inline" size="md" />;
+      const validInlineDefault = <CodeSkeleton />;
+      const validBlock = (
+        <CodeSkeleton variant="block" language="ts" title="t" copyable maxHeight="120px" />
+      );
+      // @ts-expect-error block-only prop on inline skeleton
+      const invalidInlineLanguage: CodeSkeletonProps = {
+        variant: 'inline',
+        language: 'ts',
+      };
+      // @ts-expect-error block-only prop on inline skeleton
+      const invalidInlineTitle: CodeSkeletonProps = {
+        variant: 'inline',
+        title: 't',
+      };
+      // @ts-expect-error block-only prop on inline skeleton
+      const invalidInlineCopyable: CodeSkeletonProps = {
+        variant: 'inline',
+        copyable: true,
+      };
+      // @ts-expect-error block-only prop on inline skeleton
+      const invalidInlineMaxHeight: CodeSkeletonProps = {
+        variant: 'inline',
+        maxHeight: '120px',
+      };
+      const invalidBlockSize: CodeSkeletonProps = {
+        variant: 'block',
+        // @ts-expect-error inline-only prop on block skeleton
+        size: 'md',
+      };
+      // @ts-expect-error block-only props require variant="block"
+      const invalidBlockPropsWithoutVariant: CodeSkeletonProps = {
+        language: 'ts',
+      };
+
+      expect(validInline).toBeTruthy();
+      expect(validInlineDefault).toBeTruthy();
+      expect(validBlock).toBeTruthy();
+      expect(invalidInlineLanguage).toBeTruthy();
+      expect(invalidInlineTitle).toBeTruthy();
+      expect(invalidInlineCopyable).toBeTruthy();
+      expect(invalidInlineMaxHeight).toBeTruthy();
+      expect(invalidBlockSize).toBeTruthy();
+      expect(invalidBlockPropsWithoutVariant).toBeTruthy();
     });
   });
 });

@@ -2,7 +2,6 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
-import buttonWithIconStyles from '../../../Button/ui/ButtonWithIcon/ButtonWithIcon.module.scss';
 import { CodeBlockUi } from './CodeBlock';
 import styles from './CodeBlock.module.scss';
 import codeSkeletonStyles from '../CodeSkeleton/CodeSkeleton.module.scss';
@@ -50,7 +49,7 @@ vi.mock('@/shared/lib/i18n/hooks', () => ({
         copy: 'Copy',
         copied: 'Copied!',
         copyCode: 'Copy code',
-        clickToCopy: 'Click to copy code',
+        clickToCopy: 'Copy code',
         codeCopied: 'Code copied to clipboard',
         codeCopyFailed: 'Failed to copy code',
         codeBlock: '__LOCALIZED_CODE_BLOCK__',
@@ -113,6 +112,13 @@ describe('CodeBlockUi', () => {
       expect(screen.getByTestId('code-block')).toBeInTheDocument();
     });
 
+    it('consumer data-testid переопределяет дефолтный code-block', () => {
+      render(<CodeBlockUi data-testid="custom-block">const x = 10;</CodeBlockUi>);
+
+      expect(screen.getByTestId('custom-block')).toBeInTheDocument();
+      expect(screen.queryByTestId('code-block')).not.toBeInTheDocument();
+    });
+
     it('передаёт maxHeight в block-скелетон через CSS-переменную', () => {
       render(
         <CodeBlockUi skeleton maxHeight="160px">
@@ -121,7 +127,42 @@ describe('CodeBlockUi', () => {
       );
 
       const skeletonRoot = screen.getByRole('status');
-      expect(skeletonRoot.style.getPropertyValue('--code-skeleton-max-height')).toBe('160px');
+      expect(skeletonRoot.style.getPropertyValue('--code-skeleton-content-height')).toBe('160px');
+    });
+
+    it('не выставляет aria-busy на корне блока, а loading-статус скелетона сохраняет aria-busy', () => {
+      const { rerender } = render(<CodeBlockUi skeleton>const x = 10;</CodeBlockUi>);
+
+      const root = screen.getByTestId('code-block');
+      expect(root).not.toHaveAttribute('aria-busy');
+      const skeletonStatus = screen.getByRole('status');
+      expect(skeletonStatus).toHaveAttribute('aria-busy', 'true');
+      expect(skeletonStatus).toHaveAccessibleName('loading');
+
+      rerender(<CodeBlockUi>const x = 10;</CodeBlockUi>);
+      expect(screen.getByTestId('code-block')).not.toHaveAttribute('aria-busy');
+    });
+
+    it('передаёт состояние isCopying в header-кнопку как loading', () => {
+      const { rerender } = render(
+        <CodeBlockUi copyable isCopying>
+          const x = 10;
+        </CodeBlockUi>
+      );
+
+      const button = screen.getByTestId('code-copy-button');
+      expect(button).toHaveAttribute('aria-busy', 'true');
+      expect(button).toHaveAttribute('data-state', 'loading');
+      expect(screen.getByTestId('code-block')).not.toHaveAttribute('aria-busy');
+
+      rerender(
+        <CodeBlockUi copyable isCopying={false}>
+          const x = 10;
+        </CodeBlockUi>
+      );
+      const idleButton = screen.getByTestId('code-copy-button');
+      expect(idleButton).not.toHaveAttribute('aria-busy');
+      expect(idleButton).toHaveAttribute('data-state', 'idle');
     });
 
     it('передаёт в block-скелетон copyable только при активном копировании', () => {
@@ -261,6 +302,37 @@ describe('CodeBlockUi', () => {
       }
     });
 
+    it('обновляет scrollable-состояние при внутренней DOM-мутации', async () => {
+      mockLayoutMetrics({ scrollHeight: 240, clientHeight: 120 });
+      render(
+        <CodeBlockUi maxHeight="120px">
+          <span>line 1</span>
+        </CodeBlockUi>
+      );
+
+      const content = getContent();
+      expect(content).toHaveAttribute('tabIndex', '0');
+      expect(content).toHaveAttribute('role', 'group');
+      expect(content).toHaveAttribute('aria-label', '__LOCALIZED_CODE_BLOCK__');
+
+      const codeEl = screen.getByTestId('code-block').querySelector('code');
+      expect(codeEl).toBeInTheDocument();
+      mockLayoutMetrics({ scrollHeight: 100, clientHeight: 100 });
+      await act(async () => {
+        if (!codeEl) return;
+        const appended = document.createElement('span');
+        appended.textContent = 'line 2';
+        codeEl.append(appended);
+        await Promise.resolve();
+      });
+
+      await waitFor(() => {
+        expect(content).not.toHaveAttribute('tabIndex');
+        expect(content).not.toHaveAttribute('role');
+        expect(content).not.toHaveAttribute('aria-label');
+      });
+    });
+
     it('работает без ResizeObserver (guard при undefined)', () => {
       vi.stubGlobal('ResizeObserver', undefined);
       try {
@@ -329,24 +401,58 @@ describe('CodeBlockUi', () => {
       expect(block).toHaveAttribute('aria-label', '__LOCALIZED_CODE_BLOCK_WITH_TITLE__: test.ts');
     });
 
-    it('должен сохранять явный пустой ariaLabel', () => {
-      render(<CodeBlockUi ariaLabel="">const x = 10;</CodeBlockUi>);
+    it('обрезает пробелы title в aria-label региона', () => {
+      render(<CodeBlockUi title="  test.ts  ">const x = 10;</CodeBlockUi>);
 
       const block = screen.getByTestId('code-block');
       expect(block).toHaveAttribute('role', 'region');
-      expect(block).toHaveAttribute('aria-label', '');
+      expect(block).toHaveAttribute('aria-label', '__LOCALIZED_CODE_BLOCK_WITH_TITLE__: test.ts');
     });
 
-    it('должен сохранять явный пустой ariaLabel в skeleton-режиме', () => {
-      render(
+    it('не создаёт region при пустом или пробельном ariaLabel', () => {
+      const { rerender } = render(<CodeBlockUi ariaLabel="">const x = 10;</CodeBlockUi>);
+
+      let block = screen.getByTestId('code-block');
+      expect(block).not.toHaveAttribute('role');
+      expect(block).not.toHaveAttribute('aria-label');
+
+      rerender(<CodeBlockUi ariaLabel="   ">const x = 10;</CodeBlockUi>);
+      block = screen.getByTestId('code-block');
+      expect(block).not.toHaveAttribute('role');
+      expect(block).not.toHaveAttribute('aria-label');
+    });
+
+    it('не создаёт region при пустом или пробельном ariaLabel в skeleton-режиме', () => {
+      const { rerender } = render(
         <CodeBlockUi skeleton ariaLabel="">
+          const x = 10;
+        </CodeBlockUi>
+      );
+
+      let block = screen.getByTestId('code-block');
+      expect(block).not.toHaveAttribute('role');
+      expect(block).not.toHaveAttribute('aria-label');
+
+      rerender(
+        <CodeBlockUi skeleton ariaLabel="   ">
+          const x = 10;
+        </CodeBlockUi>
+      );
+      block = screen.getByTestId('code-block');
+      expect(block).not.toHaveAttribute('role');
+      expect(block).not.toHaveAttribute('aria-label');
+    });
+
+    it('использует title для region при пустом ariaLabel', () => {
+      render(
+        <CodeBlockUi ariaLabel="" title="test.ts">
           const x = 10;
         </CodeBlockUi>
       );
 
       const block = screen.getByTestId('code-block');
       expect(block).toHaveAttribute('role', 'region');
-      expect(block).toHaveAttribute('aria-label', '');
+      expect(block).toHaveAttribute('aria-label', '__LOCALIZED_CODE_BLOCK_WITH_TITLE__: test.ts');
     });
 
     it('объявляет копирование единственным status-регионом вне pre/code только при активном копировании', () => {
@@ -424,7 +530,7 @@ describe('CodeBlockUi', () => {
       const button = screen.getByTestId('code-copy-button');
       expect(button).toHaveTextContent('Copy');
       expect(button).toHaveAttribute('aria-label', 'Copy code');
-      expect(button).toHaveClass(resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-danger'));
+      expect(button).toHaveAttribute('data-color-scheme', 'danger');
       const icon = button.querySelector('svg');
       expect(icon?.getAttribute('class')).toContain('lucide-triangle-alert');
 
@@ -436,8 +542,9 @@ describe('CodeBlockUi', () => {
       expect(screen.getAllByRole('status')).toHaveLength(1);
       expect(screen.getByRole('status')).toHaveTextContent('Code copied to clipboard');
       expect(screen.queryByText('Failed to copy code')).not.toBeInTheDocument();
-      expect(screen.getByTestId('code-copy-button')).toHaveClass(
-        resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-success')
+      expect(screen.getByTestId('code-copy-button')).toHaveAttribute(
+        'data-color-scheme',
+        'success'
       );
     });
 

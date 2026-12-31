@@ -3,7 +3,6 @@ import { forwardRef } from 'react';
 import type { LucideIcon, LucideProps } from 'lucide-react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
-import buttonWithIconStyles from '../../../Button/ui/ButtonWithIcon/ButtonWithIcon.module.scss';
 import { CodeBlockHeader } from './CodeBlockHeader';
 import styles from './CodeBlockHeader.module.scss';
 
@@ -14,7 +13,7 @@ vi.mock('@/shared/lib/i18n/hooks', () => ({
         copy: 'Copy',
         copied: 'Copied!',
         copyCode: 'Copy code',
-        clickToCopy: 'Click to copy code',
+        clickToCopy: 'Copy code',
         codeCopyFailed: 'Failed to copy code',
       })[key] ?? key,
   }),
@@ -124,20 +123,26 @@ describe('CodeBlockHeader', () => {
       render(<CodeBlockHeader copyable isCopied={false} />);
 
       const button = screen.getByTestId('code-copy-button');
-      expect(button).toHaveClass(resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-brand'));
-      expect(button).not.toHaveClass(
-        resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-success')
-      );
+      expect(button).toHaveAttribute('data-color-scheme', 'brand');
+      expect(button).not.toHaveAttribute('data-color-scheme', 'success');
     });
 
     it('в copied состоянии использует success colorScheme', () => {
       render(<CodeBlockHeader copyable isCopied />);
 
       const button = screen.getByTestId('code-copy-button');
-      expect(button).toHaveClass(resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-success'));
-      expect(button).not.toHaveClass(
-        resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-brand')
-      );
+      expect(button).toHaveAttribute('data-color-scheme', 'success');
+      expect(button).not.toHaveAttribute('data-color-scheme', 'brand');
+    });
+
+    it('при isCopying переводит кнопку в loading с aria-busy и сохраняет label', () => {
+      render(<CodeBlockHeader copyable isCopying />);
+
+      const button = screen.getByTestId('code-copy-button');
+      expect(button).toHaveAttribute('aria-busy', 'true');
+      expect(button).toHaveAttribute('data-state', 'loading');
+      expect(button).toHaveAttribute('aria-label', 'Copy code');
+      expect(button).toHaveTextContent('Copy');
     });
 
     it('в error состоянии использует danger colorScheme, AlertTriangle и сохраняет Copy-лейбл без codeCopyFailed в кнопке', () => {
@@ -147,13 +152,9 @@ describe('CodeBlockHeader', () => {
       expect(button).toHaveTextContent('Copy');
       expect(button).toHaveAttribute('aria-label', 'Copy code');
       expect(button).not.toHaveTextContent('Failed to copy code');
-      expect(button).toHaveClass(resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-danger'));
-      expect(button).not.toHaveClass(
-        resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-brand')
-      );
-      expect(button).not.toHaveClass(
-        resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-success')
-      );
+      expect(button).toHaveAttribute('data-color-scheme', 'danger');
+      expect(button).not.toHaveAttribute('data-color-scheme', 'brand');
+      expect(button).not.toHaveAttribute('data-color-scheme', 'success');
       expect(button.querySelector('svg')?.getAttribute('class')).toContain('lucide-triangle-alert');
     });
 
@@ -163,10 +164,8 @@ describe('CodeBlockHeader', () => {
       const button = screen.getByTestId('code-copy-button');
       expect(button).toHaveTextContent('Copied!');
       expect(button).toHaveAttribute('aria-label', 'Copied!');
-      expect(button).toHaveClass(resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-success'));
-      expect(button).not.toHaveClass(
-        resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-danger')
-      );
+      expect(button).toHaveAttribute('data-color-scheme', 'success');
+      expect(button).not.toHaveAttribute('data-color-scheme', 'danger');
       expect(button.querySelector('svg')?.getAttribute('class')).not.toContain(
         'lucide-triangle-alert'
       );

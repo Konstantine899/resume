@@ -461,7 +461,7 @@
   "copy": "Copy",
   "copied": "Copied!",
   "copyCode": "Copy code",
-  "clickToCopy": "Click to copy code",
+  "clickToCopy": "Copy code",
   "codeBlock": "Code block",
   "codeBlockWithTitle": "Code block: {{title}}",
   "comboboxLabel": "Combobox",

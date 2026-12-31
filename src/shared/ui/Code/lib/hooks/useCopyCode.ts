@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
+import { useIsomorphicLayoutEffect } from '@/shared/lib/hooks/useIsomorphicLayoutEffect';
 import { extractTextFromNode } from '../utils/extractTextFromNode';
 import { CODE_DEFAULTS } from '../../model/constants';
-import { useIsomorphicLayoutEffect } from './useIsomorphicLayoutEffect';
 
 /**
  * Изолирует исключения потребительских колбэков: ошибка `onCopy`/`onCopyResult`
@@ -37,6 +37,8 @@ export interface UseCopyCodeReturn {
   isCopied: boolean;
   /** Ошибка копирования; сбрасывается следующей попыткой, `enabled=false`, `reset`, `resetError` */
   isError: boolean;
+  /** Идёт асинхронная запись в clipboard; сбрасывается при settle, `reset`, `enabled=false` или новой попытке */
+  isCopying: boolean;
   handleCopy: () => void;
   /** Отменяет незавершённые попытки и сбрасывает и `isCopied`, и `isError` */
   reset: () => void;
@@ -57,19 +59,31 @@ interface CopyCodeLatestValues {
  * Использует `navigator.clipboard.writeText()` синхронно в обработчике клика,
  * без async/await, чтобы не терять user gesture (transient activation).
  *
+ * Политика Clipboard API: используется только `navigator.clipboard.writeText`.
+ * API доступен лишь в secure context (HTTPS/localhost) и при наличии user
+ * activation; в insecure context, при отсутствии API или отказе разрешения
+ * копирование завершается ошибкой (`isError`/`onCopyResult(false)`). Fallback
+ * на `document.execCommand('copy')` намеренно не используется.
+ *
  * Текст для копирования разрешается в момент клика: `options.getText`, если
  * он передан, иначе ленивый `extractTextFromNode(code)`. Компоненты-функции
- * не вызываются, поэтому `children` с hooks безопасны.
+ * не вызываются, поэтому `children` с hooks безопасны. Пустой или
+ * пробельно-пустой resolved-текст считается ошибкой копирования:
+ * `clipboard.writeText` не вызывается, выставляется `isError` и вызывается
+ * `onCopyResult(false)`.
  *
  * Состояния:
+ * - `isCopying` выставлен, пока промис `writeText` не завершён; сбрасывается
+ *   при успехе/ошибке, новой попытке, `reset()`, `enabled=false` или unmount;
+ *   устаревшие settle-события игнорируются по attempt id;
  * - `isCopied` выставляется при успешной записи и автоматически сбрасывается
  *   через `copyTimeout` (по умолчанию 2000 мс);
- * - `isError` выставляется при отказе clipboard, отсутствии `navigator.clipboard`
- *   или синхронном исключении `getText`/`extractTextFromNode`; автотаймаута у
- *   ошибки нет — она сбрасывается следующей попыткой `handleCopy`, при
- *   `enabled=false`, вызовом `reset()` или `resetError()`;
- * - `reset()` отменяет незавершённые попытки и таймеры и сбрасывает оба флага;
- *   `resetError()` очищает только `isError`;
+ * - `isError` выставляется при отказе clipboard, отсутствии `navigator.clipboard`,
+ *   пустом тексте или синхронном исключении `getText`/`extractTextFromNode`;
+ *   автотаймаута у ошибки нет — она сбрасывается следующей попыткой
+ *   `handleCopy`, при `enabled=false`, вызовом `reset()` или `resetError()`;
+ * - `reset()` отменяет незавершённые попытки и таймеры и сбрасывает
+ *   `isCopied`, `isError` и `isCopying`; `resetError()` очищает только `isError`;
  * - `onCopyResult` остаётся хуком для toast/уведомлений потребителя, тогда как
  *   UI-компонент `Code` сам читает `isError` для статуса копирования;
  *   `onCopy` — legacy-колбэк, который вызывается только при успехе.
@@ -97,6 +111,7 @@ export const useCopyCode = (
 
   const [isCopied, setIsCopied] = useState(false);
   const [isError, setIsError] = useState(false);
+  const [isCopying, setIsCopying] = useState(false);
   const [prevEnabled, setPrevEnabled] = useState(enabled);
   const resetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const attemptIdRef = useRef(0);
@@ -116,6 +131,7 @@ export const useCopyCode = (
     if (!enabled) {
       setIsCopied(false);
       setIsError(false);
+      setIsCopying(false);
     }
   }
 
@@ -157,15 +173,18 @@ export const useCopyCode = (
 
     setIsCopied(false);
     setIsError(false);
+    setIsCopying(true);
 
     const fail = (): void => {
       if (!enabledRef.current || attemptIdRef.current !== attemptId) return;
+      setIsCopying(false);
       setIsError(true);
       invokeSafely(() => currentOnCopyResult?.(false));
     };
 
     const succeed = (): void => {
       if (!enabledRef.current || attemptIdRef.current !== attemptId) return;
+      setIsCopying(false);
       setIsCopied(true);
       if (resetTimeoutRef.current !== null) {
         clearTimeout(resetTimeoutRef.current);
@@ -189,6 +208,10 @@ export const useCopyCode = (
       }
       // Resolve the text lazily at click time, right before the clipboard write.
       const text = currentGetText ? currentGetText() : extractTextFromNode(currentCode);
+      if (typeof text !== 'string' || text.trim().length === 0) {
+        fail();
+        return;
+      }
       // Use the rejection handler of `.then` (not `.catch`) so exceptions thrown
       // by callbacks in `succeed` do not get treated as clipboard failures.
       clipboard.writeText(text).then(succeed, fail);
@@ -201,9 +224,10 @@ export const useCopyCode = (
     cancel();
     setIsCopied(false);
     setIsError(false);
+    setIsCopying(false);
   }, [cancel]);
 
   const resetError = useCallback(() => setIsError(false), []);
 
-  return { isCopied, isError, handleCopy, reset, resetError };
+  return { isCopied, isError, isCopying, handleCopy, reset, resetError };
 };

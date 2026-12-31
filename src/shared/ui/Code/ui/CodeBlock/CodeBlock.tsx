@@ -1,9 +1,9 @@
 import { classNames } from '@/shared/lib/utils/classNames';
 import { useMergeRefs } from '@/shared/lib/utils/mergeRefs';
+import { useIsomorphicLayoutEffect } from '@/shared/lib/hooks/useIsomorphicLayoutEffect';
 import { Fragment, isValidElement, memo, useMemo, useRef, useState } from 'react';
 import type { CodeBlockProps } from '../../model/types';
 import { CODE_DEFAULTS } from '../../model/constants';
-import { useIsomorphicLayoutEffect } from '../../lib/hooks/useIsomorphicLayoutEffect';
 import { countLines, countTextLines } from '../../lib/utils/countLines';
 import { omitProps } from '../../lib/utils/omitProps';
 import { CodeBlockHeader } from '../CodeBlockHeader/CodeBlockHeader';
@@ -51,6 +51,7 @@ CodeLineNumbers.displayName = 'CodeLineNumbers';
 export interface CodeBlockUiProps extends CodeBlockProps {
   isCopied?: boolean;
   isError?: boolean;
+  isCopying?: boolean;
   /** Внутренний ref на `<code>` для чтения DOM-текста при копировании */
   contentRef?: React.Ref<HTMLElement>;
 }
@@ -62,16 +63,19 @@ export interface CodeBlockUiProps extends CodeBlockProps {
  * - `tabIndex=0` выставляется на фактический скроллер `.blockContent` только
  *   когда контент реально скроллится
  *   (`scrollHeight > clientHeight || scrollWidth > clientWidth`); обновляется
- *   через guarded `ResizeObserver` и при изменениях контента;
+ *   через guarded `ResizeObserver` и guarded `MutationObserver` (один эффект
+ *   следит за размерами и внутренними DOM-мутациями контента);
  * - корневой контейнер получает landmark `role="region"` + `aria-label`
- *   только при явном имени (`ariaLabel` или `title`); безымянный блок не
- *   создаёт generic-landmark. Сфокусированный скроллер получает доступное
- *   имя через `role="group"` + `aria-label` (только когда он focusable),
- *   чтобы не дублировать landmark;
+ *   только при явном непустом имени (`ariaLabel` или `title`, после `trim`);
+ *   пустой/пробельный `ariaLabel` не создаёт generic-landmark. Сфокусированный
+ *   скроллер получает доступное имя через `role="group"` + `aria-label`
+ *   (только когда он focusable), чтобы не дублировать landmark;
  * - нумерация строк пересчитывается из DOM и через guarded `MutationObserver`
  *   отслеживает внутренние мутации компонентных children;
  * - нативные props `<div>` пробрасываются на корневой контейнер (управляемые
  *   `role`/`tabIndex`/`aria-*`/`title` задаются компонентом);
+ * - `data-testid` имеет приоритет child > consumer > component default
+ *   (`code-block`): для блока это consumer `data-testid` на корне;
  * - `size` отражается на корне как `data-size` стилевой хук (собственных
  *   размерных стилей block-вариант не добавляет).
  */
@@ -85,6 +89,7 @@ const CodeBlockUiImpl = (props: CodeBlockUiProps) => {
     title,
     isCopied = false,
     isError = false,
+    isCopying = false,
     onCopy,
     ariaLabel,
     className,
@@ -112,67 +117,73 @@ const CodeBlockUiImpl = (props: CodeBlockUiProps) => {
   const [isScrollable, setIsScrollable] = useState(false);
   const copyEnabled = copyable && !disabled;
   const copyError = isError && !isCopied;
+  const consumerTestId = (restProps as Record<string, unknown>)['data-testid'];
+  const testId = typeof consumerTestId === 'string' ? consumerTestId : 'code-block';
 
-  // Меряем строки по отрендеренному DOM в isomorphic layout effect:
-  // компонентные children не извлекаются вызовом функций, поэтому их текст
-  // доступен только после рендера. На клиенте эффект выполняется синхронно
-  // после commit (до paint); при SSR используется fallback useEffect, серверная
-  // отрисовка остаётся с начальным значением, а гидрация/измерение досчитывает
-  // строки. Пересчёт идёт при изменении children/showLineNumbers/skeleton;
-  // внутренние DOM-мутации компонентных children отслеживает MutationObserver ниже.
-  useIsomorphicLayoutEffect(() => {
-    if (!showLineNumbers || skeleton) {
-      setLinesCount((prev) => (prev === 0 ? prev : 0));
-      return;
-    }
-    const text = codeRef.current?.textContent ?? '';
-    const measured = countTextLines(text);
-    setLinesCount((prev) => (prev === measured ? prev : measured));
-  }, [children, showLineNumbers, skeleton]);
-
-  // Отслеживаем внутренние мутации компонентных children (state внутри ребёнка),
-  // не меняющие props: обновляем количество строк только при реальном изменении.
-  useIsomorphicLayoutEffect(() => {
-    if (!showLineNumbers || skeleton) return undefined;
-    const codeEl = codeRef.current;
-    if (!codeEl || typeof MutationObserver === 'undefined') return undefined;
-    const observer = new MutationObserver(() => {
-      const text = codeEl.textContent ?? '';
-      const measured = countTextLines(text);
-      setLinesCount((prev) => (prev === measured ? prev : measured));
-    });
-    observer.observe(codeEl, { childList: true, subtree: true, characterData: true });
-    return () => observer.disconnect();
-  }, [showLineNumbers, skeleton]);
-
-  // tabIndex=0 на фактическом скроллере только для реально скроллящегося
-  // контента; ResizeObserver обновляет состояние при изменении размеров
-  // контейнера/контента.
+  // Меряем строки и scrollable-состояние по отрендеренному DOM в isomorphic
+  // layout effect: компонентные children не извлекаются вызовом функций,
+  // поэтому их текст доступен только после рендера. На клиенте эффект
+  // выполняется синхронно после commit (до paint); при SSR используется
+  // fallback useEffect. ResizeObserver следит за размерами контейнера/pre,
+  // MutationObserver — за внутренними DOM-мутациями компонентных children
+  // (state внутри ребёнка), не меняющими props; мутация обновляет и
+  // scrollable-состояние, и количество строк.
   useIsomorphicLayoutEffect(() => {
     if (skeleton) return undefined;
     const contentEl = contentContainerRef.current;
     if (!contentEl) return undefined;
+    const codeEl = codeRef.current;
     const updateScrollable = (): void => {
       const next =
         contentEl.scrollHeight > contentEl.clientHeight ||
         contentEl.scrollWidth > contentEl.clientWidth;
       setIsScrollable((prev) => (prev === next ? prev : next));
     };
+    const syncLines = (): void => {
+      if (!showLineNumbers) return;
+      const text = codeEl?.textContent ?? '';
+      const measured = countTextLines(text);
+      setLinesCount((prev) => (prev === measured ? prev : measured));
+    };
     updateScrollable();
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(updateScrollable);
-    observer.observe(contentEl);
-    const preEl = contentEl.querySelector('pre');
-    if (preEl instanceof HTMLElement) {
-      observer.observe(preEl);
+    syncLines();
+
+    let resizeObserver: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(updateScrollable);
+      resizeObserver.observe(contentEl);
+      const preEl = contentEl.querySelector('pre');
+      if (preEl instanceof HTMLElement) {
+        resizeObserver.observe(preEl);
+      }
     }
-    return () => observer.disconnect();
-  }, [children, showLineNumbers, skeleton, linesCount, maxHeight]);
+
+    let mutationObserver: MutationObserver | undefined;
+    if (codeEl && typeof MutationObserver !== 'undefined') {
+      mutationObserver = new MutationObserver(() => {
+        updateScrollable();
+        syncLines();
+      });
+      mutationObserver.observe(codeEl, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+    }
+
+    return () => {
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+    };
+  }, [children, showLineNumbers, skeleton, maxHeight]);
 
   const showLines = showLineNumbers && linesCount > 1;
+  const trimmedAriaLabel = ariaLabel?.trim();
+  const trimmedTitle = title?.trim();
+  const hasExplicitName = Boolean(trimmedAriaLabel) || Boolean(trimmedTitle);
   const resolvedAriaLabel =
-    ariaLabel ?? (title ? t('codeBlockWithTitle', { title }) : t('codeBlock'));
-  const hasExplicitName = ariaLabel !== undefined || Boolean(title);
+    trimmedAriaLabel ||
+    (trimmedTitle ? t('codeBlockWithTitle', { title: trimmedTitle }) : t('codeBlock'));
   const regionAriaLabel = hasExplicitName ? resolvedAriaLabel : undefined;
 
   return (
@@ -180,13 +191,12 @@ const CodeBlockUiImpl = (props: CodeBlockUiProps) => {
       {...restProps}
       ref={ref}
       className={classNames(styles.blockContainer, className)}
-      data-testid="code-block"
+      data-testid={testId}
       role={hasExplicitName ? 'region' : undefined}
-      aria-label={hasExplicitName ? regionAriaLabel : undefined}
+      aria-label={regionAriaLabel}
       data-variant="block"
       data-size={size}
       data-skeleton={skeleton || undefined}
-      aria-busy={skeleton || undefined}
       onKeyDown={onKeyDown}
     >
       {skeleton ? (
@@ -205,6 +215,7 @@ const CodeBlockUiImpl = (props: CodeBlockUiProps) => {
             copyable={copyable}
             isCopied={isCopied}
             isError={copyError}
+            isCopying={isCopying}
             onCopy={onCopy}
             disabled={disabled}
             icons={icons}

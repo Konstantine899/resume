@@ -1,12 +1,12 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
 import { Code, CODE_LANGUAGES, CODE_SIZES, CODE_VARIANTS } from '@/shared/ui/Code';
+import type { CodeInlineProps } from '@/shared/ui/Code';
 import { Download, Mail } from 'lucide-react';
-import buttonWithIconStyles from '../../Button/ui/ButtonWithIcon/ButtonWithIcon.module.scss';
 import codeBlockStyles from './CodeBlock/CodeBlock.module.scss';
 import codeInlineStyles from './CodeInlineUi.module.scss';
 
@@ -17,7 +17,7 @@ vi.mock('@/shared/lib/i18n/hooks', () => ({
         copy: 'Copy',
         copied: 'Copied!',
         copyCode: 'Copy code',
-        clickToCopy: 'Click to copy code',
+        clickToCopy: 'Copy code',
         codeCopied: 'Code copied to clipboard',
         codeCopyFailed: 'Failed to copy code',
         codeBlock: 'Code block',
@@ -150,6 +150,11 @@ describe('Code (Integration)', () => {
           code
         </Code>
       );
+      const inlineAriaBusyProps: CodeInlineProps = {
+        children: 'code',
+        // @ts-expect-error aria-busy is component-managed on inline
+        'aria-busy': true,
+      };
 
       expect(validInline).toBeTruthy();
       expect(validBlock).toBeTruthy();
@@ -158,6 +163,7 @@ describe('Code (Integration)', () => {
       expect(invalidShowLineNumbers).toBeTruthy();
       expect(invalidMaxHeight).toBeTruthy();
       expect(invalidAsChild).toBeTruthy();
+      expect(inlineAriaBusyProps).toBeTruthy();
     });
   });
 
@@ -267,7 +273,35 @@ describe('Code (Integration)', () => {
         </Code>
       );
       const skeletonRoot = screen.getByRole('status');
-      expect(skeletonRoot.style.getPropertyValue('--code-skeleton-max-height')).toBe('180px');
+      expect(skeletonRoot.style.getPropertyValue('--code-skeleton-content-height')).toBe('180px');
+    });
+
+    it('пробрасывает props и ref на inline-скелетон через публичный Code', () => {
+      const ref = createRef<HTMLElement>();
+      render(
+        <Code variant="inline" skeleton ref={ref} id="code-skeleton" data-testid="custom-skeleton">
+          const x = 10;
+        </Code>
+      );
+
+      const skeleton = screen.getByTestId('custom-skeleton');
+      expect(skeleton).toHaveAttribute('id', 'code-skeleton');
+      expect(skeleton).toHaveAttribute('aria-busy', 'true');
+      expect(ref.current).toBe(skeleton);
+    });
+
+    it('не выставляет aria-busy на корне block-скелетона и сохраняет loading-статус', () => {
+      render(
+        <Code variant="block" skeleton>
+          const x = 10;
+        </Code>
+      );
+
+      const block = screen.getByTestId('code-block');
+      expect(block).not.toHaveAttribute('aria-busy');
+      const status = screen.getByRole('status');
+      expect(status).toHaveAttribute('aria-busy', 'true');
+      expect(status).toHaveAccessibleName('loading');
     });
 
     it('пробрасывает icons, copyButtonSize и copyTimeout в block copy button', async () => {
@@ -285,7 +319,7 @@ describe('Code (Integration)', () => {
       );
 
       const button = screen.getByTestId('code-copy-button');
-      expect(button).toHaveClass(resolveCssModuleKey(buttonWithIconStyles, 'lg'));
+      expect(button).toHaveAttribute('data-size', 'lg');
       expect(button.querySelector('svg')?.getAttribute('class')).toContain('lucide-download');
 
       fireEvent.click(button);
@@ -592,7 +626,7 @@ describe('Code (Integration)', () => {
       const button = screen.getByTestId('code-copy-button');
       expect(button).toHaveTextContent('Copy');
       expect(button).toHaveAttribute('aria-label', 'Copy code');
-      expect(button).toHaveClass(resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-danger'));
+      expect(button).toHaveAttribute('data-color-scheme', 'danger');
       expect(button.querySelector('svg')?.getAttribute('class')).toContain('lucide-triangle-alert');
     });
 
@@ -608,6 +642,57 @@ describe('Code (Integration)', () => {
 
       expect(childOnKeyDown).toHaveBeenCalledTimes(1);
       expect(mockWriteText).not.toHaveBeenCalled();
+    });
+
+    it('выставляет busy во время pending writeText для inline и block и сбрасывает после settle', async () => {
+      let resolveInline!: () => void;
+      mockWriteText.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          resolveInline = resolve;
+        })
+      );
+      const inlineRender = render(
+        <Code variant="inline" copyable>
+          npm install test
+        </Code>
+      );
+      fireEvent.click(screen.getByTestId('code-inline'));
+      const inlineEl = screen.getByTestId('code-inline');
+      expect(inlineEl).toHaveAttribute('aria-busy', 'true');
+
+      await act(async () => {
+        resolveInline();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(inlineEl).not.toHaveAttribute('aria-busy');
+      expect(screen.getByRole('status')).toHaveTextContent('Code copied to clipboard');
+      inlineRender.unmount();
+
+      let resolveBlock!: () => void;
+      mockWriteText.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          resolveBlock = resolve;
+        })
+      );
+      render(
+        <Code variant="block" copyable>
+          const x = 10;
+        </Code>
+      );
+      fireEvent.click(screen.getByTestId('code-copy-button'));
+      const button = screen.getByTestId('code-copy-button');
+      expect(button).toHaveAttribute('aria-busy', 'true');
+      expect(button).toHaveAttribute('data-state', 'loading');
+      expect(screen.getByTestId('code-block')).not.toHaveAttribute('aria-busy');
+
+      await act(async () => {
+        resolveBlock();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(button).not.toHaveAttribute('aria-busy');
+      expect(button).toHaveAttribute('data-state', 'idle');
     });
 
     it('копирует один раз при Enter на кнопке копирования block', async () => {

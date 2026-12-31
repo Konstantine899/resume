@@ -121,10 +121,10 @@
 // CODE BLOCK SURFACE — moved from Hero .codeBlock (P9)
 
 // ============================================
-.codeBlock {
+.skillsSection .codeBlock {
   width: 100%;
   max-width: 100%;
-  height: 400px;
+  min-height: 400px;
   padding: $spacing-md;
   background: var(--code-bg);
   border: 1px solid var(--color-accent-tint-20);

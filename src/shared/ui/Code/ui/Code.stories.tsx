@@ -5,24 +5,25 @@
 // CSF3 (Component Story Format 3) с interaction tests.
 //
 // Группы:
-//   Inline   (8): Default, Sizes, Copyable, AsChild, Disabled, Copy Error,
-//                 Public Props, Skeleton
-//   Block   (12): Default, With Line Numbers, With Line Numbers Short,
+//   Inline   (10): Default, Sizes, Copyable, AsChild, AsChild Interactive,
+//                  Disabled, Copy Error, Public Props, Long Ellipsis, Skeleton
+//   Block   (13): Default, With Line Numbers, With Line Numbers Short,
 //                 With Line Numbers Overflowing, Copy, Copy Error, SkillsCode,
-//                 Custom Icons, Copy Button Size, Custom Max Height, Disabled, Skeleton
+//                 Custom Icons, Copy Button Size, Custom Max Height, Disabled, Skeleton,
+//                 Skeleton Header Geometry
 // ============================================
 
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { createRef } from 'react';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
+import { i18n } from '@/shared/lib/i18n';
 import { Code, CODE_LANGUAGES, CODE_SIZES, CODE_VARIANTS } from '@/shared/ui/Code';
 import { Download, Sparkles } from 'lucide-react';
-import i18n from '@/shared/lib/i18n/config/i18n';
-import buttonWithIconStyles from '../../Button/ui/ButtonWithIcon/ButtonWithIcon.module.scss';
 import codeBlockStyles from './CodeBlock/CodeBlock.module.scss';
 import codeBlockHeaderStyles from './CodeBlockHeader/CodeBlockHeader.module.scss';
 import codeInlineStyles from './CodeInlineUi.module.scss';
+import codeSkeletonStyles from './CodeSkeleton/CodeSkeleton.module.scss';
 
 const publicPropsRef = createRef<HTMLElement>();
 
@@ -148,8 +149,24 @@ type Story = StoryObj<typeof meta>;
 // Helpers — моки Clipboard API
 // ============================================
 
+const classSelector = (styles: Record<string, string>, key: string): string => {
+  const className = resolveCssModuleKey(styles, key);
+  if (!className) {
+    throw new Error(`CSS module class "${key}" is not defined`);
+  }
+  return `.${className}`;
+};
+
+const restoreClipboardDescriptor = (descriptor: PropertyDescriptor | undefined): void => {
+  if (descriptor) {
+    Object.defineProperty(navigator, 'clipboard', descriptor);
+  } else {
+    Reflect.deleteProperty(navigator, 'clipboard');
+  }
+};
+
 function mockClipboardSuccess() {
-  const originalClipboard = navigator.clipboard;
+  const originalDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
   const writeText = fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', {
     value: { writeText },
@@ -158,18 +175,12 @@ function mockClipboardSuccess() {
   });
   return {
     writeText,
-    restore: () => {
-      Object.defineProperty(navigator, 'clipboard', {
-        value: originalClipboard,
-        configurable: true,
-        writable: true,
-      });
-    },
+    restore: () => restoreClipboardDescriptor(originalDescriptor),
   };
 }
 
 function mockClipboardError() {
-  const originalClipboard = navigator.clipboard;
+  const originalDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
   let lastRejection: Promise<never> | undefined;
   const writeText = fn(() => {
     const rejection = Promise.reject(new Error('Clipboard permission denied'));
@@ -184,13 +195,7 @@ function mockClipboardError() {
   return {
     writeText,
     getLastRejection: () => lastRejection,
-    restore: () => {
-      Object.defineProperty(navigator, 'clipboard', {
-        value: originalClipboard,
-        configurable: true,
-        writable: true,
-      });
-    },
+    restore: () => restoreClipboardDescriptor(originalDescriptor),
   };
 }
 
@@ -214,6 +219,44 @@ export const InlineDefault: Story = {
     // Убеждаемся, что это inline — нет pre-обёртки
     expect(codeEl.closest('pre')).toBeNull();
     expect(codeEl).toHaveAttribute('data-size', 'md');
+  },
+};
+
+// ============================================
+// 1b. Inline / Long Ellipsis
+// ============================================
+
+const LONG_INLINE_COMMAND =
+  'npm install --save-dev @storybook/react-vite storybook @storybook/addon-essentials';
+
+export const InlineLongEllipsis: Story = {
+  name: 'Inline / Long Ellipsis',
+  args: {
+    children: LONG_INLINE_COMMAND,
+    variant: 'inline',
+    size: 'md',
+  },
+  render: (args) => (
+    <div style={{ width: '180px' }}>
+      <Code {...args} />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const codeEl = canvas.getByTestId('code-inline');
+    const container = codeEl.parentElement;
+    expect(container).toBeInstanceOf(HTMLElement);
+    if (!(container instanceof HTMLElement)) {
+      return;
+    }
+    const containerWidth = container.getBoundingClientRect().width;
+    expect(containerWidth).toBeGreaterThan(0);
+    expect(codeEl.getBoundingClientRect().width).toBeLessThanOrEqual(containerWidth + 1);
+    expect(codeEl.scrollWidth).toBeGreaterThan(codeEl.clientWidth);
+    const computed = getComputedStyle(codeEl);
+    expect(computed.textOverflow).toBe('ellipsis');
+    expect(computed.overflow).toBe('hidden');
+    expect(computed.whiteSpace).toBe('nowrap');
   },
 };
 
@@ -274,6 +317,14 @@ export const InlineCopyable: Story = {
       await waitFor(() => {
         expect(writeText).toHaveBeenCalledWith('npm install @storybook/react');
         expect(codeEl).toHaveClass(resolveCssModuleKey(codeInlineStyles, 'copied'));
+        const statuses = canvas.getAllByRole('status');
+        expect(statuses).toHaveLength(1);
+        const status = statuses[0];
+        expect(status).toBeDefined();
+        if (!status) return;
+        expect(status).toHaveClass(resolveCssModuleKey(codeInlineStyles, 'statusSuccess'));
+        expect(status).not.toHaveClass(resolveCssModuleKey(codeInlineStyles, 'srOnly'));
+        expect(status.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
       });
     } finally {
       restoreClipboard();
@@ -307,6 +358,44 @@ export const InlineAsChild: Story = {
       await waitFor(() => {
         expect(writeText).toHaveBeenCalledWith('npm install @storybook/react');
       });
+    } finally {
+      restoreClipboard();
+    }
+  },
+};
+
+// ============================================
+// 3b-2. Inline / AsChild Interactive
+// ============================================
+
+export const InlineAsChildInteractive: Story = {
+  name: 'Inline / AsChild Interactive',
+  args: {
+    children: <button type="button">npm install @storybook/react</button>,
+    variant: 'inline',
+    copyable: true,
+    asChild: true,
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const { restore: restoreClipboard, writeText } = mockClipboardSuccess();
+    try {
+      const codeEl = canvas.getByTestId('code-inline');
+      expect(codeEl.tagName).toBe('BUTTON');
+      expect(codeEl).toHaveAttribute('type', 'button');
+      expect(codeEl).toHaveTextContent('npm install @storybook/react');
+      expect(codeEl).not.toHaveAttribute('role');
+      expect(codeEl).not.toHaveAttribute('tabindex');
+      expect(codeEl).not.toHaveAttribute('aria-describedby');
+      expect(canvas.queryByRole('status')).toBeNull();
+      expect(codeEl).not.toHaveAttribute('data-size');
+      expect(codeEl).not.toHaveAttribute('data-variant');
+      for (const key of ['code', 'md', 'copyable', 'copied', 'error']) {
+        expect(codeEl).not.toHaveClass(resolveCssModuleKey(codeInlineStyles, key));
+      }
+
+      await userEvent.click(codeEl);
+      expect(writeText).not.toHaveBeenCalled();
     } finally {
       restoreClipboard();
     }
@@ -470,7 +559,7 @@ export const BlockWithLineNumbers: Story = {
     expect(canvas.getByText('greet.ts')).toBeInTheDocument();
     expect(canvas.getByText(STORY_LANGUAGE)).toBeInTheDocument();
     // Проверяем line numbers
-    const lineNumbers = block.querySelectorAll(`.${codeBlockStyles.lineNumber}`);
+    const lineNumbers = block.querySelectorAll(classSelector(codeBlockStyles, 'lineNumber'));
     expect(lineNumbers.length).toBeGreaterThan(1);
     expect(lineNumbers[0]).toHaveTextContent('1');
   },
@@ -499,12 +588,14 @@ export const BlockWithLineNumbersShort: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const block = canvas.getByTestId('code-block');
-    const content = canvasElement.querySelector(`.${codeBlockStyles.blockContent}`);
+    const content = canvasElement.querySelector(classSelector(codeBlockStyles, 'blockContent'));
     expect(content).toBeInstanceOf(HTMLElement);
     if (!(content instanceof HTMLElement)) {
       return;
     }
-    expect(block.querySelector(`.${codeBlockStyles.lineNumbers}`)).toBeInstanceOf(HTMLElement);
+    expect(block.querySelector(classSelector(codeBlockStyles, 'lineNumbers'))).toBeInstanceOf(
+      HTMLElement
+    );
     expect(content.clientWidth).toBeGreaterThan(0);
     // Короткий код с gutter не должен создавать горизонтальный overflow
     expect(content.scrollWidth).toBeLessThanOrEqual(content.clientWidth);
@@ -537,13 +628,13 @@ export const BlockWithLineNumbersOverflow: Story = {
     </div>
   ),
   play: async ({ canvasElement }) => {
-    const content = canvasElement.querySelector(`.${codeBlockStyles.blockContent}`);
+    const content = canvasElement.querySelector(classSelector(codeBlockStyles, 'blockContent'));
     expect(content).toBeInstanceOf(HTMLElement);
     if (!(content instanceof HTMLElement)) {
       return;
     }
     const pre = content.querySelector('pre');
-    const lineNumbers = content.querySelector(`.${codeBlockStyles.lineNumbers}`);
+    const lineNumbers = content.querySelector(classSelector(codeBlockStyles, 'lineNumbers'));
     expect(pre).toBeInstanceOf(HTMLElement);
     expect(lineNumbers).toBeInstanceOf(HTMLElement);
     if (!(pre instanceof HTMLElement) || !(lineNumbers instanceof HTMLElement)) {
@@ -673,9 +764,7 @@ export const BlockCopyError: Story = {
       await waitFor(() => {
         expect(copyButton).toHaveTextContent('Copy');
         expect(copyButton.getAttribute('aria-label')).toBe('Copy code');
-        expect(copyButton).toHaveClass(
-          resolveCssModuleKey(buttonWithIconStyles, 'color-scheme-danger')
-        );
+        expect(copyButton).toHaveAttribute('data-color-scheme', 'danger');
         expect(copyButton.querySelector('svg')?.getAttribute('class')).toContain(
           'lucide-triangle-alert'
         );
@@ -728,7 +817,7 @@ export const BlockSkillsCode: Story = {
       // Проверяем line numbers (SkillsCode содержит много строк)
       const lineNumbers = canvas
         .getByTestId('code-block')
-        .querySelectorAll(`.${codeBlockStyles.lineNumber}`);
+        .querySelectorAll(classSelector(codeBlockStyles, 'lineNumber'));
       expect(lineNumbers.length).toBeGreaterThan(5);
 
       // Проверяем копирование с SkillsCode
@@ -792,7 +881,7 @@ export const BlockCopyButtonSize: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const copyButton = canvas.getByTestId('code-copy-button');
-    expect(copyButton).toHaveClass(resolveCssModuleKey(buttonWithIconStyles, 'lg'));
+    expect(copyButton).toHaveAttribute('data-size', 'lg');
   },
 };
 
@@ -816,7 +905,7 @@ export const BlockCustomMaxHeight: Story = {
     </div>
   ),
   play: async ({ canvasElement }) => {
-    const content = canvasElement.querySelector(`.${codeBlockStyles.blockContent}`);
+    const content = canvasElement.querySelector(classSelector(codeBlockStyles, 'blockContent'));
     expect(content).toBeInstanceOf(HTMLElement);
     if (!(content instanceof HTMLElement)) {
       return;
@@ -895,20 +984,103 @@ export const BlockSkeleton: Story = {
     const block = canvas.getByTestId('code-block');
     expect(block).toBeInTheDocument();
     expect(block).toHaveAttribute('data-skeleton', 'true');
-    expect(block).toHaveAttribute('aria-busy', 'true');
+    expect(block).not.toHaveAttribute('aria-busy');
     expect(block).not.toHaveAttribute('tabindex');
     // Header skeleton placeholders instead of real text
     expect(canvas.queryByText('developer.ts')).not.toBeInTheDocument();
     expect(canvas.queryByText(STORY_LANGUAGE)).not.toBeInTheDocument();
-    // Skeleton elements — header placeholders + content skeleton carry data-skeleton
+    // The single nested CodeSkeleton root owns data-skeleton/loading semantics.
     const innerSkeletons = block.querySelectorAll('[data-skeleton="true"]');
-    expect(innerSkeletons.length).toBeGreaterThanOrEqual(1);
-    // Each skeleton has correct attributes
-    innerSkeletons.forEach((s) => {
-      expect(s).toHaveAttribute('data-skeleton', 'true');
-    });
+    expect(innerSkeletons).toHaveLength(1);
+    expect(innerSkeletons[0]).toHaveAttribute('data-skeleton', 'true');
+    expect(innerSkeletons[0]).toHaveAttribute('aria-busy', 'true');
     // maxHeight передаётся в block-скелетон через CSS-переменную
     const skeletonRoot = canvas.getByRole('status');
-    expect(skeletonRoot.style.getPropertyValue('--code-skeleton-max-height')).toBe('180px');
+    expect(skeletonRoot).toBe(innerSkeletons[0]);
+    expect(skeletonRoot).toHaveAttribute('aria-busy', 'true');
+    expect(skeletonRoot).toHaveAttribute('aria-label');
+    expect(skeletonRoot.style.getPropertyValue('--code-skeleton-content-height')).toBe('180px');
+  },
+};
+
+// ============================================
+// 11. Block / Skeleton Header Geometry
+// ============================================
+
+export const BlockSkeletonHeaderGeometry: Story = {
+  name: 'Block / Skeleton Header Geometry',
+  args: {
+    children: skillsCodeContent,
+    variant: 'block',
+    title: 'developer.ts',
+    language: STORY_LANGUAGE,
+    copyable: true,
+    showLineNumbers: true,
+    skeleton: true,
+  },
+  render: (args) => (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 'var(--space-4)',
+        width: STORY_CONTAINER_WIDTH,
+      }}
+    >
+      <Code {...args} skeleton={false} />
+      <Code {...args} skeleton />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const realHeader = canvasElement.querySelector(
+      classSelector(codeBlockHeaderStyles, 'blockHeader')
+    );
+    const skeletonHeader = canvasElement.querySelector(classSelector(codeSkeletonStyles, 'header'));
+    expect(realHeader).toBeInstanceOf(HTMLElement);
+    expect(skeletonHeader).toBeInstanceOf(HTMLElement);
+    if (!(realHeader instanceof HTMLElement) || !(skeletonHeader instanceof HTMLElement)) {
+      return;
+    }
+    const realHeaderStyle = getComputedStyle(realHeader);
+    const skeletonHeaderStyle = getComputedStyle(skeletonHeader);
+    for (const property of [
+      'paddingTop',
+      'paddingRight',
+      'paddingBottom',
+      'paddingLeft',
+      'gap',
+      'alignItems',
+    ] as const) {
+      expect(skeletonHeaderStyle[property]).toBe(realHeaderStyle[property]);
+    }
+
+    const realDots = realHeader.querySelector(classSelector(codeBlockHeaderStyles, 'terminalDots'));
+    const skeletonDots = skeletonHeader.querySelector(
+      classSelector(codeSkeletonStyles, 'terminalDots')
+    );
+    expect(realDots).toBeInstanceOf(HTMLElement);
+    expect(skeletonDots).toBeInstanceOf(HTMLElement);
+    if (!(realDots instanceof HTMLElement) || !(skeletonDots instanceof HTMLElement)) {
+      return;
+    }
+    const realDotsStyle = getComputedStyle(realDots);
+    const skeletonDotsStyle = getComputedStyle(skeletonDots);
+    expect(skeletonDotsStyle.gap).toBe(realDotsStyle.gap);
+    expect(skeletonDotsStyle.flexShrink).toBe(realDotsStyle.flexShrink);
+    expect(skeletonDotsStyle.flexShrink).toBe('0');
+
+    const realTitle = realHeader.querySelector(classSelector(codeBlockHeaderStyles, 'blockTitle'));
+    const skeletonTitle = skeletonHeader.querySelector(classSelector(codeSkeletonStyles, 'title'));
+    expect(realTitle).toBeInstanceOf(HTMLElement);
+    expect(skeletonTitle).toBeInstanceOf(HTMLElement);
+    if (!(realTitle instanceof HTMLElement) || !(skeletonTitle instanceof HTMLElement)) {
+      return;
+    }
+    const realTitleStyle = getComputedStyle(realTitle);
+    const skeletonTitleStyle = getComputedStyle(skeletonTitle);
+    expect(skeletonTitleStyle.gap).toBe(realTitleStyle.gap);
+    expect(skeletonTitleStyle.alignItems).toBe(realTitleStyle.alignItems);
+    expect(skeletonTitleStyle.minWidth).toBe(realTitleStyle.minWidth);
+    expect(skeletonTitleStyle.minWidth).toBe('0px');
   },
 };

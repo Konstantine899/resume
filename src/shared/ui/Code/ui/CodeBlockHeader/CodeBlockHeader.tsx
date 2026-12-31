@@ -19,6 +19,8 @@ export interface CodeBlockHeaderProps {
   isCopied?: boolean;
   /** Ошибка копирования */
   isError?: boolean;
+  /** Копирование в процессе (pending clipboard write) */
+  isCopying?: boolean;
   /** Callback копирования */
   onCopy?: () => void;
   /** Отключить */
@@ -42,6 +44,9 @@ export interface CodeBlockHeaderProps {
  * @param disabled - Отключить копирование
  * @param icons - Кастомные иконки copy/copied
  * @param copyButtonSize - Размер кнопки копирования
+ *
+ * Copy button несёт стабильные `data-size` и `data-color-scheme` атрибуты
+ * как тестовые/стилевые хуки вместо зависимости от внутренних классов кнопки.
  */
 const CodeBlockHeaderInner = ({
   language,
@@ -49,6 +54,7 @@ const CodeBlockHeaderInner = ({
   copyable = CODE_DEFAULTS.copyable,
   isCopied = false,
   isError = false,
+  isCopying = false,
   onCopy,
   disabled = CODE_DEFAULTS.disabled,
   icons,
@@ -57,6 +63,7 @@ const CodeBlockHeaderInner = ({
   const { t } = useLanguage();
   const copiedLabel = isCopied ? t('copied') : undefined;
   const showError = isError && !isCopied;
+  const colorScheme = isCopied ? 'success' : showError ? 'danger' : 'brand';
 
   return (
     <div className={styles.blockHeader}>
@@ -86,7 +93,7 @@ const CodeBlockHeaderInner = ({
       {copyable && !disabled && (
         <ButtonWithIcon
           variant="primary"
-          colorScheme={isCopied ? 'success' : showError ? 'danger' : 'brand'}
+          colorScheme={colorScheme}
           size={copyButtonSize}
           leftIcon={
             <Icon
@@ -102,8 +109,11 @@ const CodeBlockHeaderInner = ({
             />
           }
           onClick={onCopy}
+          loading={isCopying}
           aria-label={copiedLabel ?? t('copyCode')}
           data-testid="code-copy-button"
+          data-size={copyButtonSize}
+          data-color-scheme={colorScheme}
           className={styles.copyButton}
         >
           {copiedLabel ?? t('copy')}
