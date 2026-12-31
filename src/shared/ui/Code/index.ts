@@ -17,5 +17,6 @@ export type {
   CodeVariant,
   CodeLanguage,
   KnownCodeLanguage,
+  CodeTokenType,
   CodeIcons,
 } from './model/types';

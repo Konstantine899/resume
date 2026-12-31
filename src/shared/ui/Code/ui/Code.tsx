@@ -1,10 +1,38 @@
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useRef } from 'react';
 import type { CodeProps } from '../model/types';
 import { CODE_DEFAULTS } from '../model/constants';
 import { useCopyCode } from '../lib/hooks/useCopyCode';
 import { omitProps } from '../lib/utils/omitProps';
 import { CodeInlineUi } from './CodeInlineUi';
 import { CodeBlockUi } from './CodeBlock/CodeBlock';
+
+const CODE_SHARED_OMIT_KEYS = [
+  'variant',
+  'children',
+  'size',
+  'copyable',
+  'className',
+  'onCopy',
+  'onCopyResult',
+  'disabled',
+  'ariaLabel',
+  'skeleton',
+  'copyTimeout',
+  'onKeyDown',
+] as const;
+
+const CODE_BLOCK_OMIT_KEYS = [
+  ...CODE_SHARED_OMIT_KEYS,
+  'ref',
+  'language',
+  'showLineNumbers',
+  'maxHeight',
+  'title',
+  'icons',
+  'copyButtonSize',
+] as const;
+
+const CODE_INLINE_OMIT_KEYS = [...CODE_SHARED_OMIT_KEYS, 'ref', 'asChild'] as const;
 
 /**
  * Code Component
@@ -40,59 +68,24 @@ export const Code = (props: CodeProps) => {
     getText,
   });
 
-  const commonProps = useMemo(
-    () => ({
-      size,
-      copyable,
-      disabled,
-      className,
-      ariaLabel,
-      skeleton,
-      isCopied,
-      isError,
-      isCopying,
-      onCopy: handleCopy,
-      onKeyDown,
-      contentRef,
-    }),
-    [
-      size,
-      copyable,
-      disabled,
-      className,
-      ariaLabel,
-      skeleton,
-      isCopied,
-      isError,
-      isCopying,
-      handleCopy,
-      onKeyDown,
-    ]
-  );
+  const commonProps = {
+    size,
+    copyable,
+    disabled,
+    className,
+    ariaLabel,
+    skeleton,
+    isCopied,
+    isError,
+    isCopying,
+    onCopy: handleCopy,
+    onKeyDown,
+    contentRef,
+  };
 
   if (props.variant === 'block') {
     const { ref, language, showLineNumbers, maxHeight, title, icons, copyButtonSize } = props;
-    const nativeProps = omitProps(props, [
-      'variant',
-      'children',
-      'size',
-      'copyable',
-      'className',
-      'onCopy',
-      'onCopyResult',
-      'disabled',
-      'ariaLabel',
-      'skeleton',
-      'copyTimeout',
-      'onKeyDown',
-      'ref',
-      'language',
-      'showLineNumbers',
-      'maxHeight',
-      'title',
-      'icons',
-      'copyButtonSize',
-    ]);
+    const nativeProps = omitProps(props, CODE_BLOCK_OMIT_KEYS);
 
     return (
       <CodeBlockUi
@@ -112,22 +105,7 @@ export const Code = (props: CodeProps) => {
   }
 
   const { ref, asChild } = props;
-  const nativeProps = omitProps(props, [
-    'variant',
-    'children',
-    'size',
-    'copyable',
-    'className',
-    'onCopy',
-    'onCopyResult',
-    'disabled',
-    'ariaLabel',
-    'skeleton',
-    'copyTimeout',
-    'onKeyDown',
-    'ref',
-    'asChild',
-  ]);
+  const nativeProps = omitProps(props, CODE_INLINE_OMIT_KEYS);
 
   return (
     <CodeInlineUi {...nativeProps} {...commonProps} ref={ref} asChild={asChild}>

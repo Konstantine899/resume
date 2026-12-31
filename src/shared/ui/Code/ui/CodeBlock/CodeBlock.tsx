@@ -175,11 +175,15 @@ const CodeBlockUiImpl = (props: CodeBlockUiProps) => {
       resizeObserver?.disconnect();
       mutationObserver?.disconnect();
     };
+    // `children` остаётся в зависимостях: смена идентичности children означает,
+    // что React может заменить code-поддерево, а этот layout effect синхронен
+    // в отличие от асинхронного MutationObserver; пересоздание observer'ов дёшево.
   }, [children, showLineNumbers, skeleton, maxHeight]);
 
   const showLines = showLineNumbers && linesCount > 1;
   const trimmedAriaLabel = ariaLabel?.trim();
   const trimmedTitle = title?.trim();
+  const displayTitle = trimmedTitle || undefined;
   const hasExplicitName = Boolean(trimmedAriaLabel) || Boolean(trimmedTitle);
   const resolvedAriaLabel =
     trimmedAriaLabel ||
@@ -203,7 +207,7 @@ const CodeBlockUiImpl = (props: CodeBlockUiProps) => {
         <CodeSkeleton
           variant="block"
           language={language}
-          title={title}
+          title={displayTitle}
           copyable={copyEnabled}
           maxHeight={maxHeight}
         />
@@ -211,7 +215,7 @@ const CodeBlockUiImpl = (props: CodeBlockUiProps) => {
         <>
           <CodeBlockHeader
             language={language}
-            title={title}
+            title={displayTitle}
             copyable={copyable}
             isCopied={isCopied}
             isError={copyError}

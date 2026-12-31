@@ -4,11 +4,13 @@ import type { ComponentPropsWithoutRef, Ref } from 'react';
 
 /**
  * Контракт подсветки синтаксиса для `variant="block"`:
- * consumers помечают потомков атрибутом
- * `data-code-token="keyword|string|number|punctuation|property"`.
+ * consumers помечают потомков атрибутом `data-code-token` со значением типа
+ * `CodeTokenType` (`'keyword' | 'string' | 'number' | 'punctuation' | 'property'`).
  * Соответствующие стили scoped под `.blockContainer` в `CodeBlock.module.scss`;
  * глобальные классы не используются, и потребители не должны на них полагаться.
  */
+
+export type CodeTokenType = 'keyword' | 'string' | 'number' | 'punctuation' | 'property';
 
 export type CodeSize = 'sm' | 'md' | 'lg';
 export type CodeVariant = 'inline' | 'block';
@@ -58,7 +60,10 @@ interface CodeCommonProps {
   copyTimeout?: number;
   /** Внешний keydown на корневом элементе (inline: перед активацией копирования; block: на region-контейнере) */
   onKeyDown?: (e: React.KeyboardEvent<HTMLElement>) => void;
-  /** Accessibility label (имеет приоритет над нативным/дочерним aria-label) */
+  /**
+   * Accessibility label (имеет приоритет над нативным/дочерним aria-label;
+   * обрезается по краям, пустая/пробельная строка игнорируется)
+   */
   ariaLabel?: string;
 }
 

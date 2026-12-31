@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { cloneElement, createRef, forwardRef, Fragment } from 'react';
-import type { KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react';
+import type { HTMLAttributes, KeyboardEvent as ReactKeyboardEvent, ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolveCssModuleKey } from '@/shared/lib/utils';
 import { CodeInlineUi } from './CodeInlineUi';
@@ -335,6 +335,18 @@ describe('CodeInlineUi', () => {
       expect(codeEl).not.toHaveAttribute('role');
       expect(codeEl).not.toHaveAttribute('tabIndex');
     });
+
+    it('обрезает пробелы ariaLabel у нативного code', () => {
+      render(<CodeInlineUi ariaLabel="  Explicit  ">const x = 10;</CodeInlineUi>);
+
+      expect(screen.getByTestId('code-inline')).toHaveAttribute('aria-label', 'Explicit');
+    });
+
+    it('игнорирует пробельный ariaLabel у нативного code', () => {
+      render(<CodeInlineUi ariaLabel="   ">const x = 10;</CodeInlineUi>);
+
+      expect(screen.getByTestId('code-inline')).not.toHaveAttribute('aria-label');
+    });
   });
 
   describe('Keyboard', () => {
@@ -488,6 +500,7 @@ describe('CodeInlineUi', () => {
       ['a[href]', <a href="#docs">docs</a>],
       ['button', <button type="button">code</button>],
       ['role=button div', <span role="button">code</span>],
+      ['tabIndex=-1 span', <span tabIndex={-1}>code</span>],
       [
         'nested link',
         <span>
@@ -532,6 +545,44 @@ describe('CodeInlineUi', () => {
         expect(handleCopy).not.toHaveBeenCalled();
       }
     );
+
+    it.each([
+      ['-1', '-1'],
+      ['2', '2'],
+    ] as Array<[string, string]>)(
+      'считает строковый tabIndex="%s" интерактивным и не навязывает copy-контракт',
+      (_name, tabIndex) => {
+        const child = cloneElement(<span>code</span>, {
+          tabIndex,
+        } as unknown as HTMLAttributes<HTMLSpanElement>);
+        render(<CodeInlineUi copyable>{child}</CodeInlineUi>);
+
+        const codeEl = screen.getByTestId('code-inline');
+        expect(codeEl).not.toHaveAttribute('role');
+        expect(codeEl).not.toHaveAttribute('tabIndex');
+        expect(codeEl).not.toHaveAttribute('aria-describedby');
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      }
+    );
+
+    it('не считает невалидный строковый tabIndex="abc" интерактивным и сохраняет copy-контракт', () => {
+      const handleCopy = vi.fn();
+      const child = cloneElement(<span>code</span>, {
+        tabIndex: 'abc',
+      } as unknown as HTMLAttributes<HTMLSpanElement>);
+      render(
+        <CodeInlineUi copyable onCopy={handleCopy}>
+          {child}
+        </CodeInlineUi>
+      );
+
+      const codeEl = screen.getByTestId('code-inline');
+      expect(codeEl).toHaveAttribute('role', 'button');
+      expect(codeEl).toHaveAttribute('tabIndex', '0');
+      expect(codeEl).toHaveAttribute('aria-describedby');
+      fireEvent.click(codeEl);
+      expect(handleCopy).toHaveBeenCalledTimes(1);
+    });
 
     it('не выставляет aria-busy на inline-корне, если копирование недоступно из-за интерактивного потомка', () => {
       render(
@@ -1118,6 +1169,167 @@ describe('CodeInlineUi', () => {
 
       const el = screen.getByTestId('code-inline');
       expect(el).toHaveAttribute('aria-label', 'Child label');
+    });
+
+    it('не считает copyable asChild span с tabIndex=-1 копируемым и не добавляет role', () => {
+      const handleCopy = vi.fn();
+      render(
+        <CodeInlineUi asChild copyable onCopy={handleCopy}>
+          <span tabIndex={-1}>code</span>
+        </CodeInlineUi>
+      );
+
+      const el = screen.getByTestId('code-inline');
+      expect(el).toHaveAttribute('tabIndex', '-1');
+      expect(el).not.toHaveAttribute('role');
+      expect(el).not.toHaveAttribute('aria-describedby');
+      expect(el).not.toHaveClass(resolveCssModuleKey(styles, 'copyable'));
+      expect(screen.queryByText('Copy code')).not.toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      fireEvent.click(el);
+      expect(handleCopy).not.toHaveBeenCalled();
+    });
+
+    it('выставляет aria-busy на copyable asChild-span во время копирования и снимает при false', () => {
+      const { rerender } = render(
+        <CodeInlineUi asChild copyable isCopying>
+          <span>code</span>
+        </CodeInlineUi>
+      );
+
+      let el = screen.getByTestId('code-inline');
+      expect(el).toHaveAttribute('aria-busy', 'true');
+
+      rerender(
+        <CodeInlineUi asChild copyable isCopying={false}>
+          <span>code</span>
+        </CodeInlineUi>
+      );
+      el = screen.getByTestId('code-inline');
+      expect(el).not.toHaveAttribute('aria-busy');
+    });
+
+    it('выставляет aria-busy на copyable asChild кастомном компоненте во время копирования', () => {
+      const CustomSpan = forwardRef<HTMLSpanElement, React.HTMLAttributes<HTMLSpanElement>>(
+        (props, forwardedRef) => <span {...props} ref={forwardedRef} />
+      );
+      render(
+        <CodeInlineUi asChild copyable isCopying>
+          <CustomSpan>code</CustomSpan>
+        </CodeInlineUi>
+      );
+
+      expect(screen.getByTestId('code-inline')).toHaveAttribute('aria-busy', 'true');
+    });
+
+    it('не выставляет aria-busy интерактивному asChild во время копирования', () => {
+      render(
+        <CodeInlineUi asChild copyable isCopying>
+          <a href="#docs">docs</a>
+        </CodeInlineUi>
+      );
+
+      expect(screen.getByTestId('code-inline')).not.toHaveAttribute('aria-busy');
+    });
+
+    it('не перезаписывает child aria-busy=false в copyable asChild', () => {
+      render(
+        <CodeInlineUi asChild copyable isCopying>
+          <span aria-busy={false}>code</span>
+        </CodeInlineUi>
+      );
+
+      expect(screen.getByTestId('code-inline')).toHaveAttribute('aria-busy', 'false');
+    });
+
+    it('сохраняет child aria-label при пробельном ariaLabel', () => {
+      render(
+        <CodeInlineUi asChild copyable ariaLabel="   ">
+          <span aria-label="Child label">code</span>
+        </CodeInlineUi>
+      );
+
+      expect(screen.getByTestId('code-inline')).toHaveAttribute('aria-label', 'Child label');
+    });
+
+    it('не выставляет aria-label при пробельном ariaLabel без child label', () => {
+      render(
+        <CodeInlineUi asChild copyable ariaLabel="   ">
+          <span>code</span>
+        </CodeInlineUi>
+      );
+
+      expect(screen.getByTestId('code-inline')).not.toHaveAttribute('aria-label');
+    });
+
+    it('обрезает пробелы явного ariaLabel в asChild', () => {
+      render(
+        <CodeInlineUi asChild copyable ariaLabel="  Explicit  ">
+          <span>code</span>
+        </CodeInlineUi>
+      );
+
+      expect(screen.getByTestId('code-inline')).toHaveAttribute('aria-label', 'Explicit');
+    });
+
+    it('считает кастомный компонент с href интерактивным в asChild без предупреждения', () => {
+      vi.stubEnv('DEV', true);
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const CustomLink = forwardRef<
+          HTMLAnchorElement,
+          React.AnchorHTMLAttributes<HTMLAnchorElement>
+        >((props, forwardedRef) => <a {...props} ref={forwardedRef} />);
+        const handleCopy = vi.fn();
+        render(
+          <CodeInlineUi asChild copyable onCopy={handleCopy}>
+            <CustomLink href="#docs">docs</CustomLink>
+          </CodeInlineUi>
+        );
+
+        const el = screen.getByTestId('code-inline');
+        expect(el).toHaveAttribute('href', '#docs');
+        expect(el).not.toHaveAttribute('role');
+        expect(el).not.toHaveAttribute('tabIndex');
+        expect(el).not.toHaveAttribute('aria-describedby');
+        expect(screen.queryByText('Copy code')).not.toBeInTheDocument();
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        fireEvent.click(el);
+        expect(handleCopy).not.toHaveBeenCalled();
+        expect(warnSpy).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    it('считает кастомный компонент с onClick интерактивным в asChild без предупреждения', () => {
+      vi.stubEnv('DEV', true);
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const CustomSpan = forwardRef<HTMLSpanElement, React.HTMLAttributes<HTMLSpanElement>>(
+          (props, forwardedRef) => <span {...props} ref={forwardedRef} />
+        );
+        const handleCopy = vi.fn();
+        const childClick = vi.fn();
+        render(
+          <CodeInlineUi asChild copyable onCopy={handleCopy}>
+            <CustomSpan onClick={childClick}>code</CustomSpan>
+          </CodeInlineUi>
+        );
+
+        const el = screen.getByTestId('code-inline');
+        expect(el).not.toHaveAttribute('role');
+        expect(el).not.toHaveAttribute('tabIndex');
+        expect(el).not.toHaveAttribute('aria-describedby');
+        expect(screen.queryByText('Copy code')).not.toBeInTheDocument();
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        fireEvent.click(el);
+        expect(childClick).toHaveBeenCalledTimes(1);
+        expect(handleCopy).not.toHaveBeenCalled();
+        expect(warnSpy).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
     });
 
     it('сохраняет явный ariaLabel при disabled', () => {

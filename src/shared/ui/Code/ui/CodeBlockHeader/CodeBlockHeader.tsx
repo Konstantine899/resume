@@ -8,6 +8,8 @@ import type { CodeIcons, CodeLanguage } from '../../model/types';
 import { CODE_DEFAULTS } from '../../model/constants';
 import styles from './CodeBlockHeader.module.scss';
 
+const TERMINAL_DOT_KEYS = ['red', 'yellow', 'green'] as const;
+
 export interface CodeBlockHeaderProps {
   /** Язык программирования */
   language?: CodeLanguage;
@@ -70,8 +72,8 @@ const CodeBlockHeaderInner = ({
       <div className={styles.blockHeaderLeft}>
         {/* Terminal dots */}
         <div className={styles.terminalDots} aria-hidden="true">
-          {[styles.red, styles.yellow, styles.green].map((color) => (
-            <div key={color} className={classNames(styles.dot, color)} />
+          {TERMINAL_DOT_KEYS.map((color) => (
+            <div key={color} className={classNames(styles.dot, styles[color])} />
           ))}
         </div>
 
