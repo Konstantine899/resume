@@ -48,6 +48,8 @@ const CodeLineNumbers = memo(function CodeLineNumbers({ count }: { count: number
 
 CodeLineNumbers.displayName = 'CodeLineNumbers';
 
+const CODE_BLOCK_UI_OMIT_KEYS = ['onCopyResult', 'copyTimeout'] as const;
+
 export interface CodeBlockUiProps extends CodeBlockProps {
   isCopied?: boolean;
   isError?: boolean;
@@ -105,7 +107,7 @@ const CodeBlockUiImpl = (props: CodeBlockUiProps) => {
     ...rest
   } = props;
   // Public `Code`-only props already consumed by the hook; strip them from native passthrough.
-  const restProps = omitProps(rest, ['onCopyResult', 'copyTimeout']);
+  const restProps = omitProps(rest, CODE_BLOCK_UI_OMIT_KEYS);
   const { t } = useLanguage();
   const codeRef = useRef<HTMLElement | null>(null);
   const contentContainerRef = useRef<HTMLDivElement | null>(null);

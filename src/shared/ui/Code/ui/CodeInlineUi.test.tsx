@@ -1190,6 +1190,33 @@ describe('CodeInlineUi', () => {
       expect(handleCopy).not.toHaveBeenCalled();
     });
 
+    it.each(['group', 'presentation'])(
+      'сохраняет авторскую неинтерактивную роль role="%s" и применяет copy-контракт',
+      (role) => {
+        const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const handleCopy = vi.fn();
+        render(
+          <CodeInlineUi asChild copyable onCopy={handleCopy}>
+            <span role={role}>code</span>
+          </CodeInlineUi>
+        );
+
+        const el = screen.getByTestId('code-inline');
+        expect(el).toHaveAttribute('role', role);
+        expect(el).toHaveAttribute('tabIndex', '0');
+        expect(el).toHaveAttribute('aria-describedby');
+        expect(screen.queryByText('Copied!')).not.toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('');
+        expect(warnSpy).not.toHaveBeenCalled();
+
+        fireEvent.click(el);
+        expect(handleCopy).toHaveBeenCalledTimes(1);
+
+        fireEvent.keyDown(el, { key: 'Enter' });
+        expect(handleCopy).toHaveBeenCalledTimes(2);
+      }
+    );
+
     it('выставляет aria-busy на copyable asChild-span во время копирования и снимает при false', () => {
       const { rerender } = render(
         <CodeInlineUi asChild copyable isCopying>

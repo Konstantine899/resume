@@ -14,6 +14,20 @@
   backdrop-filter: blur(var(--code-backdrop-blur));
 
   /*
+   * Focus ring lives on the container that owns `overflow: hidden` and the
+   * rounded corners: an element's own outline is not clipped by its own
+   * overflow, and an outward ring (offset 0) is never painted under the sticky
+   * `.lineNumbers` gutter or the scrollbars. `:has(> .blockContent:focus-visible)`
+   * shows it only for keyboard focus on the scrollable content (not mouse
+   * clicks on the scrollbar). Consumer ancestors must not clip the outward
+   * ring; within the component no ancestor overflows.
+   */
+  &:has(> .blockContent:focus-visible) {
+    outline: var(--space-0-5) solid var(--color-focus-ring);
+    outline-offset: 0;
+  }
+
+  /*
    * Cross-feature attribute contract: consumers (e.g. features/Skills) mark
    * syntax tokens with `data-code-token="keyword|string|number|punctuation|property"`
    * on descendants, so scope those rules under the block container instead of
@@ -50,11 +64,6 @@
   overflow: auto;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   scrollbar-width: thin;
-
-  &:focus-visible {
-    outline: var(--space-0-5) solid var(--color-accent);
-    outline-offset: var(--space-0-5);
-  }
 
   &::-webkit-scrollbar {
     width: var(--space-1-5);
