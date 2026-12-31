@@ -57,21 +57,35 @@ const hasInteractiveRole = (role: unknown): boolean => {
   return firstRole !== undefined && INTERACTIVE_ROLES.has(firstRole);
 };
 
-const hasFocusableTabIndex = (value: unknown): boolean => {
-  if (typeof value === 'number') return value >= 0;
-  if (typeof value === 'string' && value.trim() !== '') {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) && parsed >= 0;
-  }
-  return false;
+/**
+ * Явный целочисленный `tabIndex` (число или целочисленная строка) делает элемент
+ * интерактивным независимо от знака: отрицательный `tabIndex` (например `-1`)
+ * означает программно управляемый, но всё же интерактивный/focus-target узел,
+ * поэтому copy-контракт на него не навязывается. Нецелочисленные и нечисловые
+ * строки (`"1.5"`, `"1e2"`, `"0x10"`, `"abc"`) отклоняются.
+ */
+const hasExplicitTabIndex = (value: unknown): boolean => {
+  if (typeof value === 'number') return Number.isInteger(value);
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!/^[+-]?\d+$/.test(trimmed)) return false;
+  return Number.isInteger(Number(trimmed));
 };
+
+/**
+ * Явные интерактивные props кастомного компонента: ссылка (`href`) или
+ * обработчик клика (`onClick`). Рендер-DOM кастомного компонента недоступен,
+ * поэтому интерактивность выводится из этих явных props.
+ */
+const hasInteractiveCustomProps = (props?: Record<string, unknown>): boolean =>
+  (props?.href !== undefined && props?.href !== null) || typeof props?.onClick === 'function';
 
 const isInteractiveElement = (type: unknown, props?: Record<string, unknown>): boolean => {
   const contentEditable = props?.contentEditable ?? props?.['contenteditable'];
   if (isContentEditableValue(contentEditable)) return true;
   if (hasInteractiveRole(props?.role)) return true;
-  if (hasFocusableTabIndex(props?.tabIndex)) return true;
-  if (typeof type !== 'string') return false;
+  if (hasExplicitTabIndex(props?.tabIndex)) return true;
+  if (typeof type !== 'string') return hasInteractiveCustomProps(props);
   if (!INTERACTIVE_ELEMENTS.includes(type)) return false;
   if (type === 'audio' || type === 'video') {
     return props?.controls !== undefined && props.controls !== false;
@@ -143,7 +157,8 @@ export interface CodeInlineUiProps extends CodeInlineProps {
  *   нативные контролы (`a[href]`, `area[href]`, `button`, `input`, `select`,
  *   `textarea`, `summary`, `details`, `audio/video[controls]`, `iframe`,
  *   `object`, `embed`), contentEditable, интерактивные ARIA-роли (`button`,
- *   `link` и т.п.) и focusable `tabIndex`. Если интерактивный элемент найден
+ *   `link` и т.п.) и явный целочисленный `tabIndex` любого знака (включая
+ *   отрицательный, например `-1`). Если интерактивный элемент найден
  *   внутри обычного inline-рендера, компонент рендерит безопасный `<code>`
  *   без copy-`role`/`tabIndex`/click/keydown-активации/описания/status;
  * - в asChild интерактивный корневой или вложенный элемент не участвует в
@@ -163,7 +178,9 @@ export interface CodeInlineUiProps extends CodeInlineProps {
  * Нативные props (`ComponentPropsWithoutRef<'code'>`) пробрасываются на `<code>`
  * (в asChild — на клонируемый дочерний элемент, не перезаписывая его обработчики,
  * ref и aria-атрибуты). Управляемые атрибуты (`role`, `tabIndex`, `aria-label`,
- * `aria-describedby`) задаются компонентом; явный `ariaLabel` имеет приоритет.
+ * `aria-describedby`) задаются компонентом; явный `ariaLabel` имеет приоритет
+ * (обрезается по краям; пустая/пробельная строка игнорируется, поэтому в
+ * asChild сохраняется `aria-label` дочернего элемента).
  * В asChild дочерний prop считается конфликтующим только когда он определён
  * (`!== undefined`): неопределённые дочерние props не блокируют проброс
  * родительских rest-props, а определённые — побеждают. `data-testid` имеет
@@ -183,10 +200,13 @@ export interface CodeInlineUiProps extends CodeInlineProps {
  *
  * asChild с кастомным компонентом: компонент обязан пробрасывать props и ref
  * (className, onClick, onKeyDown, aria-*, data-*, ref) на корневой DOM-элемент.
- * Интерактивность кастомного компонента определяется по явным `role`/`tabIndex`
- * в его props, но не по отрендеренному DOM; в development при явных
- * `role`/`tabIndex` пишется предупреждение. Кастомные компоненты без явных
- * признаков считаются неинтерактивными и получают copy-контракт. Некорректный
+ * Интерактивность кастомного компонента выводится из явных props, а не из
+ * отрендеренного DOM: `role` (интерактивная ARIA-роль), целочисленный `tabIndex`
+ * любого знака (включая `-1`), `contentEditable`, определённый `href`
+ * (`!== undefined` и `!== null`, включая пустую строку) или
+ * `onClick`-функция. В development при явных `role`/`tabIndex` пишется
+ * предупреждение. Кастомные компоненты без явных интерактивных признаков
+ * считаются неинтерактивными и получают copy-контракт. Некорректный
  * asChild-child (не единственный ReactElement, а также `React.Fragment`, который
  * не умеет пробрасывать ref/обработчики/ARIA) возвращает null и в
  * development-режиме пишет `console.warn`.
@@ -218,6 +238,7 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
   const copyEnabled = copyable && !disabled;
   const copyError = isError && !isCopied;
   const isDev = import.meta.env.DEV;
+  const resolvedAriaLabel = ariaLabel?.trim() || undefined;
   const hasInteractiveDescendant = useMemo(() => containsInteractiveElement(children), [children]);
 
   /**
@@ -347,7 +368,7 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
     ) {
       // eslint-disable-next-line no-console
       console.warn(
-        '[CodeInlineUi] asChild custom component supplies role/tabIndex; interactivity is inferred from those explicit props, not from its rendered DOM.'
+        '[CodeInlineUi] asChild custom component supplies role/tabIndex; interactivity is inferred from explicit props (role/tabIndex/href/onClick), not from its rendered DOM.'
       );
     }
     const childOnClick = isMouseEventHandler(childProps.onClick) ? childProps.onClick : undefined;
@@ -421,10 +442,10 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
       mergedProps['aria-describedby'] = describedBy;
     }
 
-    // Explicit aria-label overrides the child's label; otherwise the child keeps its own
-    // accessible name (code text) and gets the hidden description instead.
-    if (ariaLabel !== undefined) {
-      mergedProps['aria-label'] = ariaLabel;
+    // Explicit (trimmed, non-empty) aria-label overrides the child's label; otherwise the
+    // child keeps its own accessible name (code text) and gets the hidden description instead.
+    if (resolvedAriaLabel !== undefined) {
+      mergedProps['aria-label'] = resolvedAriaLabel;
     }
 
     return (
@@ -463,7 +484,7 @@ const CodeInlineUiImpl = (props: CodeInlineUiProps) => {
         ref={rootRef}
         className={codeClassName}
         {...interactiveProps}
-        aria-label={ariaLabel}
+        aria-label={resolvedAriaLabel}
         aria-describedby={describedBy}
         aria-busy={canCopy && isCopying ? true : undefined}
         {...dataProps}

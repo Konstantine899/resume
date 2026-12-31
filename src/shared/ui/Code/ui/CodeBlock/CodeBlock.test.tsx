@@ -401,12 +401,38 @@ describe('CodeBlockUi', () => {
       expect(block).toHaveAttribute('aria-label', '__LOCALIZED_CODE_BLOCK_WITH_TITLE__: test.ts');
     });
 
-    it('обрезает пробелы title в aria-label региона', () => {
+    it('обрезает пробелы title в aria-label региона и отображаемом header', () => {
       render(<CodeBlockUi title="  test.ts  ">const x = 10;</CodeBlockUi>);
 
       const block = screen.getByTestId('code-block');
       expect(block).toHaveAttribute('role', 'region');
       expect(block).toHaveAttribute('aria-label', '__LOCALIZED_CODE_BLOCK_WITH_TITLE__: test.ts');
+      expect(screen.getByText('test.ts')).toBeInTheDocument();
+      expect(screen.queryByText('  test.ts  ')).not.toBeInTheDocument();
+    });
+
+    it('не рендерит header title/separator и skeleton title для пробельного title', () => {
+      const { container, rerender } = render(
+        <CodeBlockUi title="   " language="TypeScript">
+          const x = 10;
+        </CodeBlockUi>
+      );
+
+      const block = screen.getByTestId('code-block');
+      expect(block).not.toHaveAttribute('role');
+      expect(block).not.toHaveAttribute('aria-label');
+      expect(screen.getByText('TypeScript').parentElement?.childNodes).toHaveLength(1);
+      expect(screen.queryByText('·')).not.toBeInTheDocument();
+
+      rerender(
+        <CodeBlockUi skeleton title="   " language="TypeScript">
+          const x = 10;
+        </CodeBlockUi>
+      );
+      expect(container.querySelector(`.${codeSkeletonStyles.language}`)).toBeInTheDocument();
+      expect(
+        container.querySelector(`.${codeSkeletonStyles.titleSkeleton}`)
+      ).not.toBeInTheDocument();
     });
 
     it('не создаёт region при пустом или пробельном ariaLabel', () => {

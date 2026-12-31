@@ -21,6 +21,8 @@ const DECORATIVE_SKELETON_PROPS = {
   'aria-label': '',
 } as const;
 
+const TERMINAL_DOT_KEYS = ['red', 'yellow', 'green'] as const;
+
 type CodeSkeletonNativeProps = Omit<
   ComponentPropsWithoutRef<'div'>,
   'children' | 'className' | 'role' | 'aria-busy' | 'aria-label' | 'data-skeleton'
@@ -76,10 +78,12 @@ export type CodeSkeletonProps = CodeSkeletonInlineProps | CodeSkeletonBlockProps
  * Нативные props/ref/data-* пробрасываются на корневой DOM-элемент в обоих вариантах.
  *
  * Доступность: единственный live region — корень (role="status"/aria-busy для
- * block, сам Skeleton для inline); у block-корня есть accessible name из
+ * block, сам Skeleton для inline); у обоих корней есть accessible name из
  * t('loading'), а вложенные декоративные плейсхолдеры скрыты от assistive
  * technology через aria-hidden, не несут собственных aria-busy/data-skeleton
- * и очищают default aria-label.
+ * и очищают default aria-label. Управляемые атрибуты корня
+ * (`role`/`aria-busy`/`aria-label`/`data-skeleton`) задаются после
+ * `{...restProps}` и не переопределяются consumer props.
  */
 export const CodeSkeleton = (props: CodeSkeletonProps) => {
   const { t } = useLanguage();
@@ -116,8 +120,8 @@ export const CodeSkeleton = (props: CodeSkeletonProps) => {
       >
         <div className={styles.header}>
           <div className={styles.terminalDots} aria-hidden="true">
-            {[styles.red, styles.yellow, styles.green].map((color) => (
-              <div key={color} className={classNames(styles.dot, color)} />
+            {TERMINAL_DOT_KEYS.map((color) => (
+              <div key={color} className={classNames(styles.dot, styles[color])} />
             ))}
           </div>
           <div className={styles.title} aria-hidden="true">
@@ -156,11 +160,13 @@ export const CodeSkeleton = (props: CodeSkeletonProps) => {
     <Skeleton
       ref={ref}
       variant="text"
-      className={classNames(styles.inlineSkeleton, styles[size], className)}
-      aria-busy={true}
-      data-skeleton={true}
-      style={style}
       {...restProps}
+      className={classNames(styles.inlineSkeleton, styles[size], className)}
+      role="status"
+      aria-busy={true}
+      aria-label={t('loading')}
+      data-skeleton={true}
+      {...(style !== undefined ? { style } : {})}
     />
   );
 };

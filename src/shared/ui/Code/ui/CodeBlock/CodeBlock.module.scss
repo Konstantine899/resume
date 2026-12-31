@@ -51,6 +51,11 @@
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
   scrollbar-width: thin;
 
+  &:focus-visible {
+    outline: var(--space-0-5) solid var(--color-accent);
+    outline-offset: var(--space-0-5);
+  }
+
   &::-webkit-scrollbar {
     width: var(--space-1-5);
     height: var(--space-1-5);

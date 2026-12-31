@@ -52,6 +52,38 @@ describe('CodeSkeleton', () => {
       expect(root).toHaveStyle({ width: '10px' });
       expect(ref.current).toBe(root);
     });
+
+    it('не позволяет rest-props переопределить управляемые атрибуты inline-корня', () => {
+      const overrideProps = {
+        variant: 'inline',
+        'aria-busy': false,
+        'data-skeleton': false,
+        role: 'presentation',
+        'aria-label': 'Hacked label',
+      } as unknown as CodeSkeletonProps;
+      const { container } = render(<CodeSkeleton {...overrideProps} />);
+
+      const root = container.querySelector(`.${styles.inlineSkeleton}`);
+      expect(root).toHaveAttribute('aria-busy', 'true');
+      expect(root).toHaveAttribute('data-skeleton', 'true');
+      expect(root).toHaveAttribute('role', 'status');
+      expect(root).toHaveAttribute('aria-label', 'Loading');
+      expect(screen.getByRole('status')).toHaveAccessibleName('Loading');
+    });
+
+    it('без consumer style сохраняет внутренний style Skeleton (а не перетирает его undefined)', () => {
+      const { container } = render(<CodeSkeleton variant="inline" />);
+      const root = container.querySelector(`.${styles.inlineSkeleton}`);
+
+      expect(root).toBeInTheDocument();
+      expect(root).toHaveAttribute('role', 'status');
+      expect(root).toHaveAttribute('aria-busy', 'true');
+      expect(root).toHaveAttribute('aria-label', 'Loading');
+      const styleAttr = root?.getAttribute('style') ?? '';
+      expect(styleAttr).not.toBe('');
+      expect(styleAttr).toContain('--skeleton-duration');
+      expect(styleAttr).toContain('--skeleton-delay');
+    });
   });
 
   describe('block', () => {
@@ -115,6 +147,24 @@ describe('CodeSkeleton', () => {
         'aria-hidden',
         'true'
       );
+    });
+
+    it('не позволяет rest-props переопределить управляемые атрибуты block-корня', () => {
+      const overrideProps = {
+        variant: 'block',
+        'aria-busy': false,
+        'data-skeleton': false,
+        role: 'presentation',
+        'aria-label': 'Hacked label',
+      } as unknown as CodeSkeletonProps;
+      const { container } = render(<CodeSkeleton {...overrideProps} />);
+
+      const root = container.querySelector(`.${styles.blockSkeleton}`);
+      expect(root).toHaveAttribute('aria-busy', 'true');
+      expect(root).toHaveAttribute('data-skeleton', 'true');
+      expect(root).toHaveAttribute('role', 'status');
+      expect(root).toHaveAttribute('aria-label', 'Loading');
+      expect(screen.getByRole('status')).toHaveAccessibleName('Loading');
     });
 
     it('пробрасывает maxHeight как CSS-переменную на корень', () => {
