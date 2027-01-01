@@ -71,6 +71,8 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({
       <Input
         label={t('auth.password')}
         type="password"
+        showPasswordToggle
+        passwordToggleLabels={{ show: t('auth.showPassword'), hide: t('auth.hidePassword') }}
         error={errors.password ? t('auth.errors.validation') : undefined}
         value={values.password ?? ''}
         fullWidth
@@ -79,6 +81,11 @@ export const RegisterForm: React.FC<RegisterFormProps> = ({
       <Input
         label={t('auth.confirmPassword')}
         type="password"
+        showPasswordToggle
+        passwordToggleLabels={{
+          show: t('auth.showConfirmPassword'),
+          hide: t('auth.hideConfirmPassword'),
+        }}
         error={errors.confirmPassword ? t('auth.errors.validation') : undefined}
         value={values.confirmPassword ?? ''}
         fullWidth

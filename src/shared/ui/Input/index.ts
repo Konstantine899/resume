@@ -2,6 +2,7 @@
 
 export { Input } from './ui/Input';
 export type { InputProps, InputStatus, InputVariant, InputSize } from './model/types';
+export type { PasswordToggleLabels } from './model/types';
 export { INPUT_CONSTANTS } from './model/constants';
 export { validateInputProps } from './lib/utils/validateInputProps';
 export type { InputValidationWarning } from './lib/utils/validateInputProps';

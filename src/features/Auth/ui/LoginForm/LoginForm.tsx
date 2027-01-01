@@ -64,6 +64,8 @@ export const LoginForm: React.FC<LoginFormProps> = ({
       <Input
         label={t('auth.password')}
         type="password"
+        showPasswordToggle
+        passwordToggleLabels={{ show: t('auth.showPassword'), hide: t('auth.hidePassword') }}
         error={errors.password ? t('auth.errors.validation') : undefined}
         value={values.password ?? ''}
         fullWidth

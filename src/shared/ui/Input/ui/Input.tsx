@@ -78,6 +78,7 @@ function InputImpl<C extends React.ElementType = 'input'>({
   clearable = false,
   onClear,
   showPasswordToggle = false,
+  passwordToggleLabels,
   asChild = false,
   children,
   href,
@@ -362,7 +363,11 @@ function InputImpl<C extends React.ElementType = 'input'>({
             type="button"
             className={styles.passwordToggle ?? ''}
             onClick={handleTogglePassword}
-            aria-label={showPassword ? 'Hide password' : 'Show password'}
+            aria-label={
+              showPassword
+                ? (passwordToggleLabels?.hide ?? 'Hide password')
+                : (passwordToggleLabels?.show ?? 'Show password')
+            }
             aria-pressed={showPassword}
             tabIndex={0}
           >
