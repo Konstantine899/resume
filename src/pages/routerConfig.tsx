@@ -34,7 +34,7 @@ export const routerConfig: RouteObject[] = [
     lazy: async () => {
       const [layoutModule, authModule] = await Promise.all([
         import('./Admin/ui/AdminLayout/AdminLayout'),
-        import('@/features/Auth'),
+        import('@/features/Auth/model/services/requireAuth'),
       ]);
       const AdminLayout = layoutModule.AdminLayout;
       const RequireAdmin = authModule.RequireAdmin;
