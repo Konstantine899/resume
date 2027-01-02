@@ -2,7 +2,6 @@
 // CardFooter Component
 // ============================================
 
-import React from 'react';
 import { classNames } from '@/shared/lib/utils/classNames';
 import { Divider } from '@/shared/ui/Divider';
 import type { CardFooterProps } from '../../model/types';
@@ -21,12 +20,7 @@ import styles from './CardFooter.module.scss';
  * </Card>
  * ```
  */
-export const CardFooter: React.FC<CardFooterProps> = ({
-  children,
-  className,
-  withBorder,
-  ...props
-}) => (
+export const CardFooter = ({ children, className, withBorder, ...props }: CardFooterProps) => (
   <div
     className={classNames(styles.cardFooter, withBorder && styles.withBorder, className)}
     {...props}

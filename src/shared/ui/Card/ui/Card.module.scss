@@ -44,28 +44,10 @@
 
   &.skill {
     text-align: center;
-
-    .techIcons {
-      justify-content: center;
-    }
   }
 
   &.about {
     text-align: center;
-
-    .centeredContent {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-    }
-
-    .iconWrapper {
-      margin-bottom: var(--space-4);
-    }
-
-    .title {
-      margin-bottom: var(--space-4);
-    }
   }
 
   // Size модификаторы
@@ -129,7 +111,7 @@
     height: 100%;
     padding: var(--space-3);
     background-color: var(--color-surface);
-    border-left: 4px solid var(--color-accent);
+    border-left: var(--space-1) solid var(--color-accent);
     border-radius: var(--radius-xl);
     backdrop-filter: blur(4px);
     transition: background-color var(--duration-slow) var(--ease-default);
@@ -146,188 +128,5 @@
     [data-theme='light'] & {
       background-color: var(--color-surface);
     }
-
-    .workHistoryContent {
-      position: relative;
-      z-index: 1;
-    }
-
-    .header {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--space-4);
-      align-items: flex-start;
-      justify-content: space-between;
-      margin-bottom: var(--space-3);
-
-      @include sm {
-        align-items: center;
-      }
-    }
-
-    .titleSection {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-1);
-    }
-
-    .title {
-      margin: 0;
-      font-size: var(--text-sm);
-      font-weight: var(--font-weight-semibold);
-      color: var(--color-accent);
-
-      @include sm {
-        font-size: var(--text-lg);
-      }
-
-      @include md {
-        font-size: var(--text-xl);
-      }
-
-      @include lg {
-        font-size: var(--text-2xl);
-      }
-    }
-
-    .company {
-      margin: 0;
-      font-size: var(--text-sm);
-      font-weight: var(--font-weight-medium);
-      color: var(--color-accent);
-      white-space: nowrap;
-
-      @include sm {
-        font-size: var(--text-lg);
-      }
-    }
-
-    .periodSection {
-      display: flex;
-      gap: var(--space-2);
-      align-items: center;
-      margin-bottom: var(--space-2);
-      font-size: var(--text-xs);
-      color: var(--color-text-secondary);
-
-      @include sm {
-        margin-bottom: var(--space-3);
-        font-size: var(--text-sm);
-      }
-    }
-
-    .period {
-      color: inherit;
-    }
-
-    .periodBadge {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: var(--space-1) var(--space-2);
-      font-size: var(--text-xs);
-      font-weight: var(--font-weight-semibold);
-      color: var(--color-accent);
-      background: var(--color-accent-muted);
-      border: 1px solid var(--color-accent);
-      border-radius: var(--radius-full);
-    }
-
-    .location {
-      display: flex;
-      gap: var(--space-2);
-      align-items: center;
-      margin-bottom: var(--space-3);
-      font-size: var(--text-xs);
-      color: var(--color-text-secondary);
-
-      @include sm {
-        font-size: var(--text-sm);
-      }
-
-      .locationIcon {
-        font-size: inherit;
-      }
-    }
-
-    .achievements {
-      padding-left: var(--space-4);
-      margin: 0;
-      font-size: var(--text-xs);
-      line-height: var(--leading-normal);
-      color: var(--color-text-secondary);
-
-      @include sm {
-        font-size: var(--text-sm);
-      }
-
-      @include md {
-        font-size: var(--text-lg);
-      }
-
-      li {
-        margin-bottom: var(--space-2);
-      }
-    }
-
-    .techStack {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--space-2);
-      padding-top: var(--space-3);
-      margin-top: var(--space-3);
-      border-top: 1px solid var(--color-border);
-    }
-
-    .techBadge {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: var(--space-1) var(--space-3);
-      font-size: var(--text-xs);
-      font-weight: var(--font-weight-medium);
-      color: var(--color-accent);
-      background: var(--color-accent-muted);
-      border: 1px solid var(--color-border-subtle);
-      border-radius: var(--radius-full);
-      transition: all var(--duration-normal) var(--ease-default);
-
-      &:hover {
-        background: var(--color-accent-muted);
-        transform: translateY(calc(var(--space-0-5) * -1));
-      }
-    }
-  }
-}
-
-// Card parts
-.cardHeader {
-  margin-bottom: var(--space-4);
-
-  &:last-child {
-    margin-bottom: 0;
-  }
-}
-
-.cardFooter {
-  padding-top: var(--space-4);
-  margin-top: var(--space-4);
-  border-top: 1px solid var(--color-border);
-
-  &:first-child {
-    padding-top: 0;
-    margin-top: 0;
-    border-top: none;
-  }
-}
-
-.cardImage {
-  width: 100%;
-  height: auto;
-  margin-bottom: var(--space-4);
-  border-radius: var(--radius-md);
-
-  &:last-child {
-    margin-bottom: 0;
   }
 }

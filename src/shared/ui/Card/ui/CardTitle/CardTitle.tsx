@@ -2,6 +2,15 @@ import { Heading } from '@/shared/ui/Heading';
 import type { HeadingLevel } from '@/shared/ui/Heading';
 import type { CardTitleProps } from '../../model/types';
 
+const HEADING_LEVEL_BY_TAG = {
+  h1: 1,
+  h2: 2,
+  h3: 3,
+  h4: 4,
+  h5: 5,
+  h6: 6,
+} as const satisfies Record<NonNullable<CardTitleProps['as']>, HeadingLevel>;
+
 /**
  * Заголовок карточки. Делегирует рендеринг компоненту Heading
  * для консистентной типографики.
@@ -15,7 +24,7 @@ import type { CardTitleProps } from '../../model/types';
  * </Card>
  * ```
  */
-export const CardTitle: React.FC<CardTitleProps> = ({
+export const CardTitle = ({
   children,
   className,
   as = 'h3',
@@ -23,10 +32,10 @@ export const CardTitle: React.FC<CardTitleProps> = ({
   theme = 'primary',
   align,
   ...props
-}) => (
+}: CardTitleProps) => (
   <Heading
     as={as}
-    level={Number(as.slice(1)) as HeadingLevel}
+    level={HEADING_LEVEL_BY_TAG[as]}
     size={size}
     theme={theme}
     align={align}

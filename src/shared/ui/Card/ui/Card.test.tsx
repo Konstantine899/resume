@@ -227,6 +227,52 @@ describe('Card', () => {
       expect(card).not.toHaveAttribute('tabindex');
     });
 
+    it('adds button semantics and keyboard activation for a clickable non-interactive element', () => {
+      const onClick = vi.fn();
+      const { container } = render(
+        <Card component="section" onClick={onClick}>
+          Clickable section
+        </Card>
+      );
+      const section = container.querySelector('section') as HTMLElement;
+      expect(section).toHaveAttribute('role', 'button');
+      expect(section).toHaveAttribute('tabindex', '0');
+
+      fireEvent.click(section);
+      expect(onClick).toHaveBeenCalledTimes(1);
+
+      fireEvent.keyDown(section, { key: 'Enter' });
+      expect(onClick).toHaveBeenCalledTimes(2);
+
+      fireEvent.keyDown(section, { key: ' ' });
+      expect(onClick).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not add button semantics to a non-clickable non-div element', () => {
+      const { container } = render(<Card component="section">Static section</Card>);
+      const section = container.querySelector('section') as HTMLElement;
+      expect(section).not.toHaveAttribute('role');
+      expect(section).not.toHaveAttribute('tabindex');
+    });
+
+    it('leaves native interactive button component untouched when clickable', () => {
+      const onClick = vi.fn();
+      const { container } = render(
+        <Card component="button" onClick={onClick}>
+          Native button
+        </Card>
+      );
+      const button = container.querySelector('button') as HTMLButtonElement;
+      expect(button).not.toHaveAttribute('role');
+      expect(button).not.toHaveAttribute('tabindex');
+
+      fireEvent.click(button);
+      expect(onClick).toHaveBeenCalledTimes(1);
+
+      fireEvent.keyDown(button, { key: 'Enter' });
+      expect(onClick).toHaveBeenCalledTimes(1);
+    });
+
     it('ignores clicks and keydown from nested interactive controls', () => {
       const onClick = vi.fn();
       const { container } = render(
@@ -349,6 +395,26 @@ describe('Card', () => {
       const link = screen.getByRole('link', { name: 'Real Company' });
       expect(link).toHaveAttribute('href', 'https://real-company.example');
       expect(link).toHaveAttribute('target', '_blank');
+    });
+
+    it('renders duplicate achievements and tech stack items without duplicate-key errors', () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        render(
+          <WorkHistoryCard
+            title="Duplicate Keys"
+            achievements={['x', 'x', 'x#1']}
+            techStack={['React', 'React', 'React#1']}
+          />
+        );
+        expect(screen.getAllByText('x')).toHaveLength(2);
+        expect(screen.getByText('x#1')).toBeInTheDocument();
+        expect(screen.getAllByText('React')).toHaveLength(2);
+        expect(screen.getByText('React#1')).toBeInTheDocument();
+        expect(errorSpy).not.toHaveBeenCalled();
+      } finally {
+        errorSpy.mockRestore();
+      }
     });
 
     it('renders ContactCard', () => {
@@ -547,6 +613,34 @@ describe('Card', () => {
       );
       const container = screen.getByTestId('about-card').closest('[data-size="lg"]');
       expect(container).toHaveClass(/centered/);
+    });
+
+    it('does not leak SkillCard-only fields onto the DOM for skill variant', () => {
+      const legacyProps = { skillName: 'React', level: 3, techIcons: [] } as Record<
+        string,
+        unknown
+      >;
+      render(
+        <Card variant="skill" data-testid="skill-card" {...legacyProps}>
+          Skill Content
+        </Card>
+      );
+      const attributeNames = screen.getByTestId('skill-card').getAttributeNames();
+      expect(attributeNames).not.toContain('skillname');
+      expect(attributeNames).not.toContain('level');
+      expect(attributeNames).not.toContain('techicons');
+    });
+
+    it('forwards standard HTML title and strips AboutCard-only icon for about variant', () => {
+      const legacyProps = { icon: 'icon' } as Record<string, unknown>;
+      render(
+        <Card variant="about" title="About tooltip" data-testid="about-card" {...legacyProps}>
+          About Content
+        </Card>
+      );
+      const card = screen.getByTestId('about-card');
+      expect(card).toHaveAttribute('title', 'About tooltip');
+      expect(card.getAttributeNames()).not.toContain('icon');
     });
 
     it('default variant does NOT use Container', () => {

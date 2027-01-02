@@ -23,12 +23,4 @@ describe('validateCardProps', () => {
       true
     );
   });
-
-  it('does not warn when hoverable is set without onClick', () => {
-    expect(validateCardProps('default', 'default', 'rounded', true)).toEqual([]);
-  });
-
-  it('does not warn when hoverable has onClick', () => {
-    expect(validateCardProps('default', 'default', 'rounded', true, () => {})).toEqual([]);
-  });
 });

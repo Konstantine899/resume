@@ -26,9 +26,16 @@ import styles from './ContactCard.module.scss';
  * </ContactCard>
  * ```
  */
-const ContactCardComponent: React.FC<ContactCardProps> = ({ title, icon, children, className }) => {
+const ContactCardComponent: React.FC<ContactCardProps> = ({
+  title,
+  icon,
+  children,
+  className,
+  ref,
+  ...rest
+}) => {
   return (
-    <div className={classNames(styles.contactCard, className)}>
+    <div ref={ref} className={classNames(styles.contactCard, className)} {...rest}>
       <div className={styles.centeredContent}>
         {icon && <div className={styles.iconWrapper}>{icon}</div>}
         {title && <h3 className={styles.title}>{title}</h3>}

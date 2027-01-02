@@ -11,6 +11,21 @@ describe('isEventFromNestedInteractive', () => {
     expect(isEventFromNestedInteractive(root, root)).toBe(false);
   });
 
+  it('treats option and area[href] as nested interactive (synced with Card)', () => {
+    const root = document.createElement('div');
+    const option = document.createElement('option');
+    const areaWithHref = document.createElement('area');
+    areaWithHref.setAttribute('href', '/path');
+    const areaWithoutHref = document.createElement('area');
+    root.appendChild(option);
+    root.appendChild(areaWithHref);
+    root.appendChild(areaWithoutHref);
+
+    expect(isEventFromNestedInteractive(option, root)).toBe(true);
+    expect(isEventFromNestedInteractive(areaWithHref, root)).toBe(true);
+    expect(isEventFromNestedInteractive(areaWithoutHref, root)).toBe(false);
+  });
+
   it('returns false for non-Element targets', () => {
     const root = document.createElement('div');
     expect(isEventFromNestedInteractive(null, root)).toBe(false);

@@ -8,9 +8,7 @@ export interface CardValidationWarning {
 export const validateCardProps = (
   variant: string,
   size: string,
-  radius: string,
-  _hoverable?: boolean,
-  _onClick?: unknown
+  radius: string
 ): CardValidationWarning[] => {
   const warnings: CardValidationWarning[] = [];
 
