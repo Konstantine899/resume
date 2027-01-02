@@ -6,6 +6,13 @@ import { readFileSync, existsSync } from 'node:fs';
 import { readdirSync } from 'node:fs';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  evaluateBundle,
+  measureGzipSize,
+  shouldMeasureFile,
+  type BudgetConfig,
+  type MeasuredFile,
+} from './bundle-budget.mts';
 
 const ROOT = process.cwd();
 const DIST = join(ROOT, process.argv[2] || 'public');
@@ -16,19 +23,11 @@ if (!existsSync(BUDGET_FILE)) {
   process.exit(1);
 }
 
-const budget = JSON.parse(readFileSync(BUDGET_FILE, 'utf8'));
-const budgets = budget.budgets;
-const patterns = budget.patterns;
+const budget = JSON.parse(readFileSync(BUDGET_FILE, 'utf8')) as BudgetConfig;
 
 if (!existsSync(DIST)) {
   console.error(`✗ dist not found: ${DIST}. Run build first.`);
   process.exit(1);
-}
-
-function classify(name) {
-  if (patterns.vendor.some((p) => name.includes(p))) return 'vendor';
-  if (patterns.main.some((p) => name.includes(p))) return 'main';
-  return 'chunk';
 }
 
 function walk(dir, out = []) {
@@ -36,7 +35,7 @@ function walk(dir, out = []) {
     const full = join(dir, entry);
     if (statSync(full).isDirectory()) {
       walk(full, out);
-    } else if (!entry.endsWith('.html')) {
+    } else if (shouldMeasureFile(entry)) {
       // Everything except HTML documents: index.html is the entry shell and
       // stats.html is the optional analyze report (`--mode analyze` or
       // ANALYZE=true/1) — neither is a runtime asset. .js/.css keep their own
@@ -50,64 +49,45 @@ function walk(dir, out = []) {
 }
 
 const files = walk(DIST);
+const measured: MeasuredFile[] = files.map((file) => {
+  const data = readFileSync(file);
+  const isJs = file.endsWith('.js');
+  return {
+    name: file.replace(DIST, 'dist').replace(/\\/g, '/'),
+    path: file,
+    size: data.length,
+    gzipSize: isJs ? measureGzipSize(data) : 0,
+  };
+});
 
-const jsFiles = files.filter((f) => f.endsWith('.js'));
-const binaryFiles = files.filter((f) => !f.endsWith('.js') && !f.endsWith('.css'));
+const jsFiles = measured.filter((f) => f.path.endsWith('.js'));
 
 if (jsFiles.length === 0) {
   console.error(`✗ No JS files found in ${DIST}. Run build first.`);
   process.exit(1);
 }
 
-const totalSize = jsFiles.reduce((sum, f) => sum + statSync(f).size, 0);
-const binarySize = binaryFiles.reduce((sum, f) => sum + statSync(f).size, 0);
+const evaluation = evaluateBundle(measured, budget);
+const { budgets } = budget;
 const limit = budgets.total.maxSize;
+const gzipLimit = budgets.total.maxSizeGzip;
 const assetLimit = budgets.assets.maxSize;
-const failures = [];
 
-console.log(`Bundle check — ${files.length} files, total ${(totalSize / 1024).toFixed(1)} KiB`);
-console.log(`Budget total: ${(limit / 1024).toFixed(1)} KiB`);
 console.log(
-  `Binary assets — ${binaryFiles.length} files, ${(binarySize / 1024).toFixed(1)} KiB ` +
+  `Bundle check — ${files.length} files, JS total ${(evaluation.jsTotalSize / 1024).toFixed(1)} KiB raw / ` +
+    `${(evaluation.jsTotalGzipSize / 1024).toFixed(1)} KiB gzip`
+);
+console.log(
+  `Budget total: ${(limit / 1024).toFixed(1)} KiB raw / ${(gzipLimit / 1024).toFixed(1)} KiB gzip`
+);
+console.log(
+  `Binary assets — ${evaluation.binaryFileCount} files, ${(evaluation.binaryTotalSize / 1024).toFixed(1)} KiB ` +
     `(cap ${(assetLimit / 1024).toFixed(1)} KiB)\n`
 );
 
-for (const file of files) {
-  const size = statSync(file).size;
-  const name = file.replace(DIST, 'dist').replace(/\\/g, '/');
-  const isJs = file.endsWith('.js');
-  const kind = classify(file);
-  const kindBudget = budgets.chunks[kind] || budgets.chunks.default;
-  const maxSize = kindBudget.maxSize;
-
-  const maxAsset = budgets.assets.maxSize;
-  const exceedsKind = isJs && size > maxSize;
-  const exceedsAsset = !isJs && size > maxAsset;
-
-  if (exceedsKind || exceedsAsset) {
-    failures.push(
-      `  ✗ ${name} (${kind}) = ${(size / 1024).toFixed(1)} KiB > ${(exceedsAsset ? maxAsset : maxSize) / 1024} KiB`
-    );
-  }
-}
-
-const exceedsTotal = totalSize > limit;
-if (exceedsTotal) {
-  failures.push(
-    `  ✗ TOTAL = ${(totalSize / 1024).toFixed(1)} KiB > ${(limit / 1024).toFixed(1)} KiB`
-  );
-}
-
-const exceedsAssets = binarySize > assetLimit;
-if (exceedsAssets) {
-  failures.push(
-    `  ✗ ASSETS TOTAL = ${(binarySize / 1024).toFixed(1)} KiB > ${(assetLimit / 1024).toFixed(1)} KiB`
-  );
-}
-
-if (failures.length > 0) {
+if (evaluation.failures.length > 0) {
   console.error('Budget violations:');
-  for (const f of failures) console.error(f);
+  for (const f of evaluation.failures) console.error(f);
   process.exit(1);
 }
 

@@ -21,8 +21,8 @@
     },
     "total": {
       "maxSize": 983040,
-      "maxSizeGzip": 284672,
-      "description": "Raised 974848 -> 983040 (952 -> 960 KiB) with human approval for Code UI review fixes and accumulated shared/ui/Code work (fresh build measured ~975.2 kB / 952.4 KiB on 2026-12-31, commits 69b953cc, 6d195267, 61088d90; previous total 974848 was set 2026-12-29 for Combobox fixes at ~967,0xx bytes). Previous: Raised 966656 -> 974848 (944 -> 952 KiB) with human approval for Combobox review fixes (active option by value, click activation, ref/native input props, comboboxLabel i18n key; measured ~967,0xx bytes / 944.4 KiB, 2026-12-29). Previous: Raised 958464 -> 966656 (936 -> 944 KiB) with human approval for E12 admin import UI (fresh build total 965,469 bytes / 942.84 KiB, measured 2026-12-24). Previous: Raised 954368 -> 958464 (932 -> 936 KiB) for PR #404 (E6 site settings resume URL form + public resume link; measured CI total 934.9 KiB, 2026-12-22, branch feature/e6-site-settings)."
+      "maxSizeGzip": 331776,
+      "description": "Gzip cap enforced by check-bundle from 2027-01-02: measured total JS gzip 309510 B / 302.3 KiB with node zlib level 9 (31 JS files, public build), so maxSizeGzip raised 284672 -> 331776 (278 -> 324 KiB) = measured + ~7.2% headroom, with human approval (2027-01-02). Raw: Raised 974848 -> 983040 (952 -> 960 KiB) with human approval for Code UI review fixes and accumulated shared/ui/Code work (fresh build measured ~975.2 kB / 952.4 KiB on 2026-12-31, commits 69b953cc, 6d195267, 61088d90; previous total 974848 was set 2026-12-29 for Combobox fixes at ~967,0xx bytes). Previous: Raised 966656 -> 974848 (944 -> 952 KiB) with human approval for Combobox review fixes (active option by value, click activation, ref/native input props, comboboxLabel i18n key; measured ~967,0xx bytes / 944.4 KiB, 2026-12-29). Previous: Raised 958464 -> 966656 (936 -> 944 KiB) with human approval for E12 admin import UI (fresh build total 965,469 bytes / 942.84 KiB, measured 2026-12-24). Previous: Raised 954368 -> 958464 (932 -> 936 KiB) for PR #404 (E6 site settings resume URL form + public resume link; measured CI total 934.9 KiB, 2026-12-22, branch feature/e6-site-settings)."
     },
     "assets": {
       "maxSize": 445000,
@@ -30,9 +30,8 @@
     }
   },
   "patterns": {
-    "vendor": ["node_modules", "vendor"],
-    "main": ["index", "main", "app"],
-    "chunk": [".chunk."]
+    "vendor": ["vendor"],
+    "main": ["index", "main", "app"]
   },
   "thresholds": {
     "warning": 0.8,
