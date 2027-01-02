@@ -1,4 +1,5 @@
 import { PROFILE_STACK } from '@/entities/Developer';
+import { codeTokenProps } from '@/shared/ui/Code';
 import React from 'react';
 
 export interface SkillsCodeProps {
@@ -23,32 +24,35 @@ const escapeCodeString = (value: string): string =>
  * Presentational snippet: localized `role`/`focus` arrive as props from
  * `SkillsCodeWrapper` so this component stays a pure function of its props.
  * Syntax tokens use the `data-code-token` attribute contract consumed by
- * CodeBlock's scoped selectors (no global token classes).
+ * CodeBlock's scoped selectors (no global token classes), set via the typed
+ * `codeTokenProps` helper.
  */
 const SkillsCode: React.FC<SkillsCodeProps> = ({ role, focus }) => (
   <>
-    <span data-code-token="keyword">const</span> <span data-code-token="property">developer</span> ={' '}
-    <span data-code-token="punctuation">{'{'}</span>
+    <span {...codeTokenProps('keyword')}>const</span>{' '}
+    <span {...codeTokenProps('property')}>developer</span> ={' '}
+    <span {...codeTokenProps('punctuation')}>{'{'}</span>
     {'\n'}
     {'  '}
-    <span data-code-token="property">role</span>:{' '}
-    <span data-code-token="string">&apos;{escapeCodeString(role)}&apos;</span>,{'\n'}
+    <span {...codeTokenProps('property')}>role</span>:{' '}
+    <span {...codeTokenProps('string')}>&apos;{escapeCodeString(role)}&apos;</span>,{'\n'}
     {'  '}
-    <span data-code-token="property">stack</span>: <span data-code-token="punctuation">[</span>
+    <span {...codeTokenProps('property')}>stack</span>:{' '}
+    <span {...codeTokenProps('punctuation')}>[</span>
     {PROFILE_STACK.map((skill) => (
       <React.Fragment key={skill}>
         {'\n    '}
-        <span data-code-token="string">&apos;{escapeCodeString(skill)}&apos;</span>
-        <span data-code-token="punctuation">,</span>
+        <span {...codeTokenProps('string')}>&apos;{escapeCodeString(skill)}&apos;</span>
+        <span {...codeTokenProps('punctuation')}>,</span>
       </React.Fragment>
     ))}
     {'\n  '}
-    <span data-code-token="punctuation">]</span>,{'\n'}
+    <span {...codeTokenProps('punctuation')}>]</span>,{'\n'}
     {'  '}
-    <span data-code-token="property">focus</span>:{' '}
-    <span data-code-token="string">&apos;{escapeCodeString(focus)}&apos;</span>
+    <span {...codeTokenProps('property')}>focus</span>:{' '}
+    <span {...codeTokenProps('string')}>&apos;{escapeCodeString(focus)}&apos;</span>
     {'\n'}
-    <span data-code-token="punctuation">{'};'}</span>
+    <span {...codeTokenProps('punctuation')}>{'};'}</span>
   </>
 );
 

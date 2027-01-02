@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROFILE_STACK } from '@/entities/Developer';
 import { Code } from '@/shared/ui/Code';
+import type { CodeTokenType } from '@/shared/ui/Code';
 import SkillsCode from './SkillsCode';
 
 // `Code` (CodeBlockUi) reads its labels through i18n — identity keys are fine
@@ -65,6 +66,23 @@ describe('SkillsCode: selling-oriented developer.ts (recruiter audit P0/P1)', ()
     expect(text).toContain('developer');
     expect(text).toContain('role');
     expect(text).toContain('focus');
+  });
+
+  it('marks syntax tokens only with valid data-code-token values', () => {
+    const validTokens: readonly CodeTokenType[] = [
+      'keyword',
+      'string',
+      'number',
+      'punctuation',
+      'property',
+    ];
+    const { container } = render(<SkillsCode role={ROLE} focus={FOCUS} />);
+    const tokens = [...container.querySelectorAll('[data-code-token]')];
+
+    expect(tokens.length).toBeGreaterThan(0);
+    for (const token of tokens) {
+      expect(validTokens).toContain(token.getAttribute('data-code-token'));
+    }
   });
 });
 
