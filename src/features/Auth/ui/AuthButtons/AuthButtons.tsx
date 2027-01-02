@@ -1,5 +1,5 @@
 import { Button } from '@/shared/ui/Button';
-import React, { useContext, useState } from 'react';
+import React, { Suspense, lazy, useContext, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { ReactReduxContext } from 'react-redux';
 
@@ -7,13 +7,26 @@ import { useLanguage } from '@/shared/lib/i18n/hooks';
 import { selectAuthUser, selectIsAdmin } from '../../model/selectors/selectors';
 import { setAuthModalOpen } from '../../model/slices/authSlice';
 
-import { AuthModal } from '../AuthModal/AuthModal';
 import { UserAvatarMenu } from '../UserAvatarMenu/UserAvatarMenu';
+
+// Lazy module-level identity keeps the auth modal (and its forms/schemas)
+// out of the initial showcase chunk until the user opens it.
+const AuthModal = lazy(async () => {
+  const module = await import('../AuthModal/AuthModal');
+  return { default: module.AuthModal };
+});
 
 const AnonymousAuthButtons: React.FC = () => {
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
+  const [hasOpened, setHasOpened] = useState(false);
   const [variant, setVariant] = useState<'login' | 'register'>('login');
+
+  // Latch the first open so the lazy modal stays mounted afterwards: closing
+  // must be an open -> closed transition for useModalRoot focus restoration.
+  if (open && !hasOpened) {
+    setHasOpened(true);
+  }
 
   return (
     <>
@@ -39,12 +52,16 @@ const AnonymousAuthButtons: React.FC = () => {
       >
         {t('auth.registerOpen')}
       </Button>
-      <AuthModal
-        open={open}
-        variant={variant}
-        onClose={() => setOpen(false)}
-        onVariantChange={setVariant}
-      />
+      {hasOpened && (
+        <Suspense fallback={null}>
+          <AuthModal
+            open={open}
+            variant={variant}
+            onClose={() => setOpen(false)}
+            onVariantChange={setVariant}
+          />
+        </Suspense>
+      )}
     </>
   );
 };
@@ -52,6 +69,7 @@ const AnonymousAuthButtons: React.FC = () => {
 const ConnectedAuthButtons: React.FC = () => {
   const { t } = useLanguage();
   const dispatch = useDispatch();
+  const [hasOpened, setHasOpened] = useState(false);
   const [variant, setVariant] = useState<'login' | 'register'>('login');
 
   const user = useSelector(selectAuthUser);
@@ -59,6 +77,12 @@ const ConnectedAuthButtons: React.FC = () => {
   const modalOpen = useSelector(
     (state: { auth?: { authModalOpen?: boolean } }) => state.auth?.authModalOpen === true
   );
+
+  // Latch the first open so the lazy modal stays mounted afterwards: closing
+  // must be an open -> closed transition for useModalRoot focus restoration.
+  if (modalOpen && !hasOpened) {
+    setHasOpened(true);
+  }
 
   if (!user) {
     return (
@@ -85,15 +109,19 @@ const ConnectedAuthButtons: React.FC = () => {
         >
           {t('auth.registerOpen')}
         </Button>
-        <AuthModal
-          open={modalOpen}
-          variant={variant}
-          onClose={() => {
-            setVariant('login');
-            dispatch(setAuthModalOpen(false));
-          }}
-          onVariantChange={setVariant}
-        />
+        {hasOpened && (
+          <Suspense fallback={null}>
+            <AuthModal
+              open={modalOpen}
+              variant={variant}
+              onClose={() => {
+                setVariant('login');
+                dispatch(setAuthModalOpen(false));
+              }}
+              onVariantChange={setVariant}
+            />
+          </Suspense>
+        )}
       </>
     );
   }
