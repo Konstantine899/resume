@@ -38,8 +38,9 @@ function walk(dir, out = []) {
       walk(full, out);
     } else if (!entry.endsWith('.html')) {
       // Everything except HTML documents: index.html is the entry shell and
-      // stats.html is the optional ANALYZE=1 report — neither is a runtime
-      // asset. .js/.css keep their own checks below; every other file (webp,
+      // stats.html is the optional analyze report (`--mode analyze` or
+      // ANALYZE=true/1) — neither is a runtime asset. .js/.css keep their own
+      // checks below; every other file (webp,
       // svg, png, …) is counted as a binary asset against assets.maxSize
       // (issue #298: this category was never measured before).
       out.push(full);
