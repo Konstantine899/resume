@@ -1,6 +1,7 @@
 import path from 'path';
 import { defineConfig, loadEnv, normalizePath } from 'vite';
 import { buildViteConfig } from './config/vite/buildViteConfig.ts';
+import { resolveAnalyzeFlag } from './config/vite/resolveAnalyzeFlag.ts';
 import { BuildMode, BuildOptions, BuildPath } from './config/vite/types/config';
 
 export default defineConfig(({ mode }) => {
@@ -25,7 +26,7 @@ export default defineConfig(({ mode }) => {
     isDev,
     port: Number(env.PORT) || 3001,
     project: 'frontend',
-    analyze: env.ANALYZE === 'true',
+    analyze: resolveAnalyzeFlag(mode, env.ANALYZE),
   };
 
   return buildViteConfig(options);

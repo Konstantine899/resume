@@ -34,7 +34,8 @@ export function buildPlugins(options: BuildOptions): PluginOption[] {
   // Плагины только для продакшена
   if (isProd) {
     // PurgeCSS вырезает неиспользуемые CSS-правила на КАЖДОЙ продакшен-сборке,
-    // а не только при ANALYZE=true — иначе `npm run build` отдаёт полный CSS.
+    // а не только при analyze-сборке (`--mode analyze` или ANALYZE=true/1) —
+    // иначе `npm run build` отдаёт полный CSS.
     plugins.push(buildPurgeCssPlugin());
   }
 

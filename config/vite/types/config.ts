@@ -1,4 +1,4 @@
-export type BuildMode = 'production' | 'development';
+export type BuildMode = 'production' | 'development' | 'analyze';
 
 export interface BuildPath {
   src: string;
