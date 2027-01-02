@@ -2,7 +2,6 @@
 // CardBody Component
 // ============================================
 
-import React from 'react';
 import { classNames } from '@/shared/lib/utils/classNames';
 import type { CardBodyProps } from '../../model/types';
 import styles from './CardBody.module.scss';
@@ -18,7 +17,7 @@ import styles from './CardBody.module.scss';
  * </Card>
  * ```
  */
-export const CardBody: React.FC<CardBodyProps> = ({ children, className, ...props }) => (
+export const CardBody = ({ children, className, ...props }: CardBodyProps) => (
   <div className={classNames(styles.cardBody, className)} {...props}>
     {children}
   </div>

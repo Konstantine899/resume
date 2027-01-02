@@ -3,7 +3,14 @@
 // ============================================
 
 // Base types
-export type { BaseCardProps, CardVariant, CardSize, CardRadius, TechIcon } from './model/types';
+export type {
+  BaseCardProps,
+  CardProps,
+  CardVariant,
+  CardSize,
+  CardRadius,
+  TechIcon,
+} from './model/types';
 
 // Specialized card types
 export type {
@@ -20,6 +27,14 @@ export type {
   CardBodyProps,
   CardFooterProps,
   CardImageProps,
+  CardTitleProps,
+  CardDescriptionProps,
+  CardActionsProps,
+  CardActionsAlign,
+  CardMetaProps,
+  CardGridProps,
+  CardGridColumns,
+  CardGridGap,
 } from './model/types';
 
 // Event types
@@ -41,4 +56,8 @@ export { CardHeader } from './ui/CardHeader';
 export { CardBody } from './ui/CardBody';
 export { CardFooter } from './ui/CardFooter';
 export { CardImage } from './ui/CardImage';
+export { CardTitle } from './ui/CardTitle';
+export { CardDescription } from './ui/CardDescription';
+export { CardActions } from './ui/CardActions';
+export { CardMeta } from './ui/CardMeta';
 export { CardGrid } from './ui/CardGrid';

@@ -1,29 +1,24 @@
 import { useEffect } from 'react';
-import { classNames } from '@/shared/lib/utils/classNames';
+import { CARD_CONSTANTS } from '../../model/constants';
 import { validateCardProps } from '../utils/validateCardProps';
 import type { CardOwnProps } from '../../model/types';
-import styles from '../../ui/Card.module.scss';
 
-export type UseCardConfig = CardOwnProps;
+export type UseCardConfig = Pick<CardOwnProps, 'variant' | 'size' | 'radius'>;
+
+export type ResolvedCardVariant = NonNullable<CardOwnProps['variant']>;
+export type ResolvedCardSize = NonNullable<CardOwnProps['size']>;
+export type ResolvedCardRadius = NonNullable<CardOwnProps['radius']>;
 
 export interface UseCardReturn {
-  cardClasses: string;
-  safeVariant: CardOwnProps['variant'];
-  safeSize: CardOwnProps['size'];
-  safeRadius: CardOwnProps['radius'];
+  safeVariant: ResolvedCardVariant;
+  safeSize: ResolvedCardSize;
+  safeRadius: ResolvedCardRadius;
 }
 
-export function useCard({
-  variant,
-  size,
-  radius,
-  fullWidth,
-  hoverable,
-  className,
-}: UseCardConfig): UseCardReturn {
-  const safeVariant = variant ?? 'default';
-  const safeSize = size ?? 'default';
-  const safeRadius = radius ?? 'rounded';
+export function useCard({ variant, size, radius }: UseCardConfig): UseCardReturn {
+  const safeVariant = variant ?? CARD_CONSTANTS.DEFAULT_VARIANT;
+  const safeSize = size ?? CARD_CONSTANTS.DEFAULT_SIZE;
+  const safeRadius = radius ?? CARD_CONSTANTS.DEFAULT_RADIUS;
 
   useEffect(() => {
     if (process.env.NODE_ENV === 'development') {
@@ -34,15 +29,5 @@ export function useCard({
     }
   }, [safeVariant, safeSize, safeRadius]);
 
-  const cardClasses = classNames(
-    styles.card,
-    styles[safeVariant],
-    styles[safeSize],
-    styles[safeRadius],
-    fullWidth && styles.fullWidth,
-    hoverable === false && styles.noHover,
-    className
-  );
-
-  return { cardClasses, safeVariant, safeSize, safeRadius };
+  return { safeVariant, safeSize, safeRadius };
 }

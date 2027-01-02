@@ -56,7 +56,10 @@ const ProjectCardComponent: React.FC<ProjectCardProps> = ({
   metrics,
   year,
   className,
+  children,
   onClick,
+  ref,
+  ...rest
 }) => {
   const { t } = useLanguage();
   const hasOnClick = Boolean(onClick);
@@ -117,6 +120,9 @@ const ProjectCardComponent: React.FC<ProjectCardProps> = ({
                 key={`${tech.url}-${index}`}
                 src={mediaUrl(tech.url)}
                 alt={tech.name || (tech.url.split('/').pop() ?? tech.url)}
+                width={24}
+                height={24}
+                loading="lazy"
                 className={classNames(
                   styles.techIcon,
                   tech.invertInDark ? styles.techIconInvert : undefined
@@ -132,7 +138,9 @@ const ProjectCardComponent: React.FC<ProjectCardProps> = ({
 
   return (
     <div
+      ref={ref}
       className={classNames(styles.projectCard, className)}
+      {...rest}
       {...(hasOnClick && !link ? interactionProps : undefined)}
     >
       {backgroundImage && (
@@ -146,6 +154,7 @@ const ProjectCardComponent: React.FC<ProjectCardProps> = ({
 
       <div className={styles.content}>
         {hasOnClick && link ? <div {...interactionProps}>{primaryContent}</div> : primaryContent}
+        {children}
         {link && (
           <div className={styles.linkSection}>
             <Paragraph as="span" size="xs" theme="muted">

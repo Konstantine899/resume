@@ -2,6 +2,13 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, within } from 'storybook/test';
 import { ProjectCard } from './ProjectCard';
 
+// Inline SVG data URIs keep stories deterministic and fully offline.
+const LOCAL_BACKGROUND_IMAGE =
+  'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22400%22%20height%3D%22300%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22g%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%221%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%232b5875%22%2F%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23121a2b%22%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D%22400%22%20height%3D%22300%22%20fill%3D%22url(%23g)%22%2F%3E%3C%2Fsvg%3E';
+
+const LOCAL_TECH_ICON =
+  'data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2224%22%20height%3D%2224%22%20viewBox%3D%220%200%2024%2024%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%2210%22%20fill%3D%22%2361dafb%22%2F%3E%3C%2Fsvg%3E';
+
 const meta = {
   title: 'Shared/Card/ProjectCard',
   component: ProjectCard,
@@ -35,24 +42,12 @@ export const WithBackgroundImage: Story = {
     title: 'Dragonfly',
     description:
       'A fully vertically integrated cannabis production company with a focus on quality and sustainability.',
-    backgroundImage: 'https://ext.same-assets.com/55871041/1910007590.webp',
+    backgroundImage: LOCAL_BACKGROUND_IMAGE,
     techIcons: [
-      {
-        name: 'React',
-        url: 'https://cdn.jsdelivr.net/gh/devicons/devicon/icons/react/react-original.svg',
-      },
-      {
-        name: 'Next.js',
-        url: 'https://cdn.jsdelivr.net/gh/devicons/devicon/icons/nextjs/nextjs-original.svg',
-      },
-      {
-        name: 'Tailwind CSS',
-        url: 'https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/tailwindcss/tailwindcss-original.svg',
-      },
-      {
-        name: 'Framer Motion',
-        url: 'https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/framermotion/framermotion-original.svg',
-      },
+      { name: 'React', url: LOCAL_TECH_ICON },
+      { name: 'Next.js', url: LOCAL_TECH_ICON },
+      { name: 'Tailwind CSS', url: LOCAL_TECH_ICON },
+      { name: 'Framer Motion', url: LOCAL_TECH_ICON },
     ],
     link: 'https://dragonflyprocessing.com',
     builtUsingLabel: 'Built Using',
@@ -66,7 +61,7 @@ export const WithBackgroundImage: Story = {
       '[class*="backgroundImage"]'
     ) as HTMLElement | null;
     expect(background).toBeInTheDocument();
-    expect(background?.style.backgroundImage).toContain('1910007590.webp');
+    expect(background?.style.backgroundImage).toContain('data:image/svg+xml');
     const link = canvas.getByRole('link');
     expect(link).toHaveAttribute('href', 'https://dragonflyprocessing.com');
     expect(link).toHaveAttribute('target', '_blank');
@@ -85,28 +80,13 @@ export const ManyTechIcons: Story = {
     title: 'Central Valley Foods',
     description:
       'An ecommerce site for farm products, utilizing online shopping features like a cart, order form, and credit card checkout.',
-    backgroundImage: 'https://ext.same-assets.com/55871041/341412428.webp',
+    backgroundImage: LOCAL_BACKGROUND_IMAGE,
     techIcons: [
-      {
-        name: 'React',
-        url: 'https://cdn.jsdelivr.net/gh/devicons/devicon/icons/react/react-original.svg',
-      },
-      {
-        name: 'JavaScript',
-        url: 'https://cdn.jsdelivr.net/gh/devicons/devicon/icons/javascript/javascript-original.svg',
-      },
-      {
-        name: 'Node.js',
-        url: 'https://cdn.jsdelivr.net/gh/devicons/devicon/icons/nodejs/nodejs-original.svg',
-      },
-      {
-        name: 'Redux',
-        url: 'https://cdn.jsdelivr.net/gh/devicons/devicon/icons/redux/redux-original.svg',
-      },
-      {
-        name: 'CSS3',
-        url: 'https://cdn.jsdelivr.net/gh/devicons/devicon/icons/css3/css3-original.svg',
-      },
+      { name: 'React', url: LOCAL_TECH_ICON },
+      { name: 'JavaScript', url: LOCAL_TECH_ICON },
+      { name: 'Node.js', url: LOCAL_TECH_ICON },
+      { name: 'Redux', url: LOCAL_TECH_ICON },
+      { name: 'CSS3', url: LOCAL_TECH_ICON },
     ],
     link: 'https://centralvalleyfoods.net',
     builtUsingLabel: 'Built Using',
@@ -120,7 +100,7 @@ export const ManyTechIcons: Story = {
       '[class*="backgroundImage"]'
     ) as HTMLElement | null;
     expect(background).toBeInTheDocument();
-    expect(background?.style.backgroundImage).toContain('341412428.webp');
+    expect(background?.style.backgroundImage).toContain('data:image/svg+xml');
     const link = canvas.getByRole('link');
     expect(link).toHaveAttribute('href', 'https://centralvalleyfoods.net');
     expect(link).toHaveAttribute('target', '_blank');

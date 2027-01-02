@@ -20,6 +20,28 @@ import styles from './WorkHistoryCard.module.scss';
 import cardStyles from '../Card.module.scss';
 
 /**
+ * Derives unique React keys for string lists.
+ *
+ * Duplicate or suffix-colliding values (e.g. `['x', 'x', 'x#1']`) fall back to
+ * occurrence-based `#N` suffixes. Keys stay unique, but for identical or
+ * colliding items the assigned suffix depends on order: reordering such items
+ * can change their keys. This is inherent because duplicates have no identity.
+ */
+const withStableKeys = (items: readonly string[]): { key: string; value: string }[] => {
+  const usedKeys = new Set<string>();
+  return items.map((value) => {
+    let key = value;
+    let suffix = 0;
+    while (usedKeys.has(key)) {
+      suffix += 1;
+      key = `${value}#${suffix}`;
+    }
+    usedKeys.add(key);
+    return { key, value };
+  });
+};
+
+/**
  * WorkHistoryCard Component — карточка истории работы для резюме
  *
  * @example
@@ -52,9 +74,12 @@ const WorkHistoryCardComponent: React.FC<WorkHistoryCardProps> = ({
   achievements,
   techStack,
   className,
+  children,
+  ref,
+  ...rest
 }) => {
   return (
-    <div className={cn(cardStyles.card, cardStyles.workHistory, className)}>
+    <div ref={ref} className={cn(cardStyles.card, cardStyles.workHistory, className)} {...rest}>
       <CardHeader className={styles.header}>
         <div className={styles.headerContent}>
           <div className={styles.titleGroup}>
@@ -110,10 +135,10 @@ const WorkHistoryCardComponent: React.FC<WorkHistoryCardProps> = ({
 
         {achievements?.length ? (
           <ul className={styles.achievements}>
-            {achievements.map((achievement, index) => (
-              <li key={index}>
+            {withStableKeys(achievements).map(({ key, value }) => (
+              <li key={key}>
                 <Paragraph as="span" size="xs">
-                  {achievement}
+                  {value}
                 </Paragraph>
               </li>
             ))}
@@ -124,14 +149,16 @@ const WorkHistoryCardComponent: React.FC<WorkHistoryCardProps> = ({
           <div className={styles.techStack}>
             <Divider className={styles.techDivider} />
             <div className={styles.techBadges}>
-              {techStack.map((tech, index) => (
-                <Badge key={index} variant="accent" size="sm">
-                  {tech}
+              {withStableKeys(techStack).map(({ key, value }) => (
+                <Badge key={key} variant="accent" size="sm">
+                  {value}
                 </Badge>
               ))}
             </div>
           </div>
         ) : null}
+
+        {children}
       </CardBody>
     </div>
   );

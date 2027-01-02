@@ -1,15 +1,15 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useCard } from './useCard';
+import { CARD_CONSTANTS } from '../../model/constants';
 import type { CardOwnProps } from '../../model/types';
 
 describe('useCard', () => {
-  it('returns default values with no props', () => {
+  it('returns default values from CARD_CONSTANTS with no props', () => {
     const { result } = renderHook(() => useCard({}));
-    expect(result.current.safeVariant).toBe('default');
-    expect(result.current.safeSize).toBe('default');
-    expect(result.current.safeRadius).toBe('rounded');
-    expect(result.current.cardClasses).toBeTruthy();
+    expect(result.current.safeVariant).toBe(CARD_CONSTANTS.DEFAULT_VARIANT);
+    expect(result.current.safeSize).toBe(CARD_CONSTANTS.DEFAULT_SIZE);
+    expect(result.current.safeRadius).toBe(CARD_CONSTANTS.DEFAULT_RADIUS);
   });
 
   it('returns custom variant', () => {
@@ -27,21 +27,6 @@ describe('useCard', () => {
     expect(result.current.safeRadius).toBe('rounded2xl');
   });
 
-  it('includes fullWidth in class name', () => {
-    const { result } = renderHook(() => useCard({ fullWidth: true }));
-    expect(result.current.cardClasses).toContain('fullWidth');
-  });
-
-  it('includes noHover in class name when hoverable is false', () => {
-    const { result } = renderHook(() => useCard({ hoverable: false }));
-    expect(result.current.cardClasses).toContain('noHover');
-  });
-
-  it('includes custom className', () => {
-    const { result } = renderHook(() => useCard({ className: 'my-card' }));
-    expect(result.current.cardClasses).toContain('my-card');
-  });
-
   it('warns for an invalid variant in development (warning path is exercised)', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.stubEnv('NODE_ENV', 'development');
@@ -54,7 +39,7 @@ describe('useCard', () => {
     }
   });
 
-  it('does not warn for a default static card without onClick in development', () => {
+  it('does not warn for valid defaults in development', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.stubEnv('NODE_ENV', 'development');
     try {
