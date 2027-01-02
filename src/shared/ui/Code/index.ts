@@ -1,5 +1,6 @@
 // Main component
 export { Code } from './ui/Code';
+export { CodeBlock } from './ui/CodeBlock/CodeBlock';
 
 // Hooks
 export { useCopyCode } from './lib/hooks/useCopyCode';

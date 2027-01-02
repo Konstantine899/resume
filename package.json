@@ -67,6 +67,11 @@
   "author": "",
   "license": "ISC",
   "type": "module",
+  "sideEffects": [
+    "**/*.scss",
+    "**/*.css",
+    "src/shared/lib/i18n/config/i18n.ts"
+  ],
   "devDependencies": {
     "@chromatic-com/storybook": "^5.1.2",
     "@eslint/js": "^10.0.1",

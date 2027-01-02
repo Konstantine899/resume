@@ -44,6 +44,39 @@ const CODE_VARIANT_MAP: Readonly<Record<CodeVariant, true>> = {
 export const CODE_VARIANTS: readonly CodeVariant[] = Object.keys(CODE_VARIANT_MAP) as CodeVariant[];
 
 /**
+ * Публичные props `Code`, которые не пробрасываются на нативный DOM-элемент.
+ * Общий набор для обоих вариантов; `Code.tsx` добавляет `'variant'` при вызове
+ * `omitProps` (у самостоятельных обёрток `CodeBlock`/inline его в props нет).
+ * Внутренние константы — не экспортируются из barrel `@/shared/ui/Code`.
+ */
+export const CODE_COMMON_OMIT_KEYS = [
+  'children',
+  'size',
+  'copyable',
+  'className',
+  'onCopy',
+  'onCopyResult',
+  'disabled',
+  'ariaLabel',
+  'skeleton',
+  'copyTimeout',
+  'onKeyDown',
+] as const;
+
+export const CODE_BLOCK_OMIT_KEYS = [
+  ...CODE_COMMON_OMIT_KEYS,
+  'ref',
+  'language',
+  'showLineNumbers',
+  'maxHeight',
+  'title',
+  'icons',
+  'copyButtonSize',
+] as const;
+
+export const CODE_INLINE_OMIT_KEYS = [...CODE_COMMON_OMIT_KEYS, 'ref', 'asChild'] as const;
+
+/**
  * Дефолтные значения props
  */
 export const CODE_DEFAULTS = {

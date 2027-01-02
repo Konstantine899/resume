@@ -1,38 +1,10 @@
-import { useCallback, useRef } from 'react';
 import type { CodeProps } from '../model/types';
-import { CODE_DEFAULTS } from '../model/constants';
-import { useCopyCode } from '../lib/hooks/useCopyCode';
+import { CODE_DEFAULTS, CODE_INLINE_OMIT_KEYS } from '../model/constants';
+import { useCodeCopyState } from '../lib/hooks/useCodeCopyState';
+import { forwardCodeBlockProps } from '../lib/utils/forwardCodeBlockProps';
 import { omitProps } from '../lib/utils/omitProps';
 import { CodeInlineUi } from './CodeInlineUi';
 import { CodeBlockUi } from './CodeBlock/CodeBlock';
-
-const CODE_SHARED_OMIT_KEYS = [
-  'variant',
-  'children',
-  'size',
-  'copyable',
-  'className',
-  'onCopy',
-  'onCopyResult',
-  'disabled',
-  'ariaLabel',
-  'skeleton',
-  'copyTimeout',
-  'onKeyDown',
-] as const;
-
-const CODE_BLOCK_OMIT_KEYS = [
-  ...CODE_SHARED_OMIT_KEYS,
-  'ref',
-  'language',
-  'showLineNumbers',
-  'maxHeight',
-  'title',
-  'icons',
-  'copyButtonSize',
-] as const;
-
-const CODE_INLINE_OMIT_KEYS = [...CODE_SHARED_OMIT_KEYS, 'ref', 'asChild'] as const;
 
 /**
  * Code Component
@@ -57,15 +29,13 @@ export const Code = (props: CodeProps) => {
     copyTimeout,
     onKeyDown,
   } = props;
-  const contentRef = useRef<HTMLElement | null>(null);
-  const getText = useCallback(() => contentRef.current?.textContent ?? '', []);
-  const copyEnabled = Boolean(copyable) && !disabled;
-  const { isCopied, isError, isCopying, handleCopy } = useCopyCode(children, {
+  const { contentRef, isCopied, isError, isCopying, handleCopy } = useCodeCopyState(children, {
+    copyable,
+    disabled,
+    skeleton,
     onCopyResult,
     onCopy,
     copyTimeout,
-    enabled: !skeleton && copyEnabled,
-    getText,
   });
 
   const commonProps = {
@@ -84,20 +54,9 @@ export const Code = (props: CodeProps) => {
   };
 
   if (props.variant === 'block') {
-    const { ref, language, showLineNumbers, maxHeight, title, icons, copyButtonSize } = props;
-    const nativeProps = omitProps(props, CODE_BLOCK_OMIT_KEYS);
-
     return (
       <CodeBlockUi
-        {...nativeProps}
-        {...commonProps}
-        language={language}
-        showLineNumbers={showLineNumbers}
-        maxHeight={maxHeight}
-        title={title}
-        icons={icons}
-        copyButtonSize={copyButtonSize}
-        ref={ref}
+        {...forwardCodeBlockProps(props, { contentRef, isCopied, isError, isCopying, handleCopy })}
       >
         {children}
       </CodeBlockUi>
@@ -105,7 +64,7 @@ export const Code = (props: CodeProps) => {
   }
 
   const { ref, asChild } = props;
-  const nativeProps = omitProps(props, CODE_INLINE_OMIT_KEYS);
+  const nativeProps = omitProps(props, [...CODE_INLINE_OMIT_KEYS, 'variant']);
 
   return (
     <CodeInlineUi {...nativeProps} {...commonProps} ref={ref} asChild={asChild}>
