@@ -1,4 +1,4 @@
-import { Code } from '@/shared/ui/Code';
+import { CodeBlock } from '@/shared/ui/Code';
 import React from 'react';
 import SkillsCode from './SkillsCode/SkillsCode';
 import styles from './Skills/Skills.module.scss';
@@ -28,8 +28,7 @@ export const SkillsCodeWrapper: React.FC<SkillsCodeWrapperProps> = ({
   onCopyResult,
 }) => (
   <div className={styles.codeBlockWrapper}>
-    <Code
-      variant="block"
+    <CodeBlock
       title="developer.ts"
       language="TypeScript"
       copyable
@@ -38,6 +37,6 @@ export const SkillsCodeWrapper: React.FC<SkillsCodeWrapperProps> = ({
       onCopyResult={onCopyResult}
     >
       <SkillsCode role={role} focus={focus} />
-    </Code>
+    </CodeBlock>
   </div>
 );

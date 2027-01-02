@@ -4,7 +4,9 @@ import { useIsomorphicLayoutEffect } from '@/shared/lib/hooks/useIsomorphicLayou
 import { Fragment, isValidElement, memo, useMemo, useRef, useState } from 'react';
 import type { CodeBlockProps } from '../../model/types';
 import { CODE_DEFAULTS } from '../../model/constants';
+import { useCodeCopyState } from '../../lib/hooks/useCodeCopyState';
 import { countLines, countTextLines } from '../../lib/utils/countLines';
+import { forwardCodeBlockProps } from '../../lib/utils/forwardCodeBlockProps';
 import { omitProps } from '../../lib/utils/omitProps';
 import { CodeBlockHeader } from '../CodeBlockHeader/CodeBlockHeader';
 import { CodeSkeleton } from '../CodeSkeleton/CodeSkeleton';
@@ -259,3 +261,39 @@ const CodeBlockUiImpl = (props: CodeBlockUiProps) => {
 export const CodeBlockUi = memo(CodeBlockUiImpl);
 
 CodeBlockUi.displayName = 'CodeBlockUi';
+
+/**
+ * CodeBlock Component
+ * Block-only публичная обёртка: тот же рендер, что у `<Code variant="block">`,
+ * но без статического импорта inline-варианта (`CodeInlineUi`), чтобы
+ * block-потребители не тянули его в основной чанк.
+ */
+export const CodeBlock = (props: CodeBlockProps) => {
+  const {
+    children,
+    copyable,
+    disabled,
+    skeleton = CODE_DEFAULTS.skeleton,
+    onCopyResult,
+    onCopy,
+    copyTimeout,
+  } = props;
+  const { contentRef, isCopied, isError, isCopying, handleCopy } = useCodeCopyState(children, {
+    copyable,
+    disabled,
+    skeleton,
+    onCopyResult,
+    onCopy,
+    copyTimeout,
+  });
+
+  return (
+    <CodeBlockUi
+      {...forwardCodeBlockProps(props, { contentRef, isCopied, isError, isCopying, handleCopy })}
+    >
+      {children}
+    </CodeBlockUi>
+  );
+};
+
+CodeBlock.displayName = 'CodeBlock';
