@@ -92,6 +92,8 @@ public/*.js
 public/*.css
 public/*.map
 public/index.html
+# Bundle visualizer report from `npm run build:analyze` (rollup-plugin-visualizer)
+public/stats.html
 public/*.svg
 
 # Locale files (managed separately, do not commit with code changes)
